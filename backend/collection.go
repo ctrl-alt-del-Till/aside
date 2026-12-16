@@ -1088,3 +1088,101 @@ func (a *App) handleRenameLocation(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{"updated": updated, "custom_locations": a.loadCustomLocations(r.Context(), uid)})
 }
+
+func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
+	uid := getUserID(r)
+	var req struct {
+		ItemIDs       []string `json:"item_ids"`
+		ShelfLocation *string  `json:"shelf_location"`
+		AddCircle     string   `json:"add_circle"`
+		RemoveCircle  string   `json:"remove_circle"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		return
+	}
+	ids := dedupeStrings(req.ItemIDs)
+	if len(ids) == 0 {
+		writeError(w, http.StatusBadRequest, "No items selected")
+		return
+	}
+	addCircle := strings.TrimSpace(req.AddCircle)
+	removeCircle := strings.TrimSpace(req.RemoveCircle)
+	if req.ShelfLocation == nil && addCircle == "" && removeCircle == "" {
+		writeError(w, http.StatusBadRequest, "Select at least one change to apply")
+		return
+	}
+
+	updated := 0
+	if req.ShelfLocation != nil {
+		norm := normalizeLocationPath(*req.ShelfLocation)
+		tag, err := a.db.Exec(r.Context(), `
+			UPDATE collection_items
+			SET shelf_location = $1, updated_at = NOW()
+			WHERE user_id = $2 AND id::text = ANY($3)
+		`, norm, uid, ids)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to update locations")
+			return
+		}
+		updated = int(tag.RowsAffected())
+	}
+
+	if addCircle != "" || removeCircle != "" {
+		rows, err := a.db.Query(r.Context(), `
+			SELECT id, COALESCE(folders, '[]'::jsonb)
+			FROM collection_items
+			WHERE user_id = $1 AND id::text = ANY($2)
+		`, uid, ids)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to read item circles")
+			return
+		}
+		type fUpd struct {
+			id      string
+			folders []string
+		}
+		var fUpdates []fUpd
+		for rows.Next() {
+			var id string
+			var raw []byte
+			if rows.Scan(&id, &raw) != nil {
+				continue
+			}
+			var cur []string
+			_ = json.Unmarshal(raw, &cur)
+			next := make([]string, 0, len(cur)+1)
+			hasAdd := false
+			for _, f := range cur {
+				if removeCircle != "" && strings.EqualFold(f, removeCircle) {
+					continue
+				}
+				if addCircle != "" && strings.EqualFold(f, addCircle) {
+					hasAdd = true
+				}
+				next = append(next, f)
+			}
+			if addCircle != "" && !hasAdd {
+				next = append(next, addCircle)
+			}
+			fUpdates = append(fUpdates, fUpd{id: id, folders: next})
+		}
+		rows.Close()
+
+		circleUpdated := 0
+		for _, u := range fUpdates {
+			b, _ := json.Marshal(u.folders)
+			if _, err := a.db.Exec(r.Context(), `
+				UPDATE collection_items SET folders = $1::jsonb, updated_at = NOW()
+				WHERE id = $2 AND user_id = $3
+			`, string(b), u.id, uid); err == nil {
+				circleUpdated++
+			}
+		}
+		if circleUpdated > updated {
+			updated = circleUpdated
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"updated": updated})
+}

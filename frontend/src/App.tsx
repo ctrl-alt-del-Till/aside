@@ -5,6 +5,7 @@ import {
   Disc3,
   Download,
   Heart,
+  Layers,
   LayoutGrid,
   Library,
   List,
@@ -37,6 +38,7 @@ import { PublicCollectionView } from './components/PublicCollectionView'
 import { PublicForSaleView } from './components/PublicForSaleView'
 import { VaultQuizModal } from './components/VaultQuizModal'
 import { CoverWallModal } from './components/CoverWallModal'
+import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
 
@@ -172,6 +174,7 @@ function AuthenticatedApp() {
   const [stackChooser, setStackChooser] = useState<CollectionItem[] | null>(null)
   const [quizOpen, setQuizOpen] = useState(false)
   const [coverWallOpen, setCoverWallOpen] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatus | null>(null)
   const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null)
   const [resetToken, setResetToken] = useState<string | null>(() => {
@@ -1228,6 +1231,25 @@ function AuthenticatedApp() {
                     >
                       Clear all
                     </button>
+                    {visibleItems.length > 0 && (
+                      <button
+                        type="button"
+                        className="pill"
+                        style={{
+                          padding: '3px 9px',
+                          fontSize: '0.74rem',
+                          borderColor: 'rgba(52, 211, 153, 0.45)',
+                          color: '#6ee7b7',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                        onClick={() => setBulkEditOpen(true)}
+                        title="Bulk update location, circle, or playlist for these filtered records"
+                      >
+                        <Layers size={11} /> Bulk Edit ({visibleItems.length})
+                      </button>
+                    )}
                     {!activePlaylist && (searchQ || mediaFilter !== 'all' || drawerFilterCount > 0) && (
                       <button
                         type="button"
@@ -2231,6 +2253,32 @@ function AuthenticatedApp() {
           customFolders={user.custom_folders || []}
           initialFilter={activePlaylistId ? undefined : currentFilter}
           onClose={() => setCoverWallOpen(false)}
+        />
+      )}
+
+      {bulkEditOpen && (
+        <BulkEditModal
+          items={visibleItems}
+          knownLocations={Array.from(
+            new Set([
+              ...(user.custom_locations || []),
+              ...(allItems.length > 0 ? allItems : items)
+                .map((x) => (x.shelf_location || '').trim())
+                .filter(Boolean),
+            ])
+          ).sort()}
+          customFolders={user.custom_folders || []}
+          playlists={playlists}
+          onApplied={(updatedPlaylists) => {
+            if (updatedPlaylists) setPlaylists(updatedPlaylists)
+            loadCollection()
+            api
+              .listCollection({})
+              .then((res) => setAllItems(res.items || []))
+              .catch(() => {})
+          }}
+          onClose={() => setBulkEditOpen(false)}
+          notify={notify}
         />
       )}
 

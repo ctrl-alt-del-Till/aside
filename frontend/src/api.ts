@@ -232,6 +232,17 @@ export const api = {
       body: JSON.stringify({ from, to }),
     })
   },
+  bulkUpdateItems(payload: {
+    item_ids: string[]
+    shelf_location?: string
+    add_circle?: string
+    remove_circle?: string
+  }) {
+    return request<{ updated: number }>('/api/collection/bulk-update', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
   autoDetectSurnames() {
     return request<{ running: boolean; total: number; processed: number; detected: number; last_artist?: string }>(
       '/api/collection/auto-detect-surnames',
