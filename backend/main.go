@@ -171,6 +171,14 @@ func main() {
 	mux.HandleFunc("POST /api/wantlist/{id}/move-to-vault", app.requireAuth(app.handleMoveWantToVault))
 	mux.HandleFunc("POST /api/discogs/import-wantlist", app.requireAuth(app.handleDiscogsImportWantlist))
 
+	// Album Playlists
+	mux.HandleFunc("GET /api/playlists", app.requireAuth(app.handleListPlaylists))
+	mux.HandleFunc("POST /api/playlists", app.requireAuth(app.handleCreatePlaylist))
+	mux.HandleFunc("PUT /api/playlists/{id}", app.requireAuth(app.handleUpdatePlaylist))
+	mux.HandleFunc("DELETE /api/playlists/{id}", app.requireAuth(app.handleDeletePlaylist))
+	mux.HandleFunc("POST /api/playlists/{id}/items/{itemId}", app.requireAuth(app.handleAddPlaylistItem))
+	mux.HandleFunc("DELETE /api/playlists/{id}/items/{itemId}", app.requireAuth(app.handleRemovePlaylistItem))
+
 	// Discogs OAuth & Collection Import
 	mux.HandleFunc("GET /api/discogs/connect", app.requireAuth(app.handleDiscogsConnect))
 	mux.HandleFunc("GET /api/discogs/callback", app.handleDiscogsCallback)

@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type User struct {
 	ID                     string     `json:"id"`
@@ -181,4 +184,15 @@ type ReleaseDetail struct {
 	LowestPrice      *float64                   `json:"lowest_price,omitempty"`
 	NumForSale       int                        `json:"num_for_sale"`
 	Currency         string                     `json:"currency"`
+}
+
+type Playlist struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Kind        string          `json:"kind"` // "manual" | "smart"
+	ItemIDs     []string        `json:"item_ids"`
+	Filter      json.RawMessage `json:"filter,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }

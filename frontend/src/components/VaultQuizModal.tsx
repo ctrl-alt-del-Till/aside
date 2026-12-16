@@ -563,23 +563,32 @@ export function VaultQuizModal({ items, onClose, onOpenRecord }: Props) {
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                   {c.artist} {c.release_year ? `· ${c.release_year}` : ''}
                 </div>
-                {showStylesOnReveal && pickedKey && (c.styles || []).length > 0 && (
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 2, lineHeight: 1.35 }}>
-                    {(c.styles || []).map((st, idx) => {
-                      const isMatch =
-                        Boolean(highlightStyle) &&
-                        st.trim().toLowerCase() === highlightStyle!.trim().toLowerCase()
-                      return (
-                        <span key={`${st}-${idx}`}>
-                          {idx > 0 && ' · '}
-                          <span style={isMatch ? { color: '#5eead4', fontWeight: 700 } : undefined}>
-                            {st}
+                {showStylesOnReveal && pickedKey && (c.styles || []).length > 0 && (() => {
+                  const seen = new Set<string>()
+                  const uniqueStyles = (c.styles || []).filter((st) => {
+                    const k = st.trim().toLowerCase()
+                    if (!k || seen.has(k)) return false
+                    seen.add(k)
+                    return true
+                  })
+                  return (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 2, lineHeight: 1.35 }}>
+                      {uniqueStyles.map((st, idx) => {
+                        const isMatch =
+                          Boolean(highlightStyle) &&
+                          st.trim().toLowerCase() === highlightStyle!.trim().toLowerCase()
+                        return (
+                          <span key={`${st}-${idx}`}>
+                            {idx > 0 && ' · '}
+                            <span style={isMatch ? { color: '#5eead4', fontWeight: 700 } : undefined}>
+                              {st}
+                            </span>
                           </span>
-                        </span>
-                      )
-                    })}
-                  </div>
-                )}
+                        )
+                      })}
+                    </div>
+                  )
+                })()}
               </div>
             </button>
           )

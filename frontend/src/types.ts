@@ -521,3 +521,14 @@ export function getDemandInfo(want?: number, have?: number): DemandInfo | null {
     color: '#cbd5e1',
   }
 }
+
+export interface Playlist {
+  id: string
+  name: string
+  description: string
+  kind: 'manual' | 'smart'
+  item_ids: string[]
+  filter?: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}

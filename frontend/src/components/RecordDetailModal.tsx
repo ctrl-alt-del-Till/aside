@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowLeftRight, Camera, Check, Disc3, ExternalLink, ImagePlus, Lock, Pencil, PenTool, Play, RefreshCw, Search, Tag, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, Camera, Check, Disc3, ExternalLink, ImagePlus, ListMusic, Lock, Pencil, PenTool, Play, RefreshCw, Search, Tag, Trash2, X } from 'lucide-react'
 import { api } from '../api'
 import {
   CONDITIONS,
@@ -14,6 +14,7 @@ import {
   type ItemPhoto,
   type LookupResult,
   type MediaType,
+  type Playlist,
   type ReleaseDetail,
 } from '../types'
 import { PhotoCropModal } from './PhotoCropModal'
@@ -24,6 +25,8 @@ import { ReleaseInspector } from './ReleaseInspector'
 interface Props {
   item: CollectionItem
   customFolders?: string[]
+  playlists?: Playlist[]
+  onPlaylistUpdated?: (playlist: Playlist) => void
   knownLocations?: string[]
   publicShareSlug?: string
   initialEditing?: boolean
@@ -34,7 +37,7 @@ interface Props {
   notify: (msg: string) => void
 }
 
-export function RecordDetailModal({ item, customFolders = [], knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+export function RecordDetailModal({ item, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
   const [editing, setEditing] = useState(initialEditing)
   const [detailTab, setDetailTab] = useState<'overview' | 'tracks' | 'pressing' | 'photos' | 'listen'>('overview')
   const [pressingDetail, setPressingDetail] = useState<ReleaseDetail | null>(null)
@@ -1316,6 +1319,46 @@ export function RecordDetailModal({ item, customFolders = [], knownLocations = [
                   </div>
                 </div>
               )}
+
+              {/* Playlists 1-tap toggles */}
+              {(() => {
+                const manualPlaylists = playlists.filter((p) => p.kind === 'manual')
+                if (manualPlaylists.length === 0) return null
+                return (
+                  <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <ListMusic size={14} color="#f59e0b" /> Album Playlists
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {manualPlaylists.map((pl) => {
+                        const inPl = (pl.item_ids || []).includes(item.id)
+                        return (
+                          <button
+                            key={pl.id}
+                            type="button"
+                            className={`pill ${inPl ? 'active' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            onClick={async () => {
+                              try {
+                                const updated = inPl
+                                  ? await api.removePlaylistItem(pl.id, item.id)
+                                  : await api.addPlaylistItem(pl.id, item.id)
+                                onPlaylistUpdated?.(updated)
+                                notify(inPl ? `Removed from "${pl.name}"` : `Added to "${pl.name}"`)
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'Could not update playlist')
+                              }
+                            }}
+                          >
+                            {inPl && <Check size={12} />}
+                            {pl.name}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })()}
 
               {/* Pressing & Identifiers */}
               {(item.barcode || item.matrix_runout || item.purchase_source || item.shelf_location || item.notes) && (

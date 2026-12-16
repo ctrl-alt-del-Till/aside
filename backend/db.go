@@ -240,6 +240,19 @@ CREATE TABLE IF NOT EXISTS wantlist_items (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_wantlist_user ON wantlist_items(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS playlists (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	kind TEXT NOT NULL DEFAULT 'manual',
+	item_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+	filter_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_playlists_user ON playlists(user_id, created_at DESC);
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err

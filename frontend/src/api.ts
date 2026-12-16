@@ -3,6 +3,7 @@ import type {
   CollectionItem,
   ItemPhoto,
   LookupResult,
+  Playlist,
   PortfolioStats,
   PublicCollectionItem,
   PublicForSaleItem,
@@ -549,6 +550,52 @@ export const api = {
       count: number
       items: PublicForSaleItem[]
     }>(`/api/public/${encodeURIComponent(slug)}/for-sale`)
+  },
+
+  // Playlists
+  listPlaylists() {
+    return request<{ playlists: Playlist[] }>('/api/playlists')
+  },
+  createPlaylist(payload: {
+    name: string
+    description?: string
+    kind: 'manual' | 'smart'
+    item_ids?: string[]
+    filter?: Record<string, unknown>
+  }) {
+    return request<Playlist>('/api/playlists', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  updatePlaylist(
+    id: string,
+    payload: {
+      name?: string
+      description?: string
+      item_ids?: string[]
+      filter?: Record<string, unknown>
+    }
+  ) {
+    return request<Playlist>(`/api/playlists/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  },
+  deletePlaylist(id: string) {
+    return request<{ deleted: boolean }>(`/api/playlists/${id}`, {
+      method: 'DELETE',
+    })
+  },
+  addPlaylistItem(playlistId: string, itemId: string) {
+    return request<Playlist>(`/api/playlists/${playlistId}/items/${itemId}`, {
+      method: 'POST',
+    })
+  },
+  removePlaylistItem(playlistId: string, itemId: string) {
+    return request<Playlist>(`/api/playlists/${playlistId}/items/${itemId}`, {
+      method: 'DELETE',
+    })
   },
 
   // Admin

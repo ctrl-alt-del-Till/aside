@@ -8,6 +8,8 @@ import {
   LayoutGrid,
   Library,
   List,
+  ListMusic,
+  Pencil,
   PenTool,
   Plus,
   ScanBarcode,
@@ -22,8 +24,8 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './api'
-import { formatBadge, formatMoney, getDemandInfo, variantLabel, type CollectionItem, type DemandTier, type PortfolioStats, type User, type WantlistItem } from './types'
-import { applyVaultFilter, countDrawerFilters, extractFilterFacets, type VaultFilter } from './filters'
+import { formatBadge, formatMoney, getDemandInfo, variantLabel, type CollectionItem, type DemandTier, type Playlist, type PortfolioStats, type User, type WantlistItem } from './types'
+import { applyVaultFilter, countDrawerFilters, EMPTY_FILTER, extractFilterFacets, type VaultFilter } from './filters'
 import { AuthView } from './components/AuthView'
 import { AddRecordModal } from './components/AddRecordModal'
 import { RecordDetailModal } from './components/RecordDetailModal'
@@ -34,6 +36,7 @@ import { PublicCollectionView } from './components/PublicCollectionView'
 import { PublicForSaleView } from './components/PublicForSaleView'
 import { VaultQuizModal } from './components/VaultQuizModal'
 import { CoverWallModal } from './components/CoverWallModal'
+import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
 
 type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
@@ -117,6 +120,13 @@ function AuthenticatedApp() {
   const [items, setItems] = useState<CollectionItem[]>([])
   const [allItems, setAllItems] = useState<CollectionItem[]>([])
   const [wantlistItems, setWantlistItems] = useState<WantlistItem[]>([])
+  const [playlists, setPlaylists] = useState<Playlist[]>([])
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null)
+  const [playlistModal, setPlaylistModal] = useState<{
+    open: boolean
+    editing?: Playlist | null
+    initialMode?: 'manual' | 'smart'
+  }>({ open: false })
   const [stats, setStats] = useState<PortfolioStats | null>(null)
   const [loadingList, setLoadingList] = useState(false)
 
@@ -316,10 +326,39 @@ function AuthenticatedApp() {
   const drawerFilterCount = useMemo(() => countDrawerFilters(currentFilter), [currentFilter])
   const dupIdSet = useMemo(() => new Set(dupMap.keys()), [dupMap])
 
-  const visibleItems = useMemo(
-    () => applyVaultFilter(items, currentFilter, { dupIds: dupIdSet, skipServerSyncedFields: true }),
-    [items, currentFilter, dupIdSet]
+  const activePlaylist = useMemo(
+    () => playlists.find((p) => p.id === activePlaylistId) || null,
+    [playlists, activePlaylistId]
   )
+
+  const playlistCounts = useMemo(() => {
+    const source = allItems.length > 0 ? allItems : items
+    const existingIds = new Set(source.map((x) => x.id))
+    const map = new Map<string, number>()
+    for (const pl of playlists) {
+      if (pl.kind === 'smart' && pl.filter) {
+        const f: VaultFilter = { ...EMPTY_FILTER, ...(pl.filter as Partial<VaultFilter>) }
+        map.set(pl.id, applyVaultFilter(source, f, { dupIds: dupIdSet }).length)
+      } else {
+        map.set(pl.id, (pl.item_ids || []).filter((id) => existingIds.has(id)).length)
+      }
+    }
+    return map
+  }, [playlists, allItems, items, dupIdSet])
+
+  const visibleItems = useMemo(() => {
+    let base = applyVaultFilter(items, currentFilter, { dupIds: dupIdSet, skipServerSyncedFields: true })
+    if (activePlaylist) {
+      if (activePlaylist.kind === 'smart' && activePlaylist.filter) {
+        const pf: VaultFilter = { ...EMPTY_FILTER, ...(activePlaylist.filter as Partial<VaultFilter>) }
+        base = applyVaultFilter(base, pf, { dupIds: dupIdSet })
+      } else {
+        const idSet = new Set(activePlaylist.item_ids || [])
+        base = base.filter((it) => idSet.has(it.id))
+      }
+    }
+    return base
+  }, [items, currentFilter, dupIdSet, activePlaylist])
 
   const autoShouldSplit =
     sortBy === 'demand_desc' ||
@@ -366,7 +405,7 @@ function AuthenticatedApp() {
   const totalRenderedCount = viewMode === 'grid' ? stackedGridGroups.length : visibleItems.length
   const hasMoreToRender = renderLimit < totalRenderedCount
 
-  const hasActiveFilter = Boolean(searchQ || mediaFilter !== 'all' || drawerFilterCount > 0)
+  const hasActiveFilter = Boolean(searchQ || mediaFilter !== 'all' || drawerFilterCount > 0 || activePlaylistId)
 
   const resetAllFilters = useCallback(() => {
     setSearchQ('')
@@ -385,6 +424,7 @@ function AuthenticatedApp() {
     setDemandFilter('all')
     setLocationFilter('all')
     setSelectedCircles([])
+    setActivePlaylistId(null)
   }, [])
 
   useEffect(() => {
@@ -527,11 +567,21 @@ function AuthenticatedApp() {
     }
   }, [])
 
+  const loadPlaylists = useCallback(async () => {
+    try {
+      const res = await api.listPlaylists()
+      setPlaylists(res.playlists || [])
+    } catch {
+      // ignore
+    }
+  }, [])
+
   useEffect(() => {
     if (!user) return
     loadStats()
     loadWantlist()
-  }, [user, loadStats, loadWantlist])
+    loadPlaylists()
+  }, [user, loadStats, loadWantlist, loadPlaylists])
 
   const startRefreshAll = useCallback(async () => {
     try {
@@ -785,11 +835,19 @@ function AuthenticatedApp() {
                     }
                     const pick = pool[Math.floor(Math.random() * pool.length)]
                     setSelectedItem(pick)
-                    notify(`Dust Off: ${pick.title} (${reason})`)
+                    notify(
+                      activePlaylist
+                        ? `Dust Off (${activePlaylist.name}): ${pick.title} (${reason})`
+                        : `Dust Off: ${pick.title} (${reason})`
+                    )
                   }}
-                  title="Dust Off: pick an unplayed or least-recently-spun album from current view"
+                  title={
+                    activePlaylist
+                      ? `Dust Off: pick an unplayed or least-recently-spun album from "${activePlaylist.name}"`
+                      : 'Dust Off: pick an unplayed or least-recently-spun album from current view'
+                  }
                 >
-                  <Sparkles size={15} color="#f59e0b" /> Dust Off
+                  <Sparkles size={15} color="#f59e0b" /> {activePlaylist ? `Dust Off · ${activePlaylist.name}` : 'Dust Off'}
                 </button>
                 {viewMode === 'grid' && (
                   <button
@@ -812,6 +870,88 @@ function AuthenticatedApp() {
                   title="Toggle grid/list view"
                 >
                   {viewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
+                </button>
+              </div>
+
+              {/* Album Playlists Bar */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    color: 'var(--text-dim)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    marginRight: 2,
+                  }}
+                >
+                  <ListMusic size={13} color="#f59e0b" /> Playlists:
+                </span>
+                <button
+                  type="button"
+                  className={`pill ${!activePlaylistId ? 'active' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                  onClick={() => setActivePlaylistId(null)}
+                >
+                  All Vault
+                </button>
+                {playlists.map((pl) => {
+                  const active = activePlaylistId === pl.id
+                  const cnt = playlistCounts.get(pl.id) ?? 0
+                  return (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      className={`pill ${active ? 'active' : ''}`}
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: '0.76rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                      onClick={() => setActivePlaylistId(active ? null : pl.id)}
+                      title={pl.description || (pl.kind === 'smart' ? 'Smart filter playlist' : 'Curated album playlist')}
+                    >
+                      {pl.kind === 'smart' && <Sparkles size={11} color={active ? '#0c0d10' : '#f59e0b'} />}
+                      {pl.name}
+                      <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{cnt}</span>
+                    </button>
+                  )
+                })}
+                {activePlaylist && (
+                  <button
+                    type="button"
+                    className="pill"
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '0.74rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      color: 'var(--text-muted)',
+                    }}
+                    onClick={() => setPlaylistModal({ open: true, editing: activePlaylist })}
+                    title={`Edit "${activePlaylist.name}"`}
+                  >
+                    <Pencil size={11} /> Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pill"
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: '0.74rem',
+                    borderStyle: 'dashed',
+                    color: 'var(--accent)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                  onClick={() => setPlaylistModal({ open: true, editing: null, initialMode: 'manual' })}
+                >
+                  <Plus size={12} /> New Playlist
                 </button>
               </div>
 
@@ -1047,6 +1187,25 @@ function AuthenticatedApp() {
                     >
                       Clear all
                     </button>
+                    {!activePlaylist && (searchQ || mediaFilter !== 'all' || drawerFilterCount > 0) && (
+                      <button
+                        type="button"
+                        className="pill"
+                        style={{
+                          padding: '3px 9px',
+                          fontSize: '0.74rem',
+                          borderColor: 'rgba(245, 158, 11, 0.45)',
+                          color: '#fcd34d',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                        onClick={() => setPlaylistModal({ open: true, editing: null, initialMode: 'smart' })}
+                        title="Save this filter combination as an auto-updating Smart Playlist"
+                      >
+                        <Sparkles size={11} /> Save as Smart Playlist
+                      </button>
+                    )}
                   </div>
                 )
               })()}
@@ -1994,11 +2153,34 @@ function AuthenticatedApp() {
 
       {coverWallOpen && (
         <CoverWallModal
-          items={allItems.length > 0 ? allItems : items}
+          items={activePlaylist ? visibleItems : (allItems.length > 0 ? allItems : items)}
           ownerName={user.username}
           customFolders={user.custom_folders || []}
-          initialFilter={currentFilter}
+          initialFilter={activePlaylist ? undefined : currentFilter}
           onClose={() => setCoverWallOpen(false)}
+        />
+      )}
+
+      {playlistModal.open && (
+        <PlaylistModal
+          allItems={allItems.length > 0 ? allItems : items}
+          currentFilter={currentFilter}
+          editingPlaylist={playlistModal.editing}
+          initialMode={playlistModal.initialMode}
+          onSaved={(saved) => {
+            setPlaylists((prev) => {
+              const exists = prev.some((p) => p.id === saved.id)
+              const next = exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [...prev, saved]
+              return next.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+            })
+            setActivePlaylistId(saved.id)
+          }}
+          onDeleted={(id) => {
+            setPlaylists((prev) => prev.filter((p) => p.id !== id))
+            setActivePlaylistId((cur) => (cur === id ? null : cur))
+          }}
+          onClose={() => setPlaylistModal({ open: false })}
+          notify={notify}
         />
       )}
 
@@ -2006,6 +2188,10 @@ function AuthenticatedApp() {
         <RecordDetailModal
           item={selectedItem}
           customFolders={user.custom_folders || []}
+          playlists={playlists}
+          onPlaylistUpdated={(updatedPl) => {
+            setPlaylists((prev) => prev.map((p) => (p.id === updatedPl.id ? updatedPl : p)))
+          }}
           knownLocations={Array.from(
             new Set([
               ...(user.custom_locations || []),
