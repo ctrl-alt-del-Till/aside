@@ -332,24 +332,35 @@ function AuthenticatedApp() {
     [playlists, activePlaylistId]
   )
 
-  const playlistCounts = useMemo(() => {
+  const { playlistCounts, inAnyPlaylistIds, unassignedPlaylistCount } = useMemo(() => {
     const source = allItems.length > 0 ? allItems : items
     const existingIds = new Set(source.map((x) => x.id))
     const map = new Map<string, number>()
+    const inAny = new Set<string>()
     for (const pl of playlists) {
       if (pl.kind === 'smart' && pl.filter) {
         const f: VaultFilter = { ...EMPTY_FILTER, ...(pl.filter as Partial<VaultFilter>) }
-        map.set(pl.id, applyVaultFilter(source, f, { dupIds: dupIdSet }).length)
+        const matched = applyVaultFilter(source, f, { dupIds: dupIdSet })
+        map.set(pl.id, matched.length)
+        for (const m of matched) inAny.add(m.id)
       } else {
-        map.set(pl.id, (pl.item_ids || []).filter((id) => existingIds.has(id)).length)
+        const valid = (pl.item_ids || []).filter((id) => existingIds.has(id))
+        map.set(pl.id, valid.length)
+        for (const id of valid) inAny.add(id)
       }
     }
-    return map
+    let unassigned = 0
+    for (const it of source) {
+      if (!inAny.has(it.id)) unassigned++
+    }
+    return { playlistCounts: map, inAnyPlaylistIds: inAny, unassignedPlaylistCount: unassigned }
   }, [playlists, allItems, items, dupIdSet])
 
   const visibleItems = useMemo(() => {
     let base = applyVaultFilter(items, currentFilter, { dupIds: dupIdSet, skipServerSyncedFields: true })
-    if (activePlaylist) {
+    if (activePlaylistId === '__unassigned__') {
+      base = base.filter((it) => !inAnyPlaylistIds.has(it.id))
+    } else if (activePlaylist) {
       if (activePlaylist.kind === 'smart' && activePlaylist.filter) {
         const pf: VaultFilter = { ...EMPTY_FILTER, ...(activePlaylist.filter as Partial<VaultFilter>) }
         base = applyVaultFilter(base, pf, { dupIds: dupIdSet })
@@ -359,7 +370,7 @@ function AuthenticatedApp() {
       }
     }
     return base
-  }, [items, currentFilter, dupIdSet, activePlaylist])
+  }, [items, currentFilter, dupIdSet, activePlaylistId, activePlaylist, inAnyPlaylistIds])
 
   const autoShouldSplit =
     sortBy === 'demand_desc' ||
@@ -839,16 +850,25 @@ function AuthenticatedApp() {
                     notify(
                       activePlaylist
                         ? `Dust Off (${activePlaylist.name}): ${pick.title} (${reason})`
-                        : `Dust Off: ${pick.title} (${reason})`
+                        : activePlaylistId === '__unassigned__'
+                          ? `Dust Off (Not in a Playlist): ${pick.title} (${reason})`
+                          : `Dust Off: ${pick.title} (${reason})`
                     )
                   }}
                   title={
                     activePlaylist
                       ? `Dust Off: pick an unplayed or least-recently-spun album from "${activePlaylist.name}"`
-                      : 'Dust Off: pick an unplayed or least-recently-spun album from current view'
+                      : activePlaylistId === '__unassigned__'
+                        ? 'Dust Off: pick an unplayed or least-recently-spun album not in any playlist'
+                        : 'Dust Off: pick an unplayed or least-recently-spun album from current view'
                   }
                 >
-                  <Sparkles size={15} color="#f59e0b" /> {activePlaylist ? `Dust Off · ${activePlaylist.name}` : 'Dust Off'}
+                  <Sparkles size={15} color="#f59e0b" />{' '}
+                  {activePlaylist
+                    ? `Dust Off · ${activePlaylist.name}`
+                    : activePlaylistId === '__unassigned__'
+                      ? 'Dust Off · Unlisted'
+                      : 'Dust Off'}
                 </button>
                 {viewMode === 'grid' && (
                   <button
@@ -920,6 +940,26 @@ function AuthenticatedApp() {
                     </button>
                   )
                 })}
+                {playlists.length > 0 && (
+                  <button
+                    type="button"
+                    className={`pill ${activePlaylistId === '__unassigned__' ? 'active' : ''}`}
+                    style={{
+                      padding: '4px 10px',
+                      fontSize: '0.76rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                    }}
+                    onClick={() =>
+                      setActivePlaylistId(activePlaylistId === '__unassigned__' ? null : '__unassigned__')
+                    }
+                    title="Show albums that aren't in any playlist yet"
+                  >
+                    Not in a Playlist
+                    <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{unassignedPlaylistCount}</span>
+                  </button>
+                )}
                 {activePlaylist && (
                   <button
                     type="button"
@@ -2186,10 +2226,10 @@ function AuthenticatedApp() {
 
       {coverWallOpen && (
         <CoverWallModal
-          items={activePlaylist ? visibleItems : (allItems.length > 0 ? allItems : items)}
+          items={activePlaylistId ? visibleItems : (allItems.length > 0 ? allItems : items)}
           ownerName={user.username}
           customFolders={user.custom_folders || []}
-          initialFilter={activePlaylist ? undefined : currentFilter}
+          initialFilter={activePlaylistId ? undefined : currentFilter}
           onClose={() => setCoverWallOpen(false)}
         />
       )}
