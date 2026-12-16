@@ -9,6 +9,7 @@ import {
   Library,
   List,
   ListMusic,
+  MapPin,
   Pencil,
   PenTool,
   Plus,
@@ -1847,6 +1848,33 @@ function AuthenticatedApp() {
                             <span>{it.media_condition}</span>
                           )}
                         </div>
+                        {(() => {
+                          const locs = Array.from(
+                            new Set(group.map((g) => (g.shelf_location || '').trim()).filter(Boolean))
+                          )
+                          if (locs.length === 0) return null
+                          const locText = locs.join(' · ')
+                          return (
+                            <div
+                              title={`Location: ${locText}`}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                fontSize: '0.7rem',
+                                color: '#6ee7b7',
+                                opacity: 0.88,
+                                marginTop: 2,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              <MapPin size={11} style={{ flexShrink: 0 }} />
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{locText}</span>
+                            </div>
+                          )
+                        })()}
                       </div>
                     </button>
                   )
@@ -1914,6 +1942,11 @@ function AuthenticatedApp() {
                             return yr ? `· ${yr}` : ''
                           })()}{' '}
                           · {variantLabel(it)}
+                          {it.shelf_location && (
+                            <span style={{ color: '#6ee7b7', marginLeft: 6, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <MapPin size={11} /> {it.shelf_location}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
