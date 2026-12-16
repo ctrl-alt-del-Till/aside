@@ -573,6 +573,7 @@ export const api = {
     payload: {
       name?: string
       description?: string
+      kind?: 'manual' | 'smart'
       item_ids?: string[]
       filter?: Record<string, unknown>
     }

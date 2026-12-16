@@ -34,6 +34,7 @@ export function PlaylistModal({
   const [name, setName] = useState(editingPlaylist?.name || '')
   const [description, setDescription] = useState(editingPlaylist?.description || '')
   const [selectedIds, setSelectedIds] = useState<string[]>(editingPlaylist?.item_ids || [])
+  const [replaceSmartFilter, setReplaceSmartFilter] = useState(false)
   const [itemSearch, setItemSearch] = useState('')
   const [showOnlySelected, setShowOnlySelected] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -41,13 +42,19 @@ export function PlaylistModal({
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
 
-  const smartMatchCount = useMemo(() => {
+  const currentViewMatches = useMemo(
+    () => (hasCurrentFilter ? applyVaultFilter(allItems, currentFilter) : []),
+    [allItems, currentFilter, hasCurrentFilter]
+  )
+
+  const smartMatchItems = useMemo(() => {
     const f: VaultFilter =
-      isEditing && editingPlaylist?.kind === 'smart' && editingPlaylist.filter
+      isEditing && editingPlaylist?.kind === 'smart' && editingPlaylist.filter && !replaceSmartFilter
         ? { ...EMPTY_FILTER, ...(editingPlaylist.filter as Partial<VaultFilter>) }
         : currentFilter
-    return applyVaultFilter(allItems, f).length
-  }, [allItems, currentFilter, editingPlaylist, isEditing])
+    return applyVaultFilter(allItems, f)
+  }, [allItems, currentFilter, editingPlaylist, isEditing, replaceSmartFilter])
+  const smartMatchCount = smartMatchItems.length
 
   const filteredCatalog = useMemo(() => {
     const q = itemSearch.trim().toLowerCase()
@@ -79,7 +86,12 @@ export function PlaylistModal({
         saved = await api.updatePlaylist(editingPlaylist.id, {
           name: name.trim(),
           description: description.trim(),
-          item_ids: kind === 'manual' ? selectedIds : undefined,
+          kind,
+          item_ids: kind === 'manual' ? selectedIds : [],
+          filter:
+            kind === 'smart' && replaceSmartFilter
+              ? (currentFilter as unknown as Record<string, unknown>)
+              : undefined,
         })
         notify(`Updated playlist "${saved.name}"`)
       } else {
@@ -207,17 +219,49 @@ export function PlaylistModal({
                 background: 'var(--bg-input)',
                 border: '1px solid var(--border)',
                 borderRadius: 10,
-                padding: '10px 12px',
+                padding: '12px 14px',
                 fontSize: '0.82rem',
                 color: 'var(--text-muted)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
               }}
             >
-              <Sparkles size={14} color="#f59e0b" style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              {isEditing
-                ? `This smart playlist dynamically matches ${smartMatchCount} album${smartMatchCount === 1 ? '' : 's'} based on its saved filter.`
-                : hasCurrentFilter
-                  ? `Will save your current Collection filters — currently matching ${smartMatchCount} album${smartMatchCount === 1 ? '' : 's'} and auto-updating as you add records.`
-                  : 'Tip: set filters in your Collection first (e.g. Genre, Decade, Location, or Demand), then save them as a Smart Playlist.'}
+              <div>
+                <Sparkles size={14} color="#f59e0b" style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                {isEditing
+                  ? replaceSmartFilter
+                    ? `Will update this smart playlist to use your current Collection filters (${smartMatchCount} matching album${smartMatchCount === 1 ? '' : 's'}).`
+                    : `This smart playlist dynamically matches ${smartMatchCount} album${smartMatchCount === 1 ? '' : 's'} based on its saved filter.`
+                  : hasCurrentFilter
+                    ? `Will save your current Collection filters — currently matching ${smartMatchCount} album${smartMatchCount === 1 ? '' : 's'} and auto-updating as you add records.`
+                    : 'Tip: set filters in your Collection first (e.g. Genre, Decade, Location, or Demand), then save them as a Smart Playlist.'}
+              </div>
+
+              {isEditing && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSelectedIds(smartMatchItems.map((x) => x.id))
+                      setKind('manual')
+                      setShowOnlySelected(true)
+                    }}
+                  >
+                    <ListMusic size={14} /> Convert to Editable Curated List ({smartMatchCount})
+                  </button>
+                  {hasCurrentFilter && !replaceSmartFilter && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setReplaceSmartFilter(true)}
+                    >
+                      <Sparkles size={14} /> Update Filter from Current View ({currentViewMatches.length})
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -225,16 +269,38 @@ export function PlaylistModal({
                 <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-muted)' }}>
                   Albums in Playlist ({selectedIds.length})
                 </label>
-                {selectedIds.length > 0 && (
-                  <button
-                    type="button"
-                    className={`pill ${showOnlySelected ? 'active' : ''}`}
-                    style={{ padding: '3px 9px', fontSize: '0.74rem' }}
-                    onClick={() => setShowOnlySelected((v) => !v)}
-                  >
-                    {showOnlySelected ? 'Show All Vault' : `Selected Only (${selectedIds.length})`}
-                  </button>
-                )}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {hasCurrentFilter && currentViewMatches.length > 0 && (
+                    <button
+                      type="button"
+                      className="pill"
+                      style={{
+                        padding: '3px 9px',
+                        fontSize: '0.74rem',
+                        borderColor: 'rgba(245, 158, 11, 0.45)',
+                        color: '#fcd34d',
+                      }}
+                      onClick={() => {
+                        setSelectedIds((prev) =>
+                          Array.from(new Set([...prev, ...currentViewMatches.map((x) => x.id)]))
+                        )
+                      }}
+                      title="Add all albums currently matching your Collection filter"
+                    >
+                      + Add {currentViewMatches.length} from Current Filter
+                    </button>
+                  )}
+                  {selectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      className={`pill ${showOnlySelected ? 'active' : ''}`}
+                      style={{ padding: '3px 9px', fontSize: '0.74rem' }}
+                      onClick={() => setShowOnlySelected((v) => !v)}
+                    >
+                      {showOnlySelected ? 'Show All Vault' : `Selected Only (${selectedIds.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div style={{ position: 'relative' }}>

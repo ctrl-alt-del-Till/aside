@@ -99,6 +99,7 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name        *string         `json:"name"`
 		Description *string         `json:"description"`
+		Kind        *string         `json:"kind"`
 		ItemIDs     *[]string       `json:"item_ids"`
 		Filter      json.RawMessage `json:"filter"`
 	}
@@ -135,6 +136,11 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 	if req.Description != nil {
 		p.Description = strings.TrimSpace(*req.Description)
 	}
+	if req.Kind != nil {
+		if *req.Kind == "manual" || *req.Kind == "smart" {
+			p.Kind = *req.Kind
+		}
+	}
 	if req.ItemIDs != nil {
 		p.ItemIDs = dedupeStrings(*req.ItemIDs)
 	}
@@ -145,14 +151,17 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 	if len(req.Filter) > 0 && json.Valid(req.Filter) {
 		filterStr = string(req.Filter)
 	}
+	if p.Kind == "manual" {
+		filterStr = "{}"
+	}
 
 	itemsBytes, _ := json.Marshal(p.ItemIDs)
 	err = a.db.QueryRow(r.Context(), `
 		UPDATE playlists
-		SET name = $1, description = $2, item_ids = $3::jsonb, filter_json = $4::jsonb, updated_at = NOW()
-		WHERE id = $5 AND user_id = $6
+		SET name = $1, description = $2, kind = $3, item_ids = $4::jsonb, filter_json = $5::jsonb, updated_at = NOW()
+		WHERE id = $6 AND user_id = $7
 		RETURNING id, name, description, kind, item_ids, filter_json, created_at, updated_at
-	`, p.Name, p.Description, string(itemsBytes), filterStr, id, uid).Scan(
+	`, p.Name, p.Description, p.Kind, string(itemsBytes), filterStr, id, uid).Scan(
 		&p.ID, &p.Name, &p.Description, &p.Kind, &itemsRaw, &filterRaw, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
