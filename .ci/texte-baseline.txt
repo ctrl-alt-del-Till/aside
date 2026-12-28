@@ -1,180 +1,14 @@
-src/App.tsx: aria-label: Als Kacheln anzeigen
-src/App.tsx: aria-label: Als Liste anzeigen
-src/App.tsx: aria-label: Artist filter
-src/App.tsx: aria-label: Clear search
-src/App.tsx: aria-label: Country filter
-src/App.tsx: aria-label: Decade filter
-src/App.tsx: aria-label: Dust Off
-src/App.tsx: aria-label: Einstellungen
-src/App.tsx: aria-label: Genre filter
-src/App.tsx: aria-label: Gleiche Alben zusammenfassen
-src/App.tsx: aria-label: Label filter
-src/App.tsx: aria-label: Location filter
-src/App.tsx: aria-label: Minimum media grade filter
-src/App.tsx: aria-label: Sammlung
-src/App.tsx: aria-label: Scannen / Platte hinzufügen
-src/App.tsx: aria-label: Sort collection
-src/App.tsx: aria-label: Statistik
-src/App.tsx: aria-label: Vinyl format filter
-src/App.tsx: aria-label: Wantlist
-src/App.tsx: aria-label: Zufälliges Album
-src/App.tsx: eigenschaft label: All
-src/App.tsx: eigenschaft label: Artist: ${…}
-src/App.tsx: eigenschaft label: CDs
-src/App.tsx: eigenschaft label: Circle: ${…}
 src/App.tsx: eigenschaft label: Common
-src/App.tsx: eigenschaft label: Country: ${…}
-src/App.tsx: eigenschaft label: Decade: ${…}
-src/App.tsx: eigenschaft label: Demand: ${…}
-src/App.tsx: eigenschaft label: Duplicates
-src/App.tsx: eigenschaft label: For Sale
-src/App.tsx: eigenschaft label: Format: ${…}
-src/App.tsx: eigenschaft label: Genre: ${…}
-src/App.tsx: eigenschaft label: Grade ≥ ${…}
 src/App.tsx: eigenschaft label: Grail
-src/App.tsx: eigenschaft label: Label: ${…}
-src/App.tsx: eigenschaft label: Location: ${…}
-src/App.tsx: eigenschaft label: Never Spun
-src/App.tsx: eigenschaft label: Other
-src/App.tsx: eigenschaft label: Signed
 src/App.tsx: eigenschaft label: Sought
 src/App.tsx: eigenschaft label: Steady
-src/App.tsx: eigenschaft label: Tapes
-src/App.tsx: eigenschaft label: Vinyl
-src/App.tsx: jsx-ausdruck: ${…} items · ${…}
-src/App.tsx: jsx-ausdruck: ${…} pressings
-src/App.tsx: jsx-ausdruck: All
-src/App.tsx: jsx-ausdruck: Any
-src/App.tsx: jsx-ausdruck: Copy ${…}/${…}${…}
-src/App.tsx: jsx-ausdruck: Dust Off
-src/App.tsx: jsx-ausdruck: Dust Off · ${…}
-src/App.tsx: jsx-ausdruck: Dust Off · Unlisted
-src/App.tsx: jsx-ausdruck: No matching items
-src/App.tsx: jsx-ausdruck: Not graded
-src/App.tsx: jsx-ausdruck: Original ⇄
-src/App.tsx: jsx-ausdruck: Pressing ⇄
-src/App.tsx: jsx-ausdruck: Scan a vinyl barcode, enter a catalog/matrix code, or import your Discogs collection to get started.
-src/App.tsx: jsx-ausdruck: Try clearing your search or active filters.
-src/App.tsx: jsx-ausdruck: Your vault is empty
-src/App.tsx: jsx-ausdruck: ohne Standort
-src/App.tsx: jsx-ausdruck: · Spun ${…}×
-src/App.tsx: jsx: (von
 src/App.tsx: jsx: 10&quot;
 src/App.tsx: jsx: 12&quot;
 src/App.tsx: jsx: 45 RPM
 src/App.tsx: jsx: 7&quot; / 45s
-src/App.tsx: jsx: Account
-src/App.tsx: jsx: Account &amp; Discogs
-src/App.tsx: jsx: Add Your First Record
-src/App.tsx: jsx: Admin
 src/App.tsx: jsx: All
-src/App.tsx: jsx: All Artists (
-src/App.tsx: jsx: All Countries
-src/App.tsx: jsx: All Decades
-src/App.tsx: jsx: All Genres
-src/App.tsx: jsx: All Labels
-src/App.tsx: jsx: All Locations
-src/App.tsx: jsx: All Vault
-src/App.tsx: jsx: All Vinyl Formats
-src/App.tsx: jsx: Any Media Grade
-src/App.tsx: jsx: Artist (A–Z)
-src/App.tsx: jsx: Box Set
-src/App.tsx: jsx: Bulk Edit (
-src/App.tsx: jsx: Circles
-src/App.tsx: jsx: Clear all
-src/App.tsx: jsx: Close
-src/App.tsx: jsx: Collection
-src/App.tsx: jsx: Cover Wall
 src/App.tsx: jsx: Demand:
-src/App.tsx: jsx: Done
-src/App.tsx: jsx: Duplicates
 src/App.tsx: jsx: EP
-src/App.tsx: jsx: Edit
-src/App.tsx: jsx: Exemplar
-src/App.tsx: jsx: Filters
-src/App.tsx: jsx: For Sale
-src/App.tsx: jsx: Format &amp; Grade
-src/App.tsx: jsx: Gleiche Alben zusammenfassen
-src/App.tsx: jsx: Highest Demand
-src/App.tsx: jsx: Highest Value
-src/App.tsx: jsx: Install App
-src/App.tsx: jsx: LP (Album)
-src/App.tsx: jsx: Loading VinylVault…
-src/App.tsx: jsx: Loading more…
-src/App.tsx: jsx: Loading your collection…
-src/App.tsx: jsx: M (Mint only)
-src/App.tsx: jsx: Market &amp; Status
-src/App.tsx: jsx: Match:
-src/App.tsx: jsx: Most Played
-src/App.tsx: jsx: Music
-src/App.tsx: jsx: NM or better
-src/App.tsx: jsx: Never Spun
-src/App.tsx: jsx: New Playlist
-src/App.tsx: jsx: No Location (
-src/App.tsx: jsx: Not in a Playlist
-src/App.tsx: jsx: Paid
-src/App.tsx: jsx: Playlists:
-src/App.tsx: jsx: Portfolio &amp; P/L
-src/App.tsx: jsx: Quiz
-src/App.tsx: jsx: Recently Added
-src/App.tsx: jsx: Recently Spun
-src/App.tsx: jsx: Reset All
-src/App.tsx: jsx: Reset Filters
-src/App.tsx: jsx: Save as Smart Playlist
-src/App.tsx: jsx: Scan / Add Record
-src/App.tsx: jsx: Signed
-src/App.tsx: jsx: Single
-src/App.tsx: jsx: Sort:
-src/App.tsx: jsx: Standort:
-src/App.tsx: jsx: Title (A–Z)
-src/App.tsx: jsx: Top Profit
-src/App.tsx: jsx: Untagged
-src/App.tsx: jsx: VG or better
-src/App.tsx: jsx: VG+ or better
-src/App.tsx: jsx: Vault Quiz
-src/App.tsx: jsx: VinylVault
-src/App.tsx: jsx: Wantlist
-src/App.tsx: jsx: Year (Newest)
-src/App.tsx: jsx: Year (Oldest)
-src/App.tsx: jsx: copies
-src/App.tsx: label: Release Type
-src/App.tsx: label: Size &amp; Speed
-src/App.tsx: notify(): Discogs account connected!
-src/App.tsx: notify(): Discogs authorization cancelled
-src/App.tsx: notify(): Discogs connection could not be completed
-src/App.tsx: notify(): Dust Off (${…}): ${…} (${…})
-src/App.tsx: notify(): Dust Off (Not in a Playlist): ${…} (${…})
-src/App.tsx: notify(): Dust Off: ${…} (${…})
-src/App.tsx: notify(): Email address confirmed!
-src/App.tsx: notify(): Email address updated!
-src/App.tsx: notify(): Failed to start price refresh
-src/App.tsx: notify(): No Discogs-linked records to refresh
-src/App.tsx: notify(): Refreshing prices for ${…} records…
-src/App.tsx: notify(): That email address is already in use
-src/App.tsx: notify(): That link is invalid or has expired
-src/App.tsx: notify(): Updated prices for ${…} of ${…} records
-src/App.tsx: notify(): Welcome, ${…}!
-src/App.tsx: placeholder: Search artist, album, track, catalog #, label…
-src/App.tsx: title: Bulk update location, circle, or playlist for these filtered records
-src/App.tsx: title: Curated album playlist
-src/App.tsx: title: Discogs Demand: ${…} (${…}W · ${…}H)
-src/App.tsx: title: Dust Off: pick an unplayed or least-recently-spun album from "${…}"
-src/App.tsx: title: Dust Off: pick an unplayed or least-recently-spun album from current view
-src/App.tsx: title: Dust Off: pick an unplayed or least-recently-spun album not in any playlist
-src/App.tsx: title: Edit "${…}"
-src/App.tsx: title: Gleiche Alben (Master-ID, sonst Release-ID) zu einer Karte zusammenfassen
-src/App.tsx: title: Kacheln oder Liste
-src/App.tsx: title: Location: ${…}
-src/App.tsx: title: Play Vault Quiz
-src/App.tsx: title: Remove ${…} filter
-src/App.tsx: title: Save this filter combination as an auto-updating Smart Playlist
-src/App.tsx: title: Show albums that aren't in any playlist yet
-src/App.tsx: title: Smart filter playlist
-src/App.tsx: title: Sorting by Original album release year — click to flip to Pressing / Reissue year
-src/App.tsx: title: Sorting by Pressing / Reissue year — click to flip to Original album release year
-src/App.tsx: title: Switch between matching ANY selected circle or ALL selected circles
-src/App.tsx: title: Top demand in stack: ${…} (${…}W · ${…}H) — tap to see each edition
-src/App.tsx: title: Zufälliges Album aus der aktuellen Ansicht
 src/components/AddRecordModal.tsx: aria-label: Clear barcode
 src/components/AddRecordModal.tsx: aria-label: Clear catalog number
 src/components/AddRecordModal.tsx: aria-label: Clear search
@@ -312,39 +146,9 @@ src/components/AdminView.tsx: notify(): Password updated for ${…}
 src/components/AdminView.tsx: notify(): Role update failed
 src/components/AdminView.tsx: placeholder: Filter users by email, username, or Discogs handle…
 src/components/AdminView.tsx: placeholder: Temporary password
-src/components/AuthView.tsx: jsx-ausdruck: Confirm New Password
-src/components/AuthView.tsx: jsx-ausdruck: Confirm Password
-src/components/AuthView.tsx: jsx-ausdruck: Create Account
-src/components/AuthView.tsx: jsx-ausdruck: New Password
-src/components/AuthView.tsx: jsx-ausdruck: Password
-src/components/AuthView.tsx: jsx-ausdruck: Please wait…
-src/components/AuthView.tsx: jsx-ausdruck: Save New Password
-src/components/AuthView.tsx: jsx-ausdruck: Send Reset Link
-src/components/AuthView.tsx: jsx-ausdruck: Sign In
-src/components/AuthView.tsx: jsx: Catalog your vinyl, CDs &amp; tapes with live barcode scanning, Discogs valuation, and profit/loss tracking.
-src/components/AuthView.tsx: jsx: Choose New Password
-src/components/AuthView.tsx: jsx: Create Account
-src/components/AuthView.tsx: jsx: Display Name
 src/components/AuthView.tsx: jsx: EUR (€)
-src/components/AuthView.tsx: jsx: Email
-src/components/AuthView.tsx: jsx: Enter your email address and we&apos;ll send you a link to reset your password.
-src/components/AuthView.tsx: jsx: Enter your new password below (at least 8 characters).
-src/components/AuthView.tsx: jsx: Forgot Password
-src/components/AuthView.tsx: jsx: Forgot your password?
 src/components/AuthView.tsx: jsx: GBP (£)
-src/components/AuthView.tsx: jsx: Preferred Currency
-src/components/AuthView.tsx: jsx: Sign In
 src/components/AuthView.tsx: jsx: USD ($)
-src/components/AuthView.tsx: jsx: VinylVault
-src/components/AuthView.tsx: jsx: ← Back to Sign In
-src/components/AuthView.tsx: placeholder: At least 8 characters
-src/components/AuthView.tsx: placeholder: CrateDigger
-src/components/AuthView.tsx: placeholder: Re-enter password
-src/components/AuthView.tsx: placeholder: you@example.com
-src/components/AuthView.tsx: setError(): Passwords do not match
-src/components/AuthView.tsx: setError(): Request failed
-src/components/AuthView.tsx: setInfo(): If an account exists for that email, a reset link has been sent.
-src/components/AuthView.tsx: setInfo(): Password updated! You can now sign in with your new password.
 src/components/BarcodeScanner.tsx: jsx-ausdruck: Light
 src/components/BarcodeScanner.tsx: jsx-ausdruck: Light Off
 src/components/BarcodeScanner.tsx: jsx: Hold steady 15–25 cm from the barcode (HD autofocus active).

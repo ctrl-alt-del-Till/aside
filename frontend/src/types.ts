@@ -8,6 +8,7 @@ export interface User {
   email_verified: boolean
   username: string
   currency: Currency
+  locale: '' | 'de' | 'en'
   is_admin: boolean
   discogs_username: string
   discogs_connected: boolean

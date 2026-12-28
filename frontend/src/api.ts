@@ -138,7 +138,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   // Auth
-  async register(payload: { email: string; username: string; password: string; currency: string }) {
+  async register(payload: { email: string; username: string; password: string; currency: string; locale: 'de' | 'en' }) {
     const res = await request<{ token: string; user: User }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -167,6 +167,7 @@ export const api = {
   updateProfile(payload: {
     username?: string
     currency?: string
+    locale?: 'de' | 'en'
     discogs_personal_token?: string
     custom_folders?: string[]
     default_folder?: string

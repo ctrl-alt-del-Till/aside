@@ -5,4 +5,9 @@ export const features = {
   sale: false,
   // Alter Import, Push, Zustandsabgleich und Sync-Check; ersetzt durch den Discogs-Abgleich
   legacyDiscogsSync: false,
+  // Phase 2c: ausgeblendet statt übersetzt (CLAUDE.md, Phase 6)
+  quiz: false,
+  publicPages: false,
+  profitLoss: false,
+  demand: false,
 }

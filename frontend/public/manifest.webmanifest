@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "VinylVault — Record Collection",
-  "short_name": "VinylVault",
-  "description": "Catalog your vinyl, CD, and cassette collection with barcode scanning, Discogs valuation, and profit/loss tracking.",
+  "name": "aside – vinyl crate",
+  "short_name": "aside",
+  "description": "Schallplattensammlung pflegen, synchron mit Discogs. / Look after your record collection, in sync with Discogs.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
