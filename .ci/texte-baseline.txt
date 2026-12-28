@@ -1,42 +1,13 @@
+# Bestehende Funde von scripts/find-texts.mjs (frontend). Nur neue Funde lassen die Prüfung scheitern.
+# Übrig sind Texte ausgeblendeter Funktionen (src/features.ts): Nachfrage-Stufen, Verkauf, öffentliche
+# Seiten, Gewinn und Verlust, alter Discogs-Import und Push. Sie werden nicht übersetzt (CLAUDE.md, Phase 2c).
 src/App.tsx: eigenschaft label: Common
 src/App.tsx: eigenschaft label: Grail
 src/App.tsx: eigenschaft label: Sought
 src/App.tsx: eigenschaft label: Steady
-src/App.tsx: jsx: 10&quot;
-src/App.tsx: jsx: 12&quot;
-src/App.tsx: jsx: 45 RPM
-src/App.tsx: jsx: 7&quot; / 45s
 src/App.tsx: jsx: All
 src/App.tsx: jsx: Demand:
-src/App.tsx: jsx: EP
-src/components/AddRecordModal.tsx: jsx: 10&quot;
-src/components/AddRecordModal.tsx: jsx: 12&quot;
-src/components/AddRecordModal.tsx: jsx: 33 ⅓ RPM
-src/components/AddRecordModal.tsx: jsx: 45 RPM
-src/components/AddRecordModal.tsx: jsx: 7&quot;
-src/components/AddRecordModal.tsx: jsx: 78 RPM
-src/components/AddRecordModal.tsx: jsx: Album
-src/components/AddRecordModal.tsx: jsx: Barcode
-src/components/AddRecordModal.tsx: jsx: CD
-src/components/AddRecordModal.tsx: jsx: EP
-src/components/AddRecordModal.tsx: jsx: LP
-src/components/AddRecordModal.tsx: jsx: Mini-Album
-src/components/AddRecordModal.tsx: placeholder: Harvest
-src/components/AddRecordModal.tsx: placeholder: SHVL 804
-src/components/AddRecordModal.tsx: placeholder: SHVL 804 A-2
-src/components/AdminView.tsx: jsx: Discogs
-src/components/AuthView.tsx: jsx: EUR (€)
-src/components/AuthView.tsx: jsx: GBP (£)
-src/components/AuthView.tsx: jsx: USD ($)
-src/components/CoverWallModal.tsx: eigenschaft label: all
 src/components/CoverWallModal.tsx: jsx-ausdruck: All Demand
-src/components/CoverWallModal.tsx: jsx: 10&quot;
-src/components/CoverWallModal.tsx: jsx: 12&quot;
-src/components/CoverWallModal.tsx: jsx: 45 RPM
-src/components/CoverWallModal.tsx: jsx: 7&quot; / 45s
-src/components/CoverWallModal.tsx: jsx: CD
-src/components/CoverWallModal.tsx: jsx: EP
-src/components/CrateDigModal.tsx: jsx: CD
 src/components/PortfolioView.tsx: jsx-ausdruck: Sync Prices & Tracklists
 src/components/PortfolioView.tsx: jsx-ausdruck: Syncing ${…} / ${…}…
 src/components/PortfolioView.tsx: jsx: Add both purchase price and valuation to see P&amp;L leaders.
@@ -47,25 +18,7 @@ src/components/PortfolioView.tsx: jsx: Top Gainers
 src/components/PortfolioView.tsx: jsx: Total Spent
 src/components/PortfolioView.tsx: jsx: Updating valuations from Discogs… (
 src/components/PortfolioView.tsx: jsx: updated
-src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
-src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
-src/components/RecordDetailModal.tsx: eigenschaft label: Spotify
-src/components/RecordDetailModal.tsx: eigenschaft label: YouTube
-src/components/RecordDetailModal.tsx: eigenschaft label: YouTube Music
 src/components/RecordDetailModal.tsx: jsx-ausdruck: Sell on Discogs
-src/components/RecordDetailModal.tsx: jsx: 10&quot;
-src/components/RecordDetailModal.tsx: jsx: 12&quot;
-src/components/RecordDetailModal.tsx: jsx: 33 ⅓ RPM
-src/components/RecordDetailModal.tsx: jsx: 45 RPM
-src/components/RecordDetailModal.tsx: jsx: 7&quot;
-src/components/RecordDetailModal.tsx: jsx: 78 RPM
-src/components/RecordDetailModal.tsx: jsx: Album
-src/components/RecordDetailModal.tsx: jsx: CD
-src/components/RecordDetailModal.tsx: jsx: Discogs
-src/components/RecordDetailModal.tsx: jsx: EP
-src/components/RecordDetailModal.tsx: jsx: LP
-src/components/RecordDetailModal.tsx: jsx: Mini-Album
-src/components/ReleaseInspector.tsx: jsx: Discogs
 src/components/ReleaseInspector.tsx: jsx: × demand
 src/components/SettingsView.tsx: alt: Collection QR Code
 src/components/SettingsView.tsx: jsx-ausdruck: Conditions ${…}/${…}…
@@ -85,14 +38,11 @@ src/components/SettingsView.tsx: jsx: Close
 src/components/SettingsView.tsx: jsx: Copy Count Mismatches (
 src/components/SettingsView.tsx: jsx: Copy For Sale Link
 src/components/SettingsView.tsx: jsx: Copy Link
-src/components/SettingsView.tsx: jsx: Discogs
 src/components/SettingsView.tsx: jsx: Discogs)
 src/components/SettingsView.tsx: jsx: Download QR
-src/components/SettingsView.tsx: jsx: EUR (€)
 src/components/SettingsView.tsx: jsx: For Sale
 src/components/SettingsView.tsx: jsx: For Sale Link:
 src/components/SettingsView.tsx: jsx: For Sale Showcase
-src/components/SettingsView.tsx: jsx: GBP (£)
 src/components/SettingsView.tsx: jsx: Independent public page showing
 src/components/SettingsView.tsx: jsx: Latest:
 src/components/SettingsView.tsx: jsx: Let guests scan a QR code to browse &amp; filter your records — strictly read-only with
@@ -107,7 +57,6 @@ src/components/SettingsView.tsx: jsx: Review
 src/components/SettingsView.tsx: jsx: Share Link:
 src/components/SettingsView.tsx: jsx: Sync Check
 src/components/SettingsView.tsx: jsx: Sync Check:
-src/components/SettingsView.tsx: jsx: USD ($)
 src/components/SettingsView.tsx: jsx: Visitor QR Code &amp; Public View
 src/components/SettingsView.tsx: jsx: added
 src/components/SettingsView.tsx: jsx: already on Discogs
@@ -137,13 +86,6 @@ src/components/SettingsView.tsx: notify(): Share link copied!
 src/components/SettingsView.tsx: notify(): Sync check failed
 src/components/SettingsView.tsx: notify(): Syncing conditions: pushing ${…} to Discogs${…}…
 src/components/SettingsView.tsx: title: 2-way sync of blank Media/Sleeve conditions & notes between VinylVault and Discogs
-src/components/WantlistView.tsx: jsx: CD
-src/components/WantlistView.tsx: jsx: Discogs
-src/filters.ts: eigenschaft label: all
-src/types.ts: eigenschaft label: 33⅓ & 45 RPM
-src/types.ts: eigenschaft label: 33⅓ RPM
-src/types.ts: eigenschaft label: 45 RPM
-src/types.ts: eigenschaft label: 78 RPM
 src/types.ts: eigenschaft label: Common
 src/types.ts: eigenschaft label: Grail
 src/types.ts: eigenschaft label: Sought

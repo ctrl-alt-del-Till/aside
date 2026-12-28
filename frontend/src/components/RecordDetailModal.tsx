@@ -90,7 +90,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null)
   const [pendingIsSignature, setPendingIsSignature] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
-  const [photoCaption, setPhotoCaption] = useState(item.is_signed ? 'Signed sleeve' : '')
+  const [photoCaption, setPhotoCaption] = useState(item.is_signed ? t('photo.signedSleeve') : '')
   const [lightboxPhoto, setLightboxPhoto] = useState<ItemPhoto | null>(null)
   const [editingPhotoNote, setEditingPhotoNote] = useState(false)
   const [lightboxNoteDraft, setLightboxNoteDraft] = useState('')
@@ -121,7 +121,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       const d = await api.lookupDiscogsRelease(item.discogs_release_id)
       setPressingDetail(d)
     } catch (err) {
-      setPressingError(err instanceof Error ? err.message : 'Could not load pressing details from Discogs')
+      setPressingError(err instanceof Error ? err.message : t('record.pressingLoadFailed'))
     } finally {
       setLoadingPressing(false)
     }
@@ -2254,8 +2254,8 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     }
                     return (
                       <>
-                        {renderGradePills('Media Condition', mediaCondition, setMediaCondition)}
-                        {renderGradePills('Sleeve Condition', sleeveCondition, setSleeveCondition)}
+                        {renderGradePills(t('field.media_condition'), mediaCondition, setMediaCondition)}
+                        {renderGradePills(t('field.sleeve_condition'), sleeveCondition, setSleeveCondition)}
                       </>
                     )
                   })()}
@@ -2354,7 +2354,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           onClick={() =>
                             triggerTakePhoto(
                               true,
-                              signedBy.trim() ? `Signed — ${signedBy.trim()}` : 'Signed sleeve'
+                              signedBy.trim() ? t('photo.signedBy', { v: signedBy.trim() }) : t('photo.signedSleeve')
                             )
                           }
                         >
@@ -2365,7 +2365,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           className="btn btn-secondary btn-sm"
                           onClick={() => {
                             setPendingIsSignature(true)
-                            setPhotoCaption(signedBy.trim() ? `Signed — ${signedBy.trim()}` : 'Signed sleeve')
+                            setPhotoCaption(signedBy.trim() ? t('photo.signedBy', { v: signedBy.trim() }) : t('photo.signedSleeve'))
                             galleryInputRef.current?.click()
                           }}
                         >

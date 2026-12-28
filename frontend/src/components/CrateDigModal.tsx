@@ -788,7 +788,7 @@ export function CrateDigModal({
       {buyModalOpen && detail && (
         <QuickVaultModal
           hint={<DuplicateHint existing={collectionItems} releaseId={detail.discogs_release_id} masterId={detail.discogs_master_id} />}
-          heading={wantMatch ? 'Move to Your Vault' : 'Add to Your Vault'}
+          heading={wantMatch ? t('qv.move') : t('qv.add')}
           title={detail.title}
           artist={detail.artist}
           defaultCurrency={defaultCurrency}

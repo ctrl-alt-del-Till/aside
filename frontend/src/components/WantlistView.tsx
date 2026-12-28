@@ -895,7 +895,7 @@ export function WantlistView({
       {movingItem && (
         <QuickVaultModal
           hint={<DuplicateHint existing={collectionItems} releaseId={movingItem.discogs_release_id} masterId={movingItem.discogs_master_id} />}
-          heading="Move to Your Vault"
+          heading={t('qv.move')}
           title={movingItem.title}
           artist={movingItem.artist}
           defaultCurrency={defaultCurrency}

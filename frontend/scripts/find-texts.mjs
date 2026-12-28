@@ -28,7 +28,17 @@ const SKIP_FILES = {
   'src/components/DiscogsListingModal.tsx': 'Verkauf ausgeblendet',
 }
 
-const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'aria-description', 'aria-placeholder'])
+// Sprachneutral, in beiden Sprachen gleich: Formate und Einheiten, Währungen,
+// Marken und Beispielwerte (Katalognummern, Labelnamen). Keine Übersetzung nötig.
+const NEUTRAL = new Set([
+  'LP', 'EP', 'CD', 'Album', 'Mini-Album', 'Barcode', 'all',
+  '12&quot;', '10&quot;', '7&quot;', '7&quot; / 45s', '45 RPM', '78 RPM', '33 ⅓ RPM', '33⅓ RPM', '33⅓ & 45 RPM',
+  'GBP (£)', 'USD ($)', 'EUR (€)',
+  'Discogs', 'Spotify', 'YouTube', 'YouTube Music', 'Bandcamp', 'Apple Music',
+  'Harvest', 'SHVL 804', 'SHVL 804 A-2',
+])
+
+const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'heading', 'aria-description', 'aria-placeholder'])
 const TEXT_PROPS = new Set(['placeholder', 'title', 'label', 'description', 'hint', 'message', 'text', 'ariaLabel', 'confirmLabel', 'emptyText'])
 const TEXT_CALLS = new Set(['notify', 'setError', 'setMessage', 'setNotice', 'setInfo', 'setWarning', 'setStatusText', 'alert', 'confirm', 'prompt', 'toast', 'showToast', 'setToast', 'Error'])
 const LETTER = /[A-Za-zÄÖÜäöüß]{2,}/
@@ -75,7 +85,7 @@ for (const file of walk(path.join(root, 'src'))) {
   const src = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const add = (node, kind, text) => {
     const clean = text.replace(/\s+/g, ' ').trim()
-    if (!LETTER.test(clean)) return
+    if (!LETTER.test(clean) || NEUTRAL.has(clean)) return
     const line = src.getLineAndCharacterOfPosition(node.getStart(src)).line + 1
     findings.push({ rel, line, kind, text: clean })
   }
@@ -108,11 +118,16 @@ if (args.has('--list')) {
   process.exit(0)
 }
 if (args.has('--write-baseline')) {
-  fs.writeFileSync(baselinePath, [...new Set(findings.map(key))].sort().join('\n') + '\n')
+  const header = [
+    '# Bestehende Funde von scripts/find-texts.mjs (frontend). Nur neue Funde lassen die Prüfung scheitern.',
+    '# Übrig sind Texte ausgeblendeter Funktionen (src/features.ts): Nachfrage-Stufen, Verkauf, öffentliche',
+    '# Seiten, Gewinn und Verlust, alter Discogs-Import und Push. Sie werden nicht übersetzt (CLAUDE.md, Phase 2c).',
+  ]
+  fs.writeFileSync(baselinePath, [...header, ...[...new Set(findings.map(key))].sort()].join('\n') + '\n')
   process.exit(0)
 }
 
-const baseline = new Set(fs.existsSync(baselinePath) ? fs.readFileSync(baselinePath, 'utf8').split('\n').filter(Boolean) : [])
+const baseline = new Set(fs.existsSync(baselinePath) ? fs.readFileSync(baselinePath, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')) : [])
 const now = new Set(findings.map(key))
 const fresh = findings.filter((f) => !baseline.has(key(f)))
 const gone = [...baseline].filter((k) => !now.has(k)).length

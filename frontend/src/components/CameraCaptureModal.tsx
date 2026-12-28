@@ -67,7 +67,7 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
         if (!cancelled) setDevices(cams)
       } catch (err) {
         if (!cancelled) {
-          const msg = err instanceof Error ? err.message : 'Could not access camera'
+          const msg = err instanceof Error ? err.message : t('cam.none')
           setError(
             msg.toLowerCase().includes('notfound') || msg.toLowerCase().includes('requested device')
               ? t('cam.none')

@@ -1199,5 +1199,9 @@ export const en: Record<MessageKey, string> = {
   'ins.signedLabel': "Signed",
   'ins.grade': "Grade",
   'ins.note': "Values are based on Discogs marketplace suggestions by condition and on your own locked estimates. Sorted by estimated replacement value (highest first).",
+  'qv.move': "Move to your collection",
+  'qv.add': "Add to your collection",
+  'photo.signedSleeve': "Signed sleeve",
+  'photo.signedBy': "Signed – {v}",
   // @@ENDE
 }

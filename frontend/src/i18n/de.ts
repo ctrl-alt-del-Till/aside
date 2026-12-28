@@ -1199,6 +1199,10 @@ export const de = {
   'ins.signedLabel': "Signiert",
   'ins.grade': "Zustand",
   'ins.note': "Die Werte beruhen auf Preisvorschlägen des Discogs-Marktplatzes nach Zustand und auf eigenen, gesperrten Schätzungen. Sortiert nach geschätztem Wiederbeschaffungswert (höchster zuerst).",
+  'qv.move': "In die Sammlung übernehmen",
+  'qv.add': "Zur Sammlung hinzufügen",
+  'photo.signedSleeve': "Signierte Hülle",
+  'photo.signedBy': "Signiert – {v}",
   // @@ENDE
 }
 
