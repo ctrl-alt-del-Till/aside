@@ -1,0 +1,116 @@
+# aside – vinyl crate (Fork von layolayo/vinyl-vault)
+
+## Ziel
+Web-App fürs iPhone, mit der ein einzelner Nutzer seine 400 bis 500 Schallplatten an einer Stelle pflegt.
+Alles, was Discogs speichern kann, ist mit Discogs synchron. Zusätzliche eigene Felder gibt es nur lokal.
+Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tailscale erreichbar.
+
+## Technik
+- Backend: Go (`backend/`), PostgreSQL. Frontend: React, TypeScript, Vite (`frontend/`).
+- Bestehenden Aufbau behalten, kein Wechsel von Framework oder Datenbank.
+- Lizenz AGPL-3.0: Lizenzdatei und Hinweise auf das Original erhalten.
+- Der Server ist schwach (Celeron N3450). Keine schweren Dienste ergänzen.
+
+## Arbeitsweise
+- Immer nur eine Phase bearbeiten. Zuerst einen Plan zeigen und auf Freigabe warten.
+- Kleine Commits. Nach jeder Phase: Tests grün, `npm run build` und `go build` fehlerfrei.
+- Datenbankänderungen nur als Erweiterung in `backend/db.go`. Bestehende Daten bleiben erhalten.
+- Tests sprechen nie mit dem echten Discogs-Konto, sondern mit einem nachgebauten Testserver.
+- Das Repo ist öffentlich. Tokens, `.env`, Backups und Exporte nie committen und nie ins Log schreiben.
+- Oberfläche auf Deutsch. Zuerst für 390 px Breite gestalten, dann für größere Bildschirme.
+
+## Ausgangslage im Code
+- `handleDiscogsImport` (`backend/discogs.go`) überspringt bereits vorhandene Releases. Doppelte Exemplare gehen dabei verloren.
+- Es wird keine `instance_id` gespeichert.
+- `handleDiscogsPush` und `handleDiscogsSyncConditions` nutzen fest die Feld-IDs 1 bis 3 und füllen nur leere Felder.
+- Anlegen, Ändern und Löschen in `backend/collection.go` lösen keinen Aufruf bei Discogs aus.
+- Die Wantlist wird nur importiert.
+- `shelf_location` (Standort) gibt es schon, mit Filter und Mehrfachbearbeitung.
+- Der CSV-Export (`handleExportCollection`) enthält weder Standort noch Ordner. Der JSON-Export enthält beides.
+- `frontend/public/sw.js` lässt `/api/` immer am Cache vorbei. Offline gibt es daher keine Daten.
+- Die Suche (`frontend/src/filters.ts`) findet nur zusammenhängende Teilstrings.
+
+## Discogs-API
+- Doku: https://www.discogs.com/developers
+- Höchstens 60 Anfragen pro Minute. Die Header `X-Discogs-Ratelimit-*` auswerten, bei 429 warten.
+- Exemplare lesen: `GET /users/{u}/collection/folders/0/releases`, 100 pro Seite
+- Hinzufügen: `POST /users/{u}/collection/folders/{f}/releases/{r}`, liefert `instance_id`. Ordner 0 ist nicht erlaubt.
+- Bewertung oder Ordner ändern: `POST .../folders/{f}/releases/{r}/instances/{i}` mit `rating` oder `folder_id`
+- Exemplar löschen: `DELETE .../folders/{f}/releases/{r}/instances/{i}`
+- Felder auflisten: `GET /users/{u}/collection/fields`
+- Feld schreiben: `POST .../instances/{i}/fields/{field_id}` mit `value`. Bei Auswahlfeldern muss der Wert exakt einer Option entsprechen.
+- Neue Felder lassen sich nicht per API anlegen, nur auf der Discogs-Website.
+- Wantlist: `PUT`, `POST` und `DELETE /users/{u}/wants/{r}`, mit `notes` und `rating`
+- Angezeigte Discogs-Inhalte dürfen höchstens sechs Stunden veraltet sein.
+- Den in den API-Bedingungen verlangten Hinweis auf Discogs anzeigen.
+
+---
+
+## Phase 1: Export und Backup
+Kommt zuerst, damit vor jedem Schreibzugriff eine Sicherung existiert.
+
+- CSV-Export um alle Felder erweitern: Standort, Ordner, Discogs-Release-ID, Hinzugefügt-am. Felder aus späteren Phasen (`instance_id`, Bewertung, Discogs-Felder, eigene Felder) dort jeweils ergänzen.
+- UTF-8 mit BOM. Trennzeichen wählbar, Standard ist Semikolon für deutsches Excel.
+- Zellen, die mit `=`, `+`, `-` oder `@` beginnen, gegen Ausführung als Formel absichern.
+- JSON-Export als vollständige Sicherung samt Wantlist, Playlists, Standorten und eigenen Feldern.
+- Wiederherstellung aus JSON mit Vorschau. Sie ändert nur lokale Daten und sendet nichts an Discogs.
+- Täglich automatisch CSV und JSON in einen eigenen Ordner schreiben. 30 Tage aufheben.
+- Auf dem iPhone: Knopf „Sammlung exportieren“, der das Teilen-Menü öffnet.
+
+Fertig, wenn Export, Leeren einer Testdatenbank und Wiederherstellung denselben Stand ergeben.
+
+## Phase 2: Von Discogs lesen
+- `instance_id` je Exemplar speichern. Duplikate sind erlaubt.
+- Der Nutzer besitzt bewusst doppelte Exemplare und mehrere Versionen desselben Albums. Nie automatisch zusammenführen oder löschen.
+- Jedes Exemplar hat eigenen Standort, Zustand, Notizen und (ab Phase 4) eigene Felder.
+- In der Übersicht gleiche Alben auf Wunsch über die Master-ID gruppieren, mit Anzahl, z. B. „3 Exemplare, 2 Versionen“. Aufklappen zeigt alle einzeln.
+- Version gut erkennbar anzeigen: Farbe, Land, Jahr, Katalognummer.
+- Beim Hinzufügen einer vorhandenen Platte nur hinweisen, nicht blockieren: „Schon 1x vorhanden (Regal links). Weiteres Exemplar hinzufügen?“
+- Bestehende Datensätze über die Release-ID zuordnen, ohne Standorte zu verlieren. Unklare Fälle anzeigen, nicht raten.
+- Ordner, Bewertung, Hinzugefügt-am, Wantlist und alle Discogs-Felder übernehmen. Felddefinitionen laden, keine festen IDs.
+- Abgleich alle vier Stunden und per Knopf.
+- Lokal nur löschen, wenn alle Seiten fehlerfrei geladen wurden. Sollen mehr als 5 Exemplare auf einmal verschwinden, nachfragen.
+- Gelöschte Datensätze 30 Tage in einem Papierkorb behalten.
+
+Stand 28.12.2026: 445 Exemplare bei Discogs, 429 in der App. Die 16 fehlenden sind vermutlich Duplikate.
+
+Fertig, wenn die Anzahl mit Discogs übereinstimmt und ein zweiter Lauf nichts mehr ändert.
+
+## Phase 3: Zu Discogs schreiben
+- Jede Änderung sofort lokal speichern und in derselben Transaktion in eine Warteschlangen-Tabelle schreiben.
+- Ein Hintergrundprozess arbeitet sie in Reihenfolge ab, mit Wiederholung bei Fehlern.
+- Hinzufügen ist nicht gefahrlos wiederholbar. Nach unklarem Ausgang zuerst bei Discogs nachsehen, sonst entstehen Duplikate.
+- Konflikt: Eine ungesendete lokale Änderung gewinnt. Beide Werte protokollieren.
+- Status je Platte zeigen: synchron, wartet, Fehler.
+- Schalter `DISCOGS_WRITE_MODE` mit `off`, `dry-run` und `on`. Standard ist `off`. `dry-run` zeigt nur, was gesendet würde.
+- Löschen bei Discogs immer mit Rückfrage in der App.
+- Die alten Knöpfe für Push und Zustandsabgleich danach entfernen.
+
+Fertig, wenn Tests für Netzausfall, 429, Neustart mitten im Lauf und Konflikte grün sind.
+
+## Phase 4: Eigene Felder (nur lokal)
+- In den Einstellungen anlegen, umbenennen, sortieren und löschen.
+- Typen: Text, Auswahl, Ja/Nein, Datum, Zahl.
+- In Detailansicht, Suche, Filter, Mehrfachbearbeitung und Export verfügbar.
+- Klar anzeigen, welche Felder zu Discogs gehen und welche nur lokal sind.
+
+## Phase 5: iPhone, Scanner, Offline, Suche
+- Scanner auf das Paket `barcode-detector` (ZXing als WebAssembly) umstellen. Die WASM-Datei selbst ausliefern, nicht vom CDN laden.
+- Reserve: Foto aufnehmen und auswerten, Barcode oder Katalognummer eintippen.
+- Bei mehreren Treffern eine Auswahl mit Cover, Land, Jahr, Label und Katalognummer zeigen.
+- Nach dem Speichern direkt weiterscannen. Zuletzt genutzten Standort vorschlagen.
+- Sammlung in IndexedDB ablegen, damit Ansicht und Suche offline funktionieren. Offline zunächst nur lesen.
+- Suche: ein Feld für alles, Wortreihenfolge egal, tolerant bei Tippfehlern und Umlauten.
+
+## Phase 6: Optik und Aufräumen
+- Modern und ruhig, große Cover, dunkles und helles Design. Hauptfunktionen mit dem Daumen erreichbar.
+- Ausblenden: Quiz, Verkauf, öffentliche Seiten, Gewinn und Verlust, Nachfrage-Stufen.
+- App-Name: „aside“, Untertitel „vinyl crate“. Beides klein geschrieben.
+- Web-App-Manifest: `name` „aside – vinyl crate“, `short_name` „aside“.
+- Schwesterprojekt des Musikplayers „beside“ (A-Side und B-Side). Logo: Schallplatte mit „A“ auf dem Label.
+- Interne Namen (Datenbank, Docker-Dienste, Volumes) nicht ändern.
+- README: Hinweis auf das Original vinyl-vault von layolayo behalten.
+- Vor dem Umbau zwei bis drei Entwürfe zeigen und auswählen lassen.
+
+## Nicht gewünscht
+Marktplatz, mehrere Benutzer, native App, Zugriff aus dem offenen Internet, Bezahldienste.
