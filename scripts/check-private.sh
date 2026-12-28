@@ -62,6 +62,7 @@ for scope in "$@"; do
 
   # Hinzugefügte Zeilen mit Pfad, danach die Commit-Nachrichten
   while IFS=$'\t' read -r f text; do
+    [ "$f" = ".ci/privat-ausnahmen.txt" ] && continue # enthält die Treffer selbst
     while IFS= read -r m; do
       [ -n "$m" ] && report "$f" "$m" "Adresse"
     done < <(printf '%s\n' "$text" | grep -oE "$HOST_RE|$IP_RE" || true)
