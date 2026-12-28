@@ -29,8 +29,13 @@ services:
       DATABASE_URL: postgres://vinylvault:${POSTGRES_PASSWORD:-vinylvault_change_me}@db:5432/vinylvault?sslmode=disable
       STATIC_DIR: /app/static
       UPLOADS_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+      TZ: Europe/Berlin
     volumes:
       - uploads:/data/uploads
+      # Tägliche Sicherungen. Der Container läuft als UID 1000:
+      #   mkdir -p backups && sudo chown 1000:1000 backups
+      - ./backups:/data/backups
 
 volumes:
   pgdata:
