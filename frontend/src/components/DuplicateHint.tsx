@@ -1,6 +1,8 @@
 import { CheckCircle2 } from 'lucide-react'
 import type { CollectionItem } from '../types'
 import { discogsStatusLabel, locationsText, versionLabel } from '../versions'
+import { t } from '../i18n'
+import { tn } from '../i18n/rich'
 
 // Hinweis beim Hinzufügen und Scannen: nur hinweisen, nie blockieren.
 // Zählt alle Exemplare, auch lokale und auf Discogs wartende.
@@ -17,9 +19,9 @@ function statusNote(items: CollectionItem[]): string {
   const waiting = items.filter((i) => i.discogs_pending_since && i.discogs_instance_id == null).length
   const local = items.filter((i) => i.discogs_instance_id == null && !i.discogs_pending_since).length
   const parts = []
-  if (waiting) parts.push(`${waiting} wartet auf Discogs`)
-  if (local) parts.push(`${local} nur lokal`)
-  return parts.length ? `, davon ${parts.join(', ')}` : ''
+  if (waiting) parts.push(t('dup.waiting', { n: waiting }))
+  if (local) parts.push(t('dup.local', { n: local }))
+  return parts.length ? t('dup.ofWhich', { list: parts.join(', ') }) : ''
 }
 
 export function DuplicateHint({ existing, releaseId, masterId }: { existing: CollectionItem[]; releaseId?: number; masterId?: number }) {
@@ -42,11 +44,11 @@ export function DuplicateHint({ existing, releaseId, masterId }: { existing: Col
       {same.length > 0 && (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-            <CheckCircle2 size={16} /> Schon {same.length}x vorhanden ({locationsText(same)}){statusNote(same)}. Weiteres Exemplar hinzufügen?
+            <CheckCircle2 size={16} /> {t('dup.same', { n: same.length, locations: locationsText(same), status: statusNote(same) })}
           </div>
           {same.map((o) => (
             <div key={o.id} style={{ fontSize: '0.78rem', opacity: 0.9, marginLeft: 24 }}>
-              • {o.shelf_location?.trim() || 'ohne Standort'} · {o.media_condition || '—'}/{o.sleeve_condition || '—'}
+              • {o.shelf_location?.trim() || t('sync.noShelf')} · {o.media_condition || '—'}/{o.sleeve_condition || '—'}
               {discogsStatusLabel(o) ? ` · ${discogsStatusLabel(o)}` : ''}
             </div>
           ))}
@@ -55,16 +57,16 @@ export function DuplicateHint({ existing, releaseId, masterId }: { existing: Col
       {other.length > 0 && (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-            <CheckCircle2 size={16} /> Andere Version dieses Albums schon vorhanden: {other.length}x{statusNote(other)}
+            <CheckCircle2 size={16} /> {t('dup.other', { n: other.length, status: statusNote(other) })}
           </div>
           {other.map((o) => (
             <div key={o.id} style={{ fontSize: '0.78rem', opacity: 0.9, marginLeft: 24 }}>
-              • {versionLabel(o) || 'Version ohne Angaben'} · {o.shelf_location?.trim() || 'ohne Standort'}
+              • {versionLabel(o) || t('dup.versionUnknown')} · {o.shelf_location?.trim() || t('sync.noShelf')}
             </div>
           ))}
         </div>
       )}
-      <div style={{ fontSize: '0.74rem', opacity: 0.8 }}>Nur ein Hinweis, das Speichern ist trotzdem möglich.</div>
+      <div style={{ fontSize: '0.74rem', opacity: 0.8 }}>{t('dup.onlyHint')}</div>
     </div>
   )
 }
@@ -85,14 +87,14 @@ export function LocalSaveNotice({
     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
       {writeMode !== 'on' && (
         <div>
-          Wird vorerst <strong>nur in aside</strong> gespeichert, nicht bei Discogs.
-          {hasRelease && !keepLocal && ' Es wartet auf Discogs und wird zugeordnet, sobald du es dort anlegst.'}
+          {tn('dup.localOnly', { aside: <strong>{t('dup.onlyInAside')}</strong> })}
+          {hasRelease && !keepLocal && ` ${t('dup.willWait')}`}
         </div>
       )}
       {hasRelease && (
         <label className="checkbox-row" style={{ fontSize: '0.8rem' }}>
           <input type="checkbox" checked={keepLocal} onChange={(e) => onKeepLocal(e.target.checked)} />
-          <span>Dauerhaft nur lokal (nie mit Discogs verknüpfen)</span>
+          <span>{t('dup.keepLocal')}</span>
         </label>
       )}
     </div>

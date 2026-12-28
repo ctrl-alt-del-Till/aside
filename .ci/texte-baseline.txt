@@ -9,107 +9,21 @@ src/App.tsx: jsx: 7&quot; / 45s
 src/App.tsx: jsx: All
 src/App.tsx: jsx: Demand:
 src/App.tsx: jsx: EP
-src/components/AddRecordModal.tsx: aria-label: Clear barcode
-src/components/AddRecordModal.tsx: aria-label: Clear catalog number
-src/components/AddRecordModal.tsx: aria-label: Clear search
-src/components/AddRecordModal.tsx: aria-label: Close
-src/components/AddRecordModal.tsx: jsx-ausdruck: ${…} matches (${…})
-src/components/AddRecordModal.tsx: jsx-ausdruck: ${…} tracks loaded
-src/components/AddRecordModal.tsx: jsx-ausdruck: Add to Vault
-src/components/AddRecordModal.tsx: jsx-ausdruck: Loading full pressing & tracklist…
-src/components/AddRecordModal.tsx: jsx-ausdruck: Lookup
-src/components/AddRecordModal.tsx: jsx-ausdruck: Metadata ready
-src/components/AddRecordModal.tsx: jsx-ausdruck: Saving…
-src/components/AddRecordModal.tsx: jsx-ausdruck: Search Discogs
-src/components/AddRecordModal.tsx: jsx-ausdruck: Searching Discogs…
-src/components/AddRecordModal.tsx: jsx-ausdruck: Speichern
-src/components/AddRecordModal.tsx: jsx-ausdruck: Speichert …
-src/components/AddRecordModal.tsx: jsx-ausdruck: Untitled
-src/components/AddRecordModal.tsx: jsx-ausdruck: Weiteres Exemplar hinzufügen
-src/components/AddRecordModal.tsx: jsx-ausdruck: · Est. ${…}
 src/components/AddRecordModal.tsx: jsx: 10&quot;
 src/components/AddRecordModal.tsx: jsx: 12&quot;
 src/components/AddRecordModal.tsx: jsx: 33 ⅓ RPM
 src/components/AddRecordModal.tsx: jsx: 45 RPM
 src/components/AddRecordModal.tsx: jsx: 7&quot;
 src/components/AddRecordModal.tsx: jsx: 78 RPM
-src/components/AddRecordModal.tsx: jsx: Add Record
 src/components/AddRecordModal.tsx: jsx: Album
-src/components/AddRecordModal.tsx: jsx: Album Title *
-src/components/AddRecordModal.tsx: jsx: Artist *
-src/components/AddRecordModal.tsx: jsx: Artist / Album / Label
-src/components/AddRecordModal.tsx: jsx: Back to
 src/components/AddRecordModal.tsx: jsx: Barcode
-src/components/AddRecordModal.tsx: jsx: Bought From (optional)
-src/components/AddRecordModal.tsx: jsx: Box Set
 src/components/AddRecordModal.tsx: jsx: CD
-src/components/AddRecordModal.tsx: jsx: Cancel
-src/components/AddRecordModal.tsx: jsx: Cassette / Tape
-src/components/AddRecordModal.tsx: jsx: Catalog #
-src/components/AddRecordModal.tsx: jsx: Catalog # or Matrix / Runout Code (optional)
-src/components/AddRecordModal.tsx: jsx: Circles
-src/components/AddRecordModal.tsx: jsx: Connect Discogs in Settings for live valuations
-src/components/AddRecordModal.tsx: jsx: Country
-src/components/AddRecordModal.tsx: jsx: Details
-src/components/AddRecordModal.tsx: jsx: Disc Count
-src/components/AddRecordModal.tsx: jsx: Discard &amp; Scan Again
 src/components/AddRecordModal.tsx: jsx: EP
-src/components/AddRecordModal.tsx: jsx: Edit Full Details
-src/components/AddRecordModal.tsx: jsx: Est. Value (
-src/components/AddRecordModal.tsx: jsx: Format / Pressing Details
-src/components/AddRecordModal.tsx: jsx: Format / Type
 src/components/AddRecordModal.tsx: jsx: LP
-src/components/AddRecordModal.tsx: jsx: Label
-src/components/AddRecordModal.tsx: jsx: Lock custom value (don&apos;t overwrite on Discogs sync)
-src/components/AddRecordModal.tsx: jsx: Matrix / Runout
-src/components/AddRecordModal.tsx: jsx: Media Condition
-src/components/AddRecordModal.tsx: jsx: Media Type
 src/components/AddRecordModal.tsx: jsx: Mini-Album
-src/components/AddRecordModal.tsx: jsx: Notes
-src/components/AddRecordModal.tsx: jsx: Other
-src/components/AddRecordModal.tsx: jsx: Other Pressing Owned
-src/components/AddRecordModal.tsx: jsx: Price Paid (
-src/components/AddRecordModal.tsx: jsx: Purchase Date
-src/components/AddRecordModal.tsx: jsx: Purchase Price &amp; Valuation
-src/components/AddRecordModal.tsx: jsx: Release Year
-src/components/AddRecordModal.tsx: jsx: Save &amp; Next
-src/components/AddRecordModal.tsx: jsx: Scan Again
-src/components/AddRecordModal.tsx: jsx: Scanned:
-src/components/AddRecordModal.tsx: jsx: Schon
-src/components/AddRecordModal.tsx: jsx: Search / Code
-src/components/AddRecordModal.tsx: jsx: Searching Discogs for
-src/components/AddRecordModal.tsx: jsx: Signed
-src/components/AddRecordModal.tsx: jsx: Signed / Autographed by Artist
-src/components/AddRecordModal.tsx: jsx: Signed By / Details (optional)
-src/components/AddRecordModal.tsx: jsx: Single
-src/components/AddRecordModal.tsx: jsx: Sleeve Condition
-src/components/AddRecordModal.tsx: jsx: Speed (RPM)
-src/components/AddRecordModal.tsx: jsx: Unspecified
-src/components/AddRecordModal.tsx: jsx: Vinyl
-src/components/AddRecordModal.tsx: jsx: Vinyl Size
-src/components/AddRecordModal.tsx: jsx: have
-src/components/AddRecordModal.tsx: jsx: matches
-src/components/AddRecordModal.tsx: jsx: x da
-src/components/AddRecordModal.tsx: notify(): Added "${…}" (${…}/${…})
-src/components/AddRecordModal.tsx: notify(): Artist and Title are required
-src/components/AddRecordModal.tsx: notify(): Could not load release details
-src/components/AddRecordModal.tsx: notify(): Failed to save record
-src/components/AddRecordModal.tsx: notify(): No exact matches found — try a broader search or enter manually.
-src/components/AddRecordModal.tsx: notify(): Scanned barcode: ${…}
-src/components/AddRecordModal.tsx: notify(): Search failed
-src/components/AddRecordModal.tsx: placeholder: Auto from Discogs
 src/components/AddRecordModal.tsx: placeholder: Harvest
-src/components/AddRecordModal.tsx: placeholder: LP, 180g, Gatefold
-src/components/AddRecordModal.tsx: placeholder: Or type barcode digits (e.g. 5099902988016)
-src/components/AddRecordModal.tsx: placeholder: Pressing notes, inserts, obi strip…
-src/components/AddRecordModal.tsx: placeholder: Price Paid (${…})
 src/components/AddRecordModal.tsx: placeholder: SHVL 804
 src/components/AddRecordModal.tsx: placeholder: SHVL 804 A-2
-src/components/AddRecordModal.tsx: placeholder: UK
-src/components/AddRecordModal.tsx: placeholder: e.g. Full band on front sleeve, Official Signed Edition
-src/components/AddRecordModal.tsx: placeholder: e.g. Rough Trade, Discogs, Car Boot
-src/components/AddRecordModal.tsx: placeholder: e.g. SHVL 804, PCS 7088, A-1U
-src/components/AddRecordModal.tsx: placeholder: e.g. Violeta Vicci Be Human
 src/components/AdminView.tsx: jsx-ausdruck: Demote
 src/components/AdminView.tsx: jsx-ausdruck: Make Admin
 src/components/AdminView.tsx: jsx: (min 8 characters):
@@ -155,31 +69,6 @@ src/components/BarcodeScanner.tsx: jsx: Hold steady 15–25 cm from the barcode 
 src/components/BarcodeScanner.tsx: jsx: Point your camera at the barcode on the vinyl, CD, or cassette sleeve.
 src/components/BarcodeScanner.tsx: setError(): Camera permission was denied. Allow camera access or type the barcode manually below.
 src/components/BarcodeScanner.tsx: setError(): Could not start rear camera. Make sure you are on HTTPS or enter the barcode manually below.
-src/components/BulkEditModal.tsx: aria-label: Close
-src/components/BulkEditModal.tsx: jsx-ausdruck: Apply to ${…} Record${…}
-src/components/BulkEditModal.tsx: jsx-ausdruck: Applying…
-src/components/BulkEditModal.tsx: jsx-ausdruck: Hide List
-src/components/BulkEditModal.tsx: jsx-ausdruck: Review / Pick Items
-src/components/BulkEditModal.tsx: jsx: Add all to Playlist…
-src/components/BulkEditModal.tsx: jsx: Add to Circle…
-src/components/BulkEditModal.tsx: jsx: Bulk Update Filtered Group
-src/components/BulkEditModal.tsx: jsx: Cancel
-src/components/BulkEditModal.tsx: jsx: Circle
-src/components/BulkEditModal.tsx: jsx: Clear
-src/components/BulkEditModal.tsx: jsx: Clear location
-src/components/BulkEditModal.tsx: jsx: Curated Playlist
-src/components/BulkEditModal.tsx: jsx: No change
-src/components/BulkEditModal.tsx: jsx: Remove all from Playlist…
-src/components/BulkEditModal.tsx: jsx: Remove from Circle…
-src/components/BulkEditModal.tsx: jsx: Select All
-src/components/BulkEditModal.tsx: jsx: Selected
-src/components/BulkEditModal.tsx: jsx: Set location to…
-src/components/BulkEditModal.tsx: jsx: Shelf / Crate Location
-src/components/BulkEditModal.tsx: jsx: matching record
-src/components/BulkEditModal.tsx: jsx: of
-src/components/BulkEditModal.tsx: notify(): Bulk update failed
-src/components/BulkEditModal.tsx: notify(): Updated ${…} record${…}: ${…}
-src/components/BulkEditModal.tsx: placeholder: e.g. Dining Room / Kallax
 src/components/CameraCaptureModal.tsx: aria-label: Close
 src/components/CameraCaptureModal.tsx: jsx: Cancel
 src/components/CameraCaptureModal.tsx: jsx: Capture
@@ -319,18 +208,6 @@ src/components/CrateDigModal.tsx: title: Close Crate Dig
 src/components/CrateDigModal.tsx: title: Scan barcode
 src/components/CrateDigModal.tsx: title: Search Discogs by artist: ${…}
 src/components/CrateDigModal.tsx: title: Want/Have ratio: ${…} (${…} want / ${…} have)
-src/components/DuplicateHint.tsx: jsx-ausdruck: Es wartet auf Discogs und wird zugeordnet, sobald du es dort anlegst.
-src/components/DuplicateHint.tsx: jsx-ausdruck: Version ohne Angaben
-src/components/DuplicateHint.tsx: jsx-ausdruck: ohne Standort
-src/components/DuplicateHint.tsx: jsx: . Weiteres Exemplar hinzufügen?
-src/components/DuplicateHint.tsx: jsx: Andere Version dieses Albums schon vorhanden:
-src/components/DuplicateHint.tsx: jsx: Dauerhaft nur lokal (nie mit Discogs verknüpfen)
-src/components/DuplicateHint.tsx: jsx: Nur ein Hinweis, das Speichern ist trotzdem möglich.
-src/components/DuplicateHint.tsx: jsx: Schon
-src/components/DuplicateHint.tsx: jsx: Wird vorerst
-src/components/DuplicateHint.tsx: jsx: gespeichert, nicht bei Discogs.
-src/components/DuplicateHint.tsx: jsx: nur in aside
-src/components/DuplicateHint.tsx: jsx: x vorhanden (
 src/components/PhotoCropModal.tsx: Error(): Failed to encode image
 src/components/PhotoCropModal.tsx: aria-label: Close
 src/components/PhotoCropModal.tsx: jsx-ausdruck: Full
@@ -416,16 +293,6 @@ src/components/PlaylistModal.tsx: placeholder: Search your vault to add/remove a
 src/components/PlaylistModal.tsx: placeholder: e.g. 70s Electronic Vinyls
 src/components/PlaylistModal.tsx: placeholder: e.g. Sunday Morning Chill
 src/components/PlaylistModal.tsx: title: Add all albums currently matching your Collection filter
-src/components/QuickVaultModal.tsx: aria-label: Close
-src/components/QuickVaultModal.tsx: jsx-ausdruck: Add to Vault
-src/components/QuickVaultModal.tsx: jsx-ausdruck: Saving…
-src/components/QuickVaultModal.tsx: jsx: Bought From
-src/components/QuickVaultModal.tsx: jsx: Cancel
-src/components/QuickVaultModal.tsx: jsx: Circles
-src/components/QuickVaultModal.tsx: jsx: Media Condition
-src/components/QuickVaultModal.tsx: jsx: Price Paid (
-src/components/QuickVaultModal.tsx: jsx: Sleeve Condition
-src/components/QuickVaultModal.tsx: placeholder: Record shop, Discogs, gig…
 src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
 src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
 src/components/RecordDetailModal.tsx: eigenschaft label: Spotify
