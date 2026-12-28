@@ -282,7 +282,7 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user": user,
+		"user":                     user,
 		"discogs_oauth_configured": a.cfg.DiscogsConsumerKey != "" && a.cfg.DiscogsConsumerSecret != "",
 	})
 }

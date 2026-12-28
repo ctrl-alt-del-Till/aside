@@ -48,12 +48,12 @@ var (
 )
 
 type discogsAuth struct {
-	Mode           string // "oauth", "user_token", "app_token", "app_key", "none"
-	OAuthToken     string
-	OAuthSecret    string
-	PersonalToken  string
-	DiscogsUser    string
-	UserCurrency   string
+	Mode          string // "oauth", "user_token", "app_token", "app_key", "none"
+	OAuthToken    string
+	OAuthSecret   string
+	PersonalToken string
+	DiscogsUser   string
+	UserCurrency  string
 }
 
 func randomNonce() string {
@@ -598,18 +598,18 @@ func (a *App) handleLookupSearch(w http.ResponseWriter, r *http.Request) {
 		if err == nil && code == http.StatusOK {
 			var dr struct {
 				Results []struct {
-					ID        int64    `json:"id"`
-					MasterID  int64    `json:"master_id"`
-					Title     string   `json:"title"`
-					Year      string   `json:"year"`
-					Country   string   `json:"country"`
-					Label     []string `json:"label"`
-					Catno     string   `json:"catno"`
+					ID        int64           `json:"id"`
+					MasterID  int64           `json:"master_id"`
+					Title     string          `json:"title"`
+					Year      string          `json:"year"`
+					Country   string          `json:"country"`
+					Label     []string        `json:"label"`
+					Catno     string          `json:"catno"`
 					Barcode   []string        `json:"barcode"`
 					Format    []string        `json:"format"`
 					Formats   []discogsFormat `json:"formats"`
 					Thumb     string          `json:"thumb"`
-					CoverImg  string   `json:"cover_image"`
+					CoverImg  string          `json:"cover_image"`
 					Community struct {
 						Have int `json:"have"`
 						Want int `json:"want"`
@@ -716,9 +716,9 @@ func (a *App) handleLookupSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"source":        "musicbrainz",
-		"discogs_hint":  da.Mode == "none",
-		"results":       results,
+		"source":       "musicbrainz",
+		"discogs_hint": da.Mode == "none",
+		"results":      results,
 	})
 }
 
@@ -839,23 +839,23 @@ func (a *App) fetchDiscogsReleaseDetail(ctx context.Context, releaseID int64, da
 	}
 
 	var dr struct {
-		ID           int64    `json:"id"`
-		MasterID     int64    `json:"master_id"`
-		URI          string   `json:"uri"`
-		Title        string   `json:"title"`
-		Year         int      `json:"year"`
-		Released     string   `json:"released_formatted"`
-		Country      string   `json:"country"`
-		Notes        string   `json:"notes"`
-		Genres       []string `json:"genres"`
-		Styles       []string `json:"styles"`
-		LowestPrice  *float64 `json:"lowest_price"`
-		NumForSale   int      `json:"num_for_sale"`
-		Community    struct {
+		ID          int64    `json:"id"`
+		MasterID    int64    `json:"master_id"`
+		URI         string   `json:"uri"`
+		Title       string   `json:"title"`
+		Year        int      `json:"year"`
+		Released    string   `json:"released_formatted"`
+		Country     string   `json:"country"`
+		Notes       string   `json:"notes"`
+		Genres      []string `json:"genres"`
+		Styles      []string `json:"styles"`
+		LowestPrice *float64 `json:"lowest_price"`
+		NumForSale  int      `json:"num_for_sale"`
+		Community   struct {
 			Have int `json:"have"`
 			Want int `json:"want"`
 		} `json:"community"`
-		Artists      []struct {
+		Artists []struct {
 			Name string `json:"name"`
 		} `json:"artists"`
 		Labels []struct {
@@ -866,7 +866,7 @@ func (a *App) fetchDiscogsReleaseDetail(ctx context.Context, releaseID int64, da
 			Name           string `json:"name"`
 			EntityTypeName string `json:"entity_type_name"`
 		} `json:"companies"`
-		Formats []discogsFormat `json:"formats"`
+		Formats     []discogsFormat `json:"formats"`
 		Identifiers []struct {
 			Type        string `json:"type"`
 			Value       string `json:"value"`
@@ -885,9 +885,9 @@ func (a *App) fetchDiscogsReleaseDetail(ctx context.Context, releaseID int64, da
 			} `json:"sub_tracks"`
 		} `json:"tracklist"`
 		Images []struct {
-			Type    string `json:"type"`
-			URI     string `json:"uri"`
-			URI150  string `json:"uri150"`
+			Type   string `json:"type"`
+			URI    string `json:"uri"`
+			URI150 string `json:"uri150"`
 		} `json:"images"`
 	}
 	if err := json.Unmarshal(body, &dr); err != nil {

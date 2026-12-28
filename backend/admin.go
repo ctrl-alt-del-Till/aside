@@ -11,17 +11,17 @@ import (
 )
 
 type AdminUserSummary struct {
-	ID               string     `json:"id"`
-	Email            string     `json:"email"`
-	Username         string     `json:"username"`
-	Currency         string     `json:"currency"`
-	IsAdmin          bool       `json:"is_admin"`
-	DiscogsUsername  string     `json:"discogs_username"`
-	DiscogsConnected bool       `json:"discogs_connected"`
-	ItemCount        int        `json:"item_count"`
-	PhotoCount       int        `json:"photo_count"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID               string    `json:"id"`
+	Email            string    `json:"email"`
+	Username         string    `json:"username"`
+	Currency         string    `json:"currency"`
+	IsAdmin          bool      `json:"is_admin"`
+	DiscogsUsername  string    `json:"discogs_username"`
+	DiscogsConnected bool      `json:"discogs_connected"`
+	ItemCount        int       `json:"item_count"`
+	PhotoCount       int       `json:"photo_count"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 func (a *App) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
