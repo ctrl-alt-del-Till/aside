@@ -1,5 +1,7 @@
 # VinylVault
 
+> aside basiert auf [vinyl-vault von layolayo](https://github.com/layolayo/vinyl-vault) und steht wie das Original unter der AGPL-3.0.
+
 A self-hostable, mobile-first PWA & web app for cataloging physical music collections (**Vinyl, CDs, Cassettes & Box Sets**) with **Discogs two-way sync**, Marketplace valuation & profit/loss tracking, **Crate Dig Mode**, **Wantlist**, **Signed Sleeve & Signature Photo** management, **Circles**, **For Sale Showcase**, **Vault Quiz**, and **Insurance Valuation PDF** export.
 
 ## Screenshots
@@ -30,8 +32,8 @@ A self-hostable, mobile-first PWA & web app for cataloging physical music collec
 ## Quick Start (Docker Compose)
 
 ```bash
-git clone https://github.com/layolayo/vinyl-vault.git
-cd vinyl-vault
+git clone https://github.com/ctrl-alt-del-Till/aside.git
+cd aside
 cp .env.example .env
 ```
 
