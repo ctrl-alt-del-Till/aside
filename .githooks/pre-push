@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Prüfung vor jedem Push. Aktivieren: scripts/install-tools.sh
+# (setzt core.hooksPath=.githooks). Notfalls umgehen: git push --no-verify.
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+NOREPLY="73937489+ctrl-alt-del-Till@users.noreply.github.com"
+ZERO="0000000000000000000000000000000000000000"
+
+if [ "$(git config user.email)" != "$NOREPLY" ]; then
+  echo "pre-push: git config user.email ist nicht $NOREPLY" >&2
+  exit 1
+fi
+
+RANGES=()
+BAD=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$ZERO" ] && continue # Löschen
+  if [ "$remote_sha" = "$ZERO" ]; then
+    commits=$(git rev-list "$local_sha" --not --remotes)
+    base=$(git merge-base "$local_sha" origin/main 2>/dev/null || true)
+    RANGES+=("${base:+$base..}$local_sha")
+  else
+    commits=$(git rev-list "$remote_sha..$local_sha")
+    RANGES+=("$remote_sha..$local_sha")
+  fi
+  for c in $commits; do
+    an=$(git log -1 --format=%an "$c"); ae=$(git log -1 --format=%ae "$c"); ce=$(git log -1 --format=%ce "$c")
+    # Eigene Commits: Autor und Committer müssen die noreply-Adresse haben
+    case "$an" in
+      Till|ctrl-alt-del-Till)
+        if [ "$ae" != "$NOREPLY" ] || { [ "$ce" != "$NOREPLY" ] && [ "$ce" != "noreply@github.com" ]; }; then
+          echo "pre-push: $(git log -1 --format='%h %s' "$c"): Adresse ist nicht $NOREPLY" >&2
+          BAD=1
+        fi ;;
+    esac
+    # Allgemein: keine privaten Adressen, nur GitHub-noreply
+    for e in "$ae" "$ce"; do
+      case "$e" in
+        *@users.noreply.github.com|noreply@github.com) ;;
+        *) echo "pre-push: $(git log -1 --format='%h %s' "$c"): keine noreply-Adresse" >&2; BAD=1 ;;
+      esac
+    done
+  done
+done
+[ "$BAD" -ne 0 ] && exit 1
+
+# gitleaks nur für die neuen Commits, sonst die volle Prüfung
+for r in "${RANGES[@]:-}"; do
+  [ -z "$r" ] && continue
+  "$ROOT/scripts/check.sh" --range "$r" || exit 1
+  exit 0
+done
+exit 0

@@ -71,6 +71,16 @@ cd backend && go run .
 cd frontend && npm install && npm run dev
 ```
 
+### Prüfung vor jedem Push
+
+`scripts/install-tools.sh` installiert gitleaks, staticcheck und govulncheck in
+festen Versionen und aktiviert den pre-push-Hook (`core.hooksPath=.githooks`).
+Der Hook prüft, dass eigene Commits die GitHub-noreply-Adresse tragen, und
+startet `scripts/check.sh`: gitleaks, go vet, staticcheck, govulncheck,
+npm audit, Go-Tests, Vitest und Build. Dieselbe Prüfung läuft in GitHub
+Actions. Bestehende Funde stehen in `.gitleaks-baseline.json` und
+`.ci/staticcheck-baseline.txt`; nur neue Funde lassen die Prüfung scheitern.
+
 ### Tests
 
 Database tests need their own throwaway database whose name ends in `_test`
