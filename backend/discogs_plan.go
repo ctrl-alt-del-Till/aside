@@ -106,12 +106,6 @@ var defaultFieldNames = map[string]string{
 	"notes":  "Notes",
 }
 
-var fieldRoleLabels = map[string]string{
-	"media":  "Zustand Tonträger",
-	"sleeve": "Zustand Hülle",
-	"notes":  "Notizen",
-}
-
 // resolveFieldMap sucht die Felder über den Namen, nie über feste IDs.
 // userMap (Einstellungen) hat Vorrang, gilt aber nur, wenn das Feld existiert.
 // Wird ein Feld nicht gefunden, wird nichts geraten.

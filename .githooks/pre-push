@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Prüfung vor jedem Push. Aktivieren: scripts/install-tools.sh
+# (setzt core.hooksPath=.githooks). Der Hook wird nie umgangen.
+#
+# 1. Geprüft wird genau der Stand, der gepusht wird: keine uncommitteten
+#    Änderungen, keine neuen Dateien, und jeder gepushte Ref muss auf den
+#    ausgecheckten Commit zeigen.
+# 2. Alle neuen Commits: eigene mit der noreply-Adresse, sonst nur
+#    GitHub-noreply-Adressen.
+# 3. scripts/check.sh mit allen gepushten Bereichen (gitleaks und private
+#    Daten je Bereich, danach Analyse, Tests und Build).
+# Jeder Git-Fehler bricht den Push ab.
+set -eEuo pipefail
+trap 'echo "pre-push: Fehler in Zeile $LINENO ($BASH_COMMAND), Push abgebrochen" >&2' ERR
+
+die() { echo "pre-push: $*" >&2; exit 1; }
+
+ROOT="$(git rev-parse --show-toplevel)"
+NOREPLY="73937489+ctrl-alt-del-Till@users.noreply.github.com"
+ZERO="0000000000000000000000000000000000000000"
+
+email="$(git config user.email || true)"
+[ "$email" = "$NOREPLY" ] || die "git config user.email ist nicht $NOREPLY"
+
+status="$(git status --porcelain)"
+if [ -n "$status" ]; then
+  echo "$status" >&2
+  die "uncommittete Änderungen oder neue Dateien. Geprüft würde nicht, was gepusht wird. Erst committen oder entfernen."
+fi
+HEAD_SHA="$(git rev-parse --verify HEAD)"
+
+RANGES=()
+BAD=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$ZERO" ] && continue # Löschen auf dem Server
+
+  commit="$(git rev-parse --verify "$local_sha^{commit}")"
+  if [ "$commit" != "$HEAD_SHA" ]; then
+    die "$local_ref ($(git rev-parse --short "$commit")) ist nicht ausgecheckt (HEAD $(git rev-parse --short HEAD)). Den Stand auschecken und einzeln pushen."
+  fi
+
+  if [ "$remote_sha" = "$ZERO" ]; then
+    # Neuer Branch: alle Commits, die noch auf keinem Remote liegen
+    commits="$(git rev-list "$local_sha" --not --remotes)"
+    if git rev-parse -q --verify refs/remotes/origin/main >/dev/null; then
+      base="$(git merge-base "$local_sha" refs/remotes/origin/main)"
+      RANGES+=("$base..$local_sha")
+    else
+      RANGES+=("$local_sha")
+    fi
+  else
+    git cat-file -e "$remote_sha^{commit}" 2>/dev/null ||
+      die "Stand auf dem Server ($remote_sha) ist lokal unbekannt. Erst git fetch, dann erneut pushen."
+    commits="$(git rev-list "$remote_sha..$local_sha")"
+    RANGES+=("$remote_sha..$local_sha")
+  fi
+
+  while read -r c; do
+    [ -z "$c" ] && continue
+    info="$(git log -1 --format='%an%x09%ae%x09%ce%x09%h %s' "$c")"
+    IFS=$'\t' read -r an ae ce subject <<<"$info"
+    # Eigene Commits: Autor und Committer mit der noreply-Adresse
+    case "$an" in
+      Till|ctrl-alt-del-Till)
+        if [ "$ae" != "$NOREPLY" ] || { [ "$ce" != "$NOREPLY" ] && [ "$ce" != "noreply@github.com" ]; }; then
+          echo "pre-push: $subject: Adresse ist nicht $NOREPLY" >&2
+          BAD=1
+        fi ;;
+    esac
+    # Allgemein: nur GitHub-noreply-Adressen
+    for e in "$ae" "$ce"; do
+      case "$e" in
+        *@users.noreply.github.com|noreply@github.com) ;;
+        *) echo "pre-push: $subject: keine noreply-Adresse" >&2; BAD=1 ;;
+      esac
+    done
+  done <<<"$commits"
+done
+
+[ "$BAD" -eq 0 ] || die "Adressprüfung fehlgeschlagen"
+[ ${#RANGES[@]} -gt 0 ] || exit 0
+
+ARGS=()
+for r in "${RANGES[@]}"; do ARGS+=(--range "$r"); done
+"$ROOT/scripts/check.sh" "${ARGS[@]}" || die "Prüfung fehlgeschlagen, Push abgebrochen"

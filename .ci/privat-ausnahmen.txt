@@ -1,0 +1,4 @@
+# Ausnahmen für scripts/check-private.sh, jede einzeln und begründet.
+# Format: pfad | treffer | Begründung     (treffer "(Datei)" für Dateinamen)
+scripts/check-private.sh | 192.168.0.0 | Kommentar nennt den geprüften Adressbereich, keine echte Adresse
+scripts/check-private.sh | 100.64.0.0 | Kommentar nennt den geprüften Adressbereich, keine echte Adresse

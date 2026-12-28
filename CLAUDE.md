@@ -17,7 +17,37 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
 - Datenbankänderungen nur als Erweiterung in `backend/db.go`. Bestehende Daten bleiben erhalten.
 - Tests sprechen nie mit dem echten Discogs-Konto, sondern mit einem nachgebauten Testserver.
 - Das Repo ist öffentlich. Tokens, `.env`, Backups und Exporte nie committen und nie ins Log schreiben.
-- Oberfläche auf Deutsch. Zuerst für 390 px Breite gestalten, dann für größere Bildschirme.
+- Oberfläche auf Deutsch und Englisch (ab Phase 2c). Deutsch ist die Ausgangssprache aller Texte,
+  neue Texte immer in beiden Sprachen. Zuerst für 390 px Breite gestalten, dann für größere Bildschirme.
+
+## Prüfung vor jedem Push
+- Den Hook nie umgehen (kein `--no-verify`). Schlägt er fehl, die Ursache beheben.
+- Einrichten mit `scripts/install-tools.sh`: Werkzeuge in festen Versionen, `core.hooksPath=.githooks`.
+- `.githooks/pre-push` prüft genau den gepushten Stand: Abbruch bei uncommitteten Änderungen, neuen
+  Dateien, nicht ausgechecktem Branch und bei jedem Git-Fehler (auch unbekannter Stand auf dem Server).
+- Eigene Commits nur mit `73937489+ctrl-alt-del-Till@users.noreply.github.com`, alle neuen Commits
+  nur mit GitHub-noreply-Adressen.
+- Danach `scripts/check.sh` für alle gepushten Bereiche: gitleaks, private Daten
+  (`scripts/check-private.sh`), go vet, staticcheck, govulncheck, npm audit, Hook-Tests
+  (`scripts/test-hook.sh`), Go-Tests, Vitest, Build. GitHub Actions führt dasselbe über die ganze
+  Historie aus.
+- Private Daten: keine `.env`, Sicherungen, Exporte, Dumps, Uploads, `*.ts.net`, Adressen aus
+  192.168/16 und 100.64/10, keine privaten E-Mail-Adressen. Ausnahmen nur einzeln und begründet in
+  `.ci/privat-ausnahmen.txt`.
+- Bestehende gitleaks-Funde (Testwerte) stehen in `.gitleaks-baseline.json`. staticcheck ohne
+  Ausnahmeliste, nur ST1005 ist abgeschaltet (`backend/staticcheck.conf`).
+- Datenbanktests immer mit lokaler Test-Datenbank (`TEST_DATABASE_URL`, Name endet auf `_test`).
+  Ohne sie warnt die Prüfung deutlich; eine Abnahme gilt dann nicht.
+
+## Review am Ende jeder Phase
+Vor dem Merge, nachdem die Tests grün sind.
+- Sicherheit: Anmeldung, Zugriff nur auf eigene Daten, SQL-Injection, XSS, CSRF, Pfade und Uploads,
+  SSRF, Verschlüsselung des Discogs-Tokens, Logs, Abhängigkeiten, Docker-Rechte.
+- Je API-Endpunkt ein Test ohne Anmeldung und einer mit fremdem Konto.
+- Code: doppelter, toter und überflüssiger Code.
+- Ergebnis als Liste mit Schweregrad. Erst nach Freigabe beheben.
+- Offene Lücken nicht im öffentlichen Repo nennen (keine Issues, Commits, Kommentare oder Doku),
+  nur im Gespräch.
 
 ## Ausgangslage im Code
 - `handleDiscogsImport` (`backend/discogs.go`) überspringt bereits vorhandene Releases. Doppelte Exemplare gehen dabei verloren.
@@ -80,8 +110,9 @@ Fertig, wenn Export, Leeren einer Testdatenbank und Wiederherstellung denselben 
 Ausgangslage 28.12.2026: 445 Exemplare bei Discogs, 429 in der App. Die 16 fehlenden waren Duplikate.
 
 Stand 28.12.2026: Phase 2a (Abgleich, Papierkorb, Neu einlesen; PR #2) ist gemergt und läuft auf dem
-Server mit echten Daten: 445 von 445 Exemplaren, zweite Vorschau ohne Änderungen. Offen ist Phase 2b
-(Release-Details, gleiche Alben zusammenfassen, Versionsanzeige, Hinweis beim Hinzufügen).
+Server mit echten Daten: 445 von 445 Exemplaren, zweite Vorschau ohne Änderungen. Phase 2b
+(Release-Details, gleiche Alben zusammenfassen, Versionsanzeige, Hinweis beim Hinzufügen; PR #3) ist
+gemergt.
 
 Fertig, wenn die Anzahl mit Discogs übereinstimmt und ein zweiter Lauf nichts mehr ändert.
 
@@ -102,6 +133,41 @@ Fertig, wenn die Anzahl mit Discogs übereinstimmt und ein zweiter Lauf nichts m
 - Schreibt nie etwas zu Discogs. Ab Phase 3 gesperrt, solange ungesendete
   Änderungen in der Warteschlange stehen.
 - Tests: Abbruch mitten im Laden, Duplikate, Erhalt der lokalen Daten.
+
+## Phase 2c: Deutsch und Englisch
+Kommt vor Phase 3.
+
+- Eigenes, schlankes i18n ohne Zusatzbibliothek: `frontend/src/i18n/de.ts` ist die Quelle,
+  `en.ts` ist gegen deren Typ geprüft (fehlende oder überzählige Schlüssel scheitern bei `tsc`).
+  Mehrzahl, Datum und Zahlen über `Intl` mit der gewählten Sprache.
+- Englisch ist britisch („colour“). Die Währung ist eine eigene Einstellung und hängt nicht an der
+  Sprache.
+- Sprachwahl in den Einstellungen und auf der Anmeldeseite. Vor der Anmeldung: deutscher Browser
+  Deutsch, alle anderen Englisch. Nach der Anmeldung gilt die Einstellung im Konto (`users.locale`,
+  in der Sicherung). `html lang` folgt der Sprache. Wechsel ohne Neuladen.
+- Alles übersetzen: sichtbare Texte, `placeholder`, `title`, `aria-label`, `alt`, Toasts,
+  Bestätigungsdialoge, Mails und das Bestätigungswort (VERWERFEN / DISCARD).
+- Server liefert Codes mit Werten statt fertiger Texte: Fehler, Begründungen in der
+  Abgleich-Vorschau, Sperrhinweise, `last_error`, Status von Abgleich, Details und Sicherung. In der
+  Datenbank Codes speichern. Alte gespeicherte Texte unverändert anzeigen. Logs bleiben deutsch.
+- Unverändert: die Discogs-Hinweise laut API-Bedingungen, Zustandsangaben (M, NM, VG+),
+  Discogs-Feldnamen.
+- Funktionen, die laut Phase 6 wegfallen (Quiz, Verkauf, öffentliche Seiten, Gewinn und Verlust,
+  Nachfrage-Stufen), nicht übersetzen, sondern schon in 2c ausblenden, damit kein gemischter Text
+  sichtbar bleibt.
+- Exporte: CSV-Spaltenköpfe und Dateinamen in der gewählten Sprache, Trennzeichen frei wählbar. Die
+  tägliche Sicherung bleibt deutsch. Die JSON-Struktur ist sprachunabhängig.
+- Name „aside“, Untertitel „vinyl crate“ und Manifest (`name` „aside – vinyl crate“, `short_name`
+  „aside“) schon jetzt, in beiden Sprachen gleich. Logo und Optik bleiben in Phase 6. Interne Namen
+  nicht ändern.
+- Tests: gleiche Schlüssel und Platzhalter in beiden Sprachen, Mehrzahl, jede Fehlerantwort hat
+  einen Code, Wiederherstellung einer deutschen Sicherung mit englischer Oberfläche, Sprachwechsel
+  ohne Neuladen, Browsertests bei 375 und 390 px in beiden Sprachen mit Screenshots. `check.sh`
+  sucht fest eingebaute Texte (auch in den Attributen, Toasts und Dialogen oben); nur neue Funde
+  lassen die Prüfung scheitern.
+
+Fertig, wenn beide Sprachen vollständig sind, die Browsertests in beiden Sprachen ohne waagerechtes
+Scrollen bestehen und keine fest eingebauten Texte dazukommen.
 
 ## Phase 3: Zu Discogs schreiben
 - Jede Änderung sofort lokal speichern und in derselben Transaktion in eine Warteschlangen-Tabelle schreiben.
