@@ -12,7 +12,10 @@ import (
 
 // Lokalen Stand laden und einen Abgleich-Plan in einer Transaktion einspielen.
 
-var errPlanChanged = errors.New("Der Stand hat sich seit der Vorschau geändert. Bitte eine neue Vorschau erstellen.")
+var (
+	errPlanChanged  = errors.New("Der Stand hat sich seit der Vorschau geändert. Bitte eine neue Vorschau erstellen.")
+	errDiscardEmpty = errors.New(discardEmptyMessage)
+)
 
 func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) ([]localItem, error) {
 	q := `
@@ -24,7 +27,7 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 			ci.discogs_release_id, ci.discogs_master_id, COALESCE(ci.discogs_url,''),
 			ci.discogs_instance_id, ci.discogs_folder_id, ci.discogs_rating, ci.discogs_date_added, ci.discogs_fields,
 			ci.media_condition, ci.sleeve_condition, COALESCE(ci.notes,''),
-			COALESCE(ci.shelf_location,'') <> '',
+			COALESCE(ci.shelf_location,''),
 			EXISTS (SELECT 1 FROM item_photos ph WHERE ph.item_id = ci.id),
 			(ci.purchase_price IS NOT NULL OR ci.purchase_date IS NOT NULL OR COALESCE(ci.purchase_source,'') <> ''),
 			EXISTS (SELECT 1 FROM playlists pl WHERE pl.user_id = ci.user_id AND pl.item_ids @> jsonb_build_array(ci.id::text))
@@ -43,7 +46,7 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 	for rows.Next() {
 		var l localItem
 		var genres, styles, fields []byte
-		var hasLoc, hasPhotos, hasPurchase, inPlaylist bool
+		var hasPhotos, hasPurchase, inPlaylist bool
 		o := &l.Owned
 		if err := rows.Scan(&l.ID, &l.CreatedAt, &l.LocalOnlySince,
 			&o.Artist, &o.Title, &o.ReleaseYear, &o.Label, &o.CatalogNumber,
@@ -52,7 +55,7 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 			&o.ReleaseID, &o.MasterID, &o.DiscogsURL,
 			&o.InstanceID, &o.FolderID, &o.Rating, &o.DateAdded, &fields,
 			&o.MediaCondition, &o.SleeveCondition, &o.Notes,
-			&hasLoc, &hasPhotos, &hasPurchase, &inPlaylist,
+			&l.ShelfLocation, &hasPhotos, &hasPurchase, &inPlaylist,
 		); err != nil {
 			return nil, err
 		}
@@ -65,7 +68,7 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 			t := o.DateAdded.UTC()
 			o.DateAdded = &t
 		}
-		if hasLoc {
+		if l.ShelfLocation != "" {
 			l.LocalData = append(l.LocalData, "Standort")
 		}
 		if hasPhotos {
@@ -213,6 +216,10 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 	now := time.Now().UTC()
 
 	if opts.Mode == syncModeDiscard {
+		// Nie die ganze Sammlung löschen, wenn Discogs 0 Exemplare meldet.
+		if plan.DeleteBlocked != "" {
+			return nil, errDiscardEmpty
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM playlists WHERE user_id = $1`, uid); err != nil {
 			return nil, err
 		}

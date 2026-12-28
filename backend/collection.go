@@ -705,21 +705,34 @@ func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	// Exemplare mit instance_id existieren bei Discogs. Lokal löschen würde der
 	// nächste Abgleich rückgängig machen; Löschen bei Discogs kommt in Phase 3.
 	var linked bool
-	_ = a.db.QueryRow(r.Context(), `SELECT discogs_instance_id IS NOT NULL FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&linked)
+	if err := a.db.QueryRow(r.Context(), `SELECT discogs_instance_id IS NOT NULL FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&linked); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "Record not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Failed to delete record")
+		return
+	}
 	if linked {
 		writeError(w, http.StatusConflict, "Dieses Exemplar ist mit Discogs verknüpft. Löschen ist erst mit der Schreibfunktion möglich.")
 		return
 	}
-	tag, err := a.db.Exec(r.Context(), `DELETE FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid)
+	// Nicht endgültig löschen: 30 Tage in den Papierkorb (samt Foto-Zeilen).
+	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to delete record")
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "Record not found")
+	defer tx.Rollback(r.Context())
+	if err := trashCollectionItem(r.Context(), tx, uid, id, "von Hand gelöscht"); err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to delete record")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to delete record")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "trash": true})
 }
 
 func (a *App) handlePortfolioStats(w http.ResponseWriter, r *http.Request) {

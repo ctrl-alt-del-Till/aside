@@ -450,7 +450,7 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.updateJob(uid, j.ID, func(x *syncJob) { x.Phase = "vorschau" })
 		status := http.StatusInternalServerError
-		if errors.Is(err, errPlanChanged) {
+		if errors.Is(err, errPlanChanged) || errors.Is(err, errDiscardEmpty) {
 			status = http.StatusConflict
 		}
 		log.Printf("Discogs-%s (%s) fehlgeschlagen: %v", j.Mode, uid, err)
@@ -540,9 +540,10 @@ func (a *App) handleListTrash(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "retention_days": int(trashRetention.Hours() / 24)})
 }
 
-// handleRestoreTrash legt einen Eintrag wieder an. Exemplare verlieren dabei
-// die Verknüpfung zu Discogs (instance_id) und gelten als „nicht bei
-// Discogs“, sonst würde der nächste Abgleich sie wieder löschen.
+// handleRestoreTrash legt einen Eintrag wieder an. Verknüpfte Exemplare
+// verlieren dabei die instance_id und gelten als „nicht bei Discogs“, sonst
+// würde der nächste Abgleich sie wieder löschen. Nicht verknüpfte behalten
+// ihren bisherigen Status.
 func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	id := r.PathValue("id")
@@ -570,7 +571,8 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 	case "collection_item":
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
-				$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'discogs_local_only_since', NOW(), 'updated_at', NOW()))`,
+				$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(),
+					'discogs_local_only_since', CASE WHEN $1::jsonb->>'discogs_instance_id' IS NOT NULL THEN to_jsonb(NOW()) ELSE $1::jsonb->'discogs_local_only_since' END))`,
 			string(d.Item), uid)
 		if err == nil && len(d.Photos) > 0 {
 			ph, _ := json.Marshal(d.Photos)

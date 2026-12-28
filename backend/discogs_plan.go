@@ -21,6 +21,8 @@ const (
 	syncModeDiscard  = "discard"  // „Alles verwerfen“: auch lokale Daten der Sammlung löschen
 
 	maxAutoDeletes = 5
+
+	discardEmptyMessage = "Discogs meldet 0 Exemplare. „Alles verwerfen“ würde die ganze Sammlung löschen und ist deshalb gesperrt."
 )
 
 // ownedFields: Werte, die Discogs gehören. Alles andere am Exemplar ist lokal.
@@ -60,7 +62,8 @@ type localItem struct {
 	LocalOnlySince *time.Time
 	Owned          ownedFields
 	// Eigene lokale Daten: Standort, Fotos, Kaufdaten, Playlists
-	LocalData []string
+	LocalData     []string
+	ShelfLocation string
 }
 
 type localWant struct {
@@ -420,6 +423,7 @@ type localSummary struct {
 	MediaCondition  string   `json:"media_condition"`
 	SleeveCondition string   `json:"sleeve_condition"`
 	Notes           string   `json:"notes"`
+	ShelfLocation   string   `json:"shelf_location"`
 	LocalData       []string `json:"local_data"`
 }
 
@@ -537,7 +541,7 @@ func summarizeLocal(l *localItem) localSummary {
 	s := localSummary{
 		ItemID: l.ID, Artist: l.Owned.Artist, Title: l.Owned.Title,
 		MediaCondition: l.Owned.MediaCondition, SleeveCondition: l.Owned.SleeveCondition, Notes: l.Owned.Notes,
-		LocalData: l.LocalData,
+		ShelfLocation: l.ShelfLocation, LocalData: l.LocalData,
 	}
 	if s.LocalData == nil {
 		s.LocalData = []string{}
@@ -581,6 +585,9 @@ func computePlan(in planInput) *syncPlan {
 		}
 		p.DiscardPlaylists = in.Playlists
 		p.DiscardPhotos = in.Photos
+		if len(insts) == 0 && len(in.Local) > 0 {
+			p.DeleteBlocked = discardEmptyMessage
+		}
 		p.Fingerprint = fingerprintPlan(p)
 		return p
 	}
@@ -624,8 +631,15 @@ func computePlan(in planInput) *syncPlan {
 		}
 	}
 
-	// 2. Manuelle Entscheidungen aus den unklaren Fällen
-	for iid, itemID := range in.Decisions {
+	// 2. Manuelle Entscheidungen aus den unklaren Fällen. Nach instance_id
+	// sortiert, damit Plan und Prüfsumme nicht von der Map-Reihenfolge abhängen.
+	decisionIDs := make([]int64, 0, len(in.Decisions))
+	for iid := range in.Decisions {
+		decisionIDs = append(decisionIDs, iid)
+	}
+	sort.Slice(decisionIDs, func(i, j int) bool { return decisionIDs[i] < decisionIDs[j] })
+	for _, iid := range decisionIDs {
+		itemID := in.Decisions[iid]
 		idx, ok := instIdx[iid]
 		if !ok || usedInst[idx] {
 			continue

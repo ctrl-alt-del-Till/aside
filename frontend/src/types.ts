@@ -676,6 +676,7 @@ export interface SyncLocalSummary {
   media_condition: string
   sleeve_condition: string
   notes: string
+  shelf_location: string
   local_data: string[]
 }
 

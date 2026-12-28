@@ -317,7 +317,9 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                   {plan.wants.deletes.length} entfallen, {plan.wants.local_only} nur lokal.
                 </div>
               )}
-              {plan.mode === 'discard' && (
+              {plan.mode === 'discard' && plan.delete_blocked ? (
+                <Notice tone="error">{plan.delete_blocked}</Notice>
+              ) : plan.mode === 'discard' && (
                 <Notice tone="error">
                   Alle {plan.local_total} lokalen Exemplare, {plan.discard_playlists ?? 0} Playlists und {plan.discard_photos ?? 0} Foto-Verweise
                   werden gelöscht und {plan.discogs_total} Exemplare neu von Discogs eingelesen. Fotodateien, Wantlist, Konto, Einstellungen und
@@ -330,7 +332,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                   Unten unter „Feldzuordnung“ auswählen.
                 </Notice>
               )}
-              {plan.delete_blocked && (
+              {plan.delete_blocked && plan.mode !== 'discard' && (
                 <Notice tone="warn">
                   {plan.delete_blocked}
                   {plan.discogs_total > 0 && plan.mode === 'sync' && (
@@ -356,11 +358,19 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                       Lokal:
                       {iss.local_items.map((l) => (
                         <div key={l.item_id} style={muted}>
-                          • {cond(l.media_condition, l.sleeve_condition, l.notes)}
-                          {l.local_data.length > 0 && ` · eigene Daten: ${l.local_data.join(', ')}`}
+                          • {l.shelf_location ? <strong style={{ color: 'var(--text)' }}>Standort: {l.shelf_location}</strong> : 'ohne Standort'} ·{' '}
+                          {cond(l.media_condition, l.sleeve_condition, l.notes)}
+                          {l.local_data.filter((d) => d !== 'Standort').length > 0 &&
+                            ` · weitere eigene Daten: ${l.local_data.filter((d) => d !== 'Standort').join(', ')}`}
                         </div>
                       ))}
                     </div>
+                    {iss.local_items.length === 1 && iss.instances.length > 1 && (
+                      <div style={{ ...muted, fontSize: '0.78rem' }}>
+                        Es reicht, dem lokalen Exemplar ein Discogs-Exemplar zuzuordnen. Die übrigen werden beim nächsten Abgleich als weitere
+                        Exemplare neu angelegt.
+                      </div>
+                    )}
                     {iss.instances.map((inst) => (
                       <div key={inst.instance_id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ fontSize: '0.78rem' }}>
@@ -376,7 +386,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                             <option value="">Bitte wählen …</option>
                             {iss.local_items.map((l) => (
                               <option key={l.item_id} value={l.item_id}>
-                                Gehört zu lokalem Exemplar: {cond(l.media_condition, l.sleeve_condition, l.notes)}
+                                Gehört zu lokalem Exemplar{l.shelf_location ? ` (${l.shelf_location})` : ''}: {cond(l.media_condition, l.sleeve_condition, l.notes)}
                                 {l.local_data.length ? ` (${l.local_data.join(', ')})` : ''}
                               </option>
                             ))}
@@ -399,14 +409,22 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
 
               <Section title={plan.mode === 'discard' ? 'Nur lokal, geht verloren' : 'Nicht bei Discogs (bleiben erhalten)'} count={plan.local_only.length} open={plan.mode !== 'sync'}>
                 {plan.local_only.map((lo) => (
-                  <Line key={lo.local.item_id} main={`${lo.local.artist} – ${lo.local.title}`} sub={`${lo.reason}${lo.local.local_data.length ? ` · eigene Daten: ${lo.local.local_data.join(', ')}` : ''}`} />
+                  <Line
+                    key={lo.local.item_id}
+                    main={`${lo.local.artist} – ${lo.local.title}`}
+                    sub={`${lo.reason}${lo.local.shelf_location ? ` · Standort: ${lo.local.shelf_location}` : ''}${lo.local.local_data.length ? ` · eigene Daten: ${lo.local.local_data.join(', ')}` : ''}`}
+                  />
                 ))}
               </Section>
 
               {plan.mode !== 'discard' && (
                 <Section title="Entfällt (in den Papierkorb)" count={plan.deletes.length} open>
                   {plan.deletes.map((d) => (
-                    <Line key={d.local.item_id} main={`${d.local.artist} – ${d.local.title}`} sub={`${d.reason}${d.local.local_data.length ? ` · eigene Daten: ${d.local.local_data.join(', ')}` : ''}`} />
+                    <Line
+                      key={d.local.item_id}
+                      main={`${d.local.artist} – ${d.local.title}`}
+                      sub={`${d.reason}${d.local.shelf_location ? ` · Standort: ${d.local.shelf_location}` : ''}${d.local.local_data.length ? ` · eigene Daten: ${d.local.local_data.join(', ')}` : ''}`}
+                    />
                   ))}
                 </Section>
               )}
@@ -450,7 +468,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                 </Section>
               )}
 
-              {plan.mode === 'discard' && (
+              {plan.mode === 'discard' && !plan.delete_blocked && (
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
                   Zum Bestätigen VERWERFEN eintippen
                   <input className="input" value={confirmWord} onChange={(e) => setConfirmWord(e.target.value)} autoCapitalize="characters" autoComplete="off" />
@@ -462,7 +480,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                   type="button"
                   className={plan.mode === 'sync' ? 'btn btn-primary' : 'btn btn-danger'}
                   style={bigBtn}
-                  disabled={busy || (plan.mode === 'discard' && confirmWord !== 'VERWERFEN')}
+                  disabled={busy || (plan.mode === 'discard' && (confirmWord !== 'VERWERFEN' || Boolean(plan.delete_blocked)))}
                   onClick={applyPlan}
                 >
                   {busy ? 'Wird eingespielt …' : modeLabels[plan.mode].apply}

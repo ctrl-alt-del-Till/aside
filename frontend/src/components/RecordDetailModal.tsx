@@ -443,7 +443,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
     try {
       await api.deleteItem(item.id)
       onDeleted(item.id)
-      notify('Removed from vault')
+      notify('In den Papierkorb gelegt (30 Tage, wiederherstellbar in den Einstellungen)')
       onClose()
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Delete failed')
@@ -1420,7 +1420,9 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                       <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                         Zustand, Notizen, Bewertung und Ordner werden bei Discogs gepflegt und sind hier nur lesbar.
                       </div>
-                      <DiscogsDataNotice />
+                      <DiscogsDataNotice
+                        href={item.discogs_url || (item.discogs_release_id ? `https://www.discogs.com/release/${item.discogs_release_id}` : undefined)}
+                      />
                     </>
                   ) : (
                     <div><strong style={{ color: 'var(--text-muted)' }}>Status:</strong> nicht bei Discogs (nur lokal)</div>

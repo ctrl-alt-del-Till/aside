@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -990,5 +991,152 @@ func TestSyncStatusAndPlanEndpoints(t *testing.T) {
 	st = get(e.app.handleSyncStatus)
 	if st["auto_enabled"] != true || st["stale"] != false || st["last_run"] == nil || len(st["fields"].([]any)) != 4 {
 		t.Errorf("Status nach Einspielen: %v", st)
+	}
+}
+
+// --- Review PR #2 ---
+
+// Entscheidungen werden in fester Reihenfolge verarbeitet: Plan und
+// Prüfsumme sind bei gleicher Eingabe immer gleich (reine Funktion).
+func TestPlanDeterministicWithDecisions(t *testing.T) {
+	snap := &discogsSnapshot{Fields: newFakeDiscogs(t).fields}
+	var local []localItem
+	decisions := map[int64]string{}
+	for i := int64(1); i <= 5; i++ {
+		rid := 100 + i
+		// je Release zwei Discogs-Exemplare und ein lokales mit Standort: unklar ohne Entscheidung
+		snap.Instances = append(snap.Instances,
+			fakeInstance(i*10+1, rid, "A", "T", day(2020, 1, int(i)), "Mint (M)", "", ""),
+			fakeInstance(i*10+2, rid, "A", "T", day(2021, 1, int(i)), "Very Good (VG)", "", ""))
+		id := newUUID()
+		r := rid
+		local = append(local, localItem{ID: id, CreatedAt: day(2019, 1, 1), ShelfLocation: "Regal", LocalData: []string{"Standort"},
+			Owned: ownedFields{ReleaseID: &r, Artist: "A", Title: "T", MediaCondition: "G", Genres: []string{}, Styles: []string{}, Fields: map[string]string{}}})
+		decisions[i*10+1] = id
+	}
+	// Zwei Entscheidungen für dasselbe lokale Exemplar: Ergebnis darf nicht zufällig sein
+	decisions[22] = local[0].ID
+	fm := resolveFieldMap(snap.Fields, nil)
+	in := planInput{Mode: syncModeSync, Snap: snap, Local: local, Decisions: decisions, FieldMap: fm}
+	first := computePlan(in)
+	if len(first.Updates) != 5 || len(first.Issues) != 0 {
+		t.Fatalf("Entscheidungen nicht übernommen: %d Updates, %d Fälle", len(first.Updates), len(first.Issues))
+	}
+	for k := 0; k < 100; k++ {
+		p := computePlan(in)
+		if p.Fingerprint != first.Fingerprint {
+			t.Fatalf("Lauf %d: Prüfsumme %s statt %s", k, p.Fingerprint, first.Fingerprint)
+		}
+		for i := range p.Updates {
+			if p.Updates[i].ItemID != first.Updates[i].ItemID || p.Updates[i].InstanceID != first.Updates[i].InstanceID {
+				t.Fatalf("Lauf %d: Reihenfolge der Updates weicht ab", k)
+			}
+		}
+	}
+}
+
+// Mehrere Entscheidungen über HTTP speichern, Vorschau, Übernehmen klappt.
+func TestMultipleDecisionsPreviewAndApply(t *testing.T) {
+	e := setupSync(t)
+	var locals []string
+	var insts []dcInstance
+	for i := int64(1); i <= 5; i++ {
+		rid := 100 + i
+		locals = append(locals, e.addLocal(localOpts{release: rid, media: "G", shelf: "Keller / Regal 2"}))
+		insts = append(insts,
+			fakeInstance(i*10+1, rid, "A", "T", day(2020, 1, int(i)), "Mint (M)", "", ""),
+			fakeInstance(i*10+2, rid, "A", "T", day(2021, 1, int(i)), "Very Good (VG)", "", ""))
+	}
+	e.fake.set(func(f *fakeDiscogs) { f.instances = insts })
+	j := e.preview(syncModeSync)
+	if len(j.Plan.Issues) != 5 {
+		t.Fatalf("erwartet 5 unklare Fälle, %d", len(j.Plan.Issues))
+	}
+	if loc := j.Plan.Issues[0].LocalItems[0].ShelfLocation; loc != "Keller / Regal 2" {
+		t.Errorf("Standort im unklaren Fall: %q", loc)
+	}
+	e.mustApply(j)
+	for round := 0; round < 3; round++ {
+		// Entscheidungen für alle fünf Fälle, dazu eine „neu anlegen“
+		for i, id := range locals {
+			body, _ := json.Marshal(map[string]any{"instance_id": int64(i+1)*10 + 1, "item_id": id})
+			rec := httptest.NewRecorder()
+			e.app.handleSyncDecision(rec, authed(httptest.NewRequest("POST", "/", bytes.NewReader(body)), e.uid))
+			if rec.Code != 200 {
+				t.Fatal(rec.Body.String())
+			}
+		}
+		j = e.preview(syncModeSync)
+		if len(j.Plan.Issues) != 0 && round == 0 {
+			t.Fatalf("Fälle trotz Entscheidungen: %+v", j.Plan.Issues)
+		}
+		if rec := e.apply(j, false, ""); rec.Code != 200 {
+			t.Fatalf("Runde %d: Übernehmen %d %s", round, rec.Code, rec.Body.String())
+		}
+	}
+	if e.linked() != 10 {
+		t.Errorf("verknüpft %d, erwartet 10", e.linked())
+	}
+	for i, id := range locals {
+		if got := e.str(`SELECT discogs_instance_id::text FROM collection_items WHERE id = $1`, id); got != strconv.Itoa((i+1)*10+1) {
+			t.Errorf("lokales Exemplar %d: Instanz %s", i, got)
+		}
+	}
+}
+
+// „Alles verwerfen“ ist gesperrt, wenn Discogs 0 Exemplare meldet.
+func TestDiscardRefusedWhenDiscogsEmpty(t *testing.T) {
+	e := setupSync(t)
+	e.addLocal(localOpts{release: 100, shelf: "R"})
+	e.fake.set(func(f *fakeDiscogs) { f.instances = nil })
+	before := snapshot(t, e.pool, e.uid)
+	j := e.preview(syncModeDiscard)
+	if !strings.Contains(j.Plan.DeleteBlocked, "0 Exemplare") {
+		t.Fatalf("Vorschau erklärt die Sperre nicht: %q", j.Plan.DeleteBlocked)
+	}
+	rec := e.apply(j, true, "VERWERFEN")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "gesperrt") {
+		t.Fatalf("erwartet 409, erhalten %d %s", rec.Code, rec.Body.String())
+	}
+	compareSnapshots(t, "Verwerfen bei 0", before, snapshot(t, e.pool, e.uid))
+}
+
+// Von Hand gelöschte, nicht verknüpfte Exemplare landen im Papierkorb.
+func TestManualDeleteGoesToTrash(t *testing.T) {
+	e := setupSync(t)
+	ctx := context.Background()
+	id := e.addLocal(localOpts{title: "Handarbeit", shelf: "Kiste"})
+	_, _ = e.pool.Exec(ctx, `INSERT INTO item_photos (item_id, user_id, filename) VALUES ($1, $2, 'f.jpg')`, id, e.uid)
+	req := authed(httptest.NewRequest("DELETE", "/", nil), e.uid)
+	req.SetPathValue("id", id)
+	rec := httptest.NewRecorder()
+	e.app.handleDeleteItem(rec, req)
+	if rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	if e.count(`SELECT COUNT(*) FROM collection_items WHERE id = $1`, id) != 0 {
+		t.Fatal("nicht gelöscht")
+	}
+	trashID := e.str(`SELECT id::text FROM trash_items WHERE item_id = $1 AND reason = 'von Hand gelöscht'`, id)
+	req = authed(httptest.NewRequest("POST", "/", nil), e.uid)
+	req.SetPathValue("id", trashID)
+	rec = httptest.NewRecorder()
+	e.app.handleRestoreTrash(rec, req)
+	if rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	var shelf string
+	var localOnly *time.Time
+	_ = e.pool.QueryRow(ctx, `SELECT shelf_location, discogs_local_only_since FROM collection_items WHERE id = $1`, id).Scan(&shelf, &localOnly)
+	if shelf != "Kiste" || localOnly != nil || e.count(`SELECT COUNT(*) FROM item_photos WHERE item_id = $1`, id) != 1 {
+		t.Errorf("Wiederherstellung: %q %v", shelf, localOnly)
+	}
+	// Unbekannte ID
+	req = authed(httptest.NewRequest("DELETE", "/", nil), e.uid)
+	req.SetPathValue("id", newUUID())
+	rec = httptest.NewRecorder()
+	e.app.handleDeleteItem(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unbekannte ID: %d", rec.Code)
 	}
 }
