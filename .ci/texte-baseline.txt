@@ -426,50 +426,12 @@ src/components/QuickVaultModal.tsx: jsx: Media Condition
 src/components/QuickVaultModal.tsx: jsx: Price Paid (
 src/components/QuickVaultModal.tsx: jsx: Sleeve Condition
 src/components/QuickVaultModal.tsx: placeholder: Record shop, Discogs, gig…
-src/components/RecordDetailModal.tsx: alt: Discogs reference ${…}
-src/components/RecordDetailModal.tsx: alt: Discogs reference photo
-src/components/RecordDetailModal.tsx: alt: Record photo
-src/components/RecordDetailModal.tsx: alt: Signed photo
-src/components/RecordDetailModal.tsx: aria-label: Close
-src/components/RecordDetailModal.tsx: aria-label: Close contents
-src/components/RecordDetailModal.tsx: aria-label: Close spin picker
 src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
 src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
 src/components/RecordDetailModal.tsx: eigenschaft label: Spotify
 src/components/RecordDetailModal.tsx: eigenschaft label: YouTube
 src/components/RecordDetailModal.tsx: eigenschaft label: YouTube Music
-src/components/RecordDetailModal.tsx: jsx-ausdruck: (Custom)
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Add Note
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Box Set Contents
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Collapse all
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Confirm Switch Pressing
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Discogs-Details nicht aktuell.
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Edit Note
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Edit Record
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Expand all
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Included Sections
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Lade Tracklist von Discogs …
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Log Spin
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Logging…
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Mark Signature
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Never spun
-src/components/RecordDetailModal.tsx: jsx-ausdruck: No note added
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Not graded
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Refresh Value
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Refreshing…
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Save
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Save Changes
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Saving…
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Search
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Searching…
 src/components/RecordDetailModal.tsx: jsx-ausdruck: Sell on Discogs
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Signature
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Switch Pressing
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Switching…
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Tap Refresh Value below to pull it from Discogs.
-src/components/RecordDetailModal.tsx: jsx-ausdruck: Wird aktualisiert …
-src/components/RecordDetailModal.tsx: jsx-ausdruck: keine
-src/components/RecordDetailModal.tsx: jsx-ausdruck: nicht bei Discogs
 src/components/RecordDetailModal.tsx: jsx: 10&quot;
 src/components/RecordDetailModal.tsx: jsx: 12&quot;
 src/components/RecordDetailModal.tsx: jsx: 33 ⅓ RPM
@@ -477,187 +439,11 @@ src/components/RecordDetailModal.tsx: jsx: 45 RPM
 src/components/RecordDetailModal.tsx: jsx: 7&quot;
 src/components/RecordDetailModal.tsx: jsx: 78 RPM
 src/components/RecordDetailModal.tsx: jsx: Album
-src/components/RecordDetailModal.tsx: jsx: Album Playlists
-src/components/RecordDetailModal.tsx: jsx: Artist
-src/components/RecordDetailModal.tsx: jsx: Ausführung:
-src/components/RecordDetailModal.tsx: jsx: Back to list
-src/components/RecordDetailModal.tsx: jsx: Barcode
-src/components/RecordDetailModal.tsx: jsx: Barcode:
-src/components/RecordDetailModal.tsx: jsx: Bei Discogs hinzugefügt:
-src/components/RecordDetailModal.tsx: jsx: Bewertung:
-src/components/RecordDetailModal.tsx: jsx: Bought From
-src/components/RecordDetailModal.tsx: jsx: Bought From:
-src/components/RecordDetailModal.tsx: jsx: Box Set
 src/components/RecordDetailModal.tsx: jsx: CD
-src/components/RecordDetailModal.tsx: jsx: Cancel
-src/components/RecordDetailModal.tsx: jsx: Cassette / Tape
-src/components/RecordDetailModal.tsx: jsx: Catalog #
-src/components/RecordDetailModal.tsx: jsx: Circles
-src/components/RecordDetailModal.tsx: jsx: Close
-src/components/RecordDetailModal.tsx: jsx: Confirm
-src/components/RecordDetailModal.tsx: jsx: Current
-src/components/RecordDetailModal.tsx: jsx: Current pressing:
-src/components/RecordDetailModal.tsx: jsx: Dauerhaft nur lokal
-src/components/RecordDetailModal.tsx: jsx: Delete
-src/components/RecordDetailModal.tsx: jsx: Disc Count
 src/components/RecordDetailModal.tsx: jsx: Discogs
-src/components/RecordDetailModal.tsx: jsx: Discogs Market Scale
-src/components/RecordDetailModal.tsx: jsx: Discogs Pressing Notes
-src/components/RecordDetailModal.tsx: jsx: Discogs Reference Photos (
-src/components/RecordDetailModal.tsx: jsx: Discogs unsigned:
-src/components/RecordDetailModal.tsx: jsx: Discogs-Details
-src/components/RecordDetailModal.tsx: jsx: Discogs-Ordner:
-src/components/RecordDetailModal.tsx: jsx: Discogs-Status:
 src/components/RecordDetailModal.tsx: jsx: EP
-src/components/RecordDetailModal.tsx: jsx: Edit
-src/components/RecordDetailModal.tsx: jsx: Enable Seller Settings for full scale ↗
-src/components/RecordDetailModal.tsx: jsx: Est. Value
-src/components/RecordDetailModal.tsx: jsx: Estimated Value (
-src/components/RecordDetailModal.tsx: jsx: Format / Type
-src/components/RecordDetailModal.tsx: jsx: Format Details
-src/components/RecordDetailModal.tsx: jsx: Format:
-src/components/RecordDetailModal.tsx: jsx: Genres (; separated)
-src/components/RecordDetailModal.tsx: jsx: Grading &amp; Valuation
-src/components/RecordDetailModal.tsx: jsx: High (Mint)
-src/components/RecordDetailModal.tsx: jsx: Identifiers &amp; Codes (
 src/components/RecordDetailModal.tsx: jsx: LP
-src/components/RecordDetailModal.tsx: jsx: Label
-src/components/RecordDetailModal.tsx: jsx: Land:
-src/components/RecordDetailModal.tsx: jsx: Listen
-src/components/RecordDetailModal.tsx: jsx: Loading Discogs pressing details, runouts &amp; notes…
-src/components/RecordDetailModal.tsx: jsx: Loading pressing details & runout codes…
-src/components/RecordDetailModal.tsx: jsx: Lock custom value (don&apos;t overwrite on Discogs sync)
-src/components/RecordDetailModal.tsx: jsx: Locked
-src/components/RecordDetailModal.tsx: jsx: Low
-src/components/RecordDetailModal.tsx: jsx: Matrix / Runout
-src/components/RecordDetailModal.tsx: jsx: Matrix / Runout Etchings (
-src/components/RecordDetailModal.tsx: jsx: Matrix / Runout:
-src/components/RecordDetailModal.tsx: jsx: Media Type
-src/components/RecordDetailModal.tsx: jsx: Media:
-src/components/RecordDetailModal.tsx: jsx: Median (VG+)
 src/components/RecordDetailModal.tsx: jsx: Mini-Album
-src/components/RecordDetailModal.tsx: jsx: Mit Discogs verknüpft: Löschen erst mit der Schreibfunktion
-src/components/RecordDetailModal.tsx: jsx: No Discogs pressings found. Try searching by artist & title or catalog number.
-src/components/RecordDetailModal.tsx: jsx: No matrix / runout codes listed on Discogs for this pressing.
-src/components/RecordDetailModal.tsx: jsx: No photos yet — snap signatures, inserts, or sleeve condition above.
-src/components/RecordDetailModal.tsx: jsx: No tracklist stored yet.
-src/components/RecordDetailModal.tsx: jsx: Notes
-src/components/RecordDetailModal.tsx: jsx: Notes:
-src/components/RecordDetailModal.tsx: jsx: Other
-src/components/RecordDetailModal.tsx: jsx: Overview
-src/components/RecordDetailModal.tsx: jsx: Paid
-src/components/RecordDetailModal.tsx: jsx: Photos
-src/components/RecordDetailModal.tsx: jsx: Photos &amp; Signatures (
-src/components/RecordDetailModal.tsx: jsx: Pick the exact Discogs pressing below. Your
-src/components/RecordDetailModal.tsx: jsx: Pressing
-src/components/RecordDetailModal.tsx: jsx: Pressing &amp; Tags
-src/components/RecordDetailModal.tsx: jsx: Pressing Plant, Printer &amp; Credits
-src/components/RecordDetailModal.tsx: jsx: Price Paid (
-src/components/RecordDetailModal.tsx: jsx: Profit / Loss
-src/components/RecordDetailModal.tsx: jsx: Release &amp; Format
-src/components/RecordDetailModal.tsx: jsx: Retry
-src/components/RecordDetailModal.tsx: jsx: Searching Discogs pressings…
-src/components/RecordDetailModal.tsx: jsx: Shelf / Crate Location
-src/components/RecordDetailModal.tsx: jsx: Shelf / Location:
-src/components/RecordDetailModal.tsx: jsx: Signature Photo
-src/components/RecordDetailModal.tsx: jsx: Signed
-src/components/RecordDetailModal.tsx: jsx: Signed / Autographed by Artist
-src/components/RecordDetailModal.tsx: jsx: Signed By / Details
-src/components/RecordDetailModal.tsx: jsx: Single
-src/components/RecordDetailModal.tsx: jsx: Sleeve:
-src/components/RecordDetailModal.tsx: jsx: Sort Artist As (optional)
-src/components/RecordDetailModal.tsx: jsx: Speed (RPM)
-src/components/RecordDetailModal.tsx: jsx: Spin
-src/components/RecordDetailModal.tsx: jsx: Spun
-src/components/RecordDetailModal.tsx: jsx: Status:
-src/components/RecordDetailModal.tsx: jsx: Stream or sample
-src/components/RecordDetailModal.tsx: jsx: Styles (; separated)
-src/components/RecordDetailModal.tsx: jsx: Switch Pressing
-src/components/RecordDetailModal.tsx: jsx: Take Photo
-src/components/RecordDetailModal.tsx: jsx: Tap to jump to tracks
-src/components/RecordDetailModal.tsx: jsx: Title
-src/components/RecordDetailModal.tsx: jsx: Tonträger:
-src/components/RecordDetailModal.tsx: jsx: Tracks
-src/components/RecordDetailModal.tsx: jsx: Unspecified
-src/components/RecordDetailModal.tsx: jsx: Upload
-src/components/RecordDetailModal.tsx: jsx: Vinyl
-src/components/RecordDetailModal.tsx: jsx: Vinyl Size
-src/components/RecordDetailModal.tsx: jsx: Wartet auf Discogs
-src/components/RecordDetailModal.tsx: jsx: Which album did you spin?
-src/components/RecordDetailModal.tsx: jsx: Whole Box
-src/components/RecordDetailModal.tsx: jsx: Wird bei Discogs gepflegt und ist hier nur lesbar, bis die Schreibfunktion kommt.
-src/components/RecordDetailModal.tsx: jsx: Year
-src/components/RecordDetailModal.tsx: jsx: Zustand
-src/components/RecordDetailModal.tsx: jsx: Zustand, Notizen, Bewertung und Ordner werden bei Discogs gepflegt und sind hier nur lesbar.
-src/components/RecordDetailModal.tsx: jsx: condition, price paid, notes, signed info, and photos
-src/components/RecordDetailModal.tsx: jsx: edition
-src/components/RecordDetailModal.tsx: jsx: have
-src/components/RecordDetailModal.tsx: jsx: nicht bei Discogs (nur lokal)
-src/components/RecordDetailModal.tsx: jsx: nur lesbar
-src/components/RecordDetailModal.tsx: jsx: on:
-src/components/RecordDetailModal.tsx: jsx: shown (current pinned first, pressing notes prioritised)
-src/components/RecordDetailModal.tsx: jsx: verknüpft (Exemplar
-src/components/RecordDetailModal.tsx: jsx: von Discogs
-src/components/RecordDetailModal.tsx: jsx: will all be kept.
-src/components/RecordDetailModal.tsx: jsx: · Hülle:
-src/components/RecordDetailModal.tsx: jsx: „Wartet“: wird zugeordnet, sobald du es bei Discogs anlegst. „Nur lokal“: wird nie mit Discogs verknüpft.
-src/components/RecordDetailModal.tsx: notify(): Added to "${…}"
-src/components/RecordDetailModal.tsx: notify(): Could not delete photo
-src/components/RecordDetailModal.tsx: notify(): Could not load pressing details
-src/components/RecordDetailModal.tsx: notify(): Could not log spin
-src/components/RecordDetailModal.tsx: notify(): Could not save photo note
-src/components/RecordDetailModal.tsx: notify(): Could not switch pressing
-src/components/RecordDetailModal.tsx: notify(): Could not update circles
-src/components/RecordDetailModal.tsx: notify(): Could not update photo
-src/components/RecordDetailModal.tsx: notify(): Could not update playlist
-src/components/RecordDetailModal.tsx: notify(): Dauerhaft nur lokal
-src/components/RecordDetailModal.tsx: notify(): Delete failed
-src/components/RecordDetailModal.tsx: notify(): Discogs search failed
-src/components/RecordDetailModal.tsx: notify(): In den Papierkorb gelegt (30 Tage, wiederherstellbar in den Einstellungen)
-src/components/RecordDetailModal.tsx: notify(): Logged spin (${…})
-src/components/RecordDetailModal.tsx: notify(): Logged spin!
-src/components/RecordDetailModal.tsx: notify(): Marked as signature photo
-src/components/RecordDetailModal.tsx: notify(): Photo deleted
-src/components/RecordDetailModal.tsx: notify(): Photo note saved
-src/components/RecordDetailModal.tsx: notify(): Photo saved
-src/components/RecordDetailModal.tsx: notify(): Photo upload failed
-src/components/RecordDetailModal.tsx: notify(): Pressing switched! Your notes, condition & photos were kept.
-src/components/RecordDetailModal.tsx: notify(): Record updated
-src/components/RecordDetailModal.tsx: notify(): Record updated & valuation refreshed
-src/components/RecordDetailModal.tsx: notify(): Removed from "${…}"
-src/components/RecordDetailModal.tsx: notify(): Removed signature flag
-src/components/RecordDetailModal.tsx: notify(): Signature photo saved
-src/components/RecordDetailModal.tsx: notify(): Spin removed
-src/components/RecordDetailModal.tsx: notify(): Status nicht geändert
-src/components/RecordDetailModal.tsx: notify(): Update failed
-src/components/RecordDetailModal.tsx: notify(): Valuation refresh failed
-src/components/RecordDetailModal.tsx: notify(): Valuation updated from Discogs
-src/components/RecordDetailModal.tsx: notify(): Wartet jetzt auf Discogs
-src/components/RecordDetailModal.tsx: placeholder: Add a note (e.g. Signed by band, fold-out shield, runout groove…)
-src/components/RecordDetailModal.tsx: placeholder: Catalog #, artist, or album title…
-src/components/RecordDetailModal.tsx: placeholder: Inner sleeve condition, inserts, obi strip…
-src/components/RecordDetailModal.tsx: placeholder: Prog Rock; Space Rock
-src/components/RecordDetailModal.tsx: placeholder: Record shop, Discogs, gig…
-src/components/RecordDetailModal.tsx: placeholder: Rock; Electronic
-src/components/RecordDetailModal.tsx: placeholder: e.g. Front Room / Kallax B2…
-src/components/RecordDetailModal.tsx: placeholder: e.g. Full band on front sleeve, Official Signed Edition
-src/components/RecordDetailModal.tsx: placeholder: e.g. Wilson, Steven
-src/components/RecordDetailModal.tsx: title: Custom value locked from Discogs sync
-src/components/RecordDetailModal.tsx: title: Discogs Demand: ${…} (${…} want / ${…} have)
-src/components/RecordDetailModal.tsx: title: Filter Vault by ${…}
-src/components/RecordDetailModal.tsx: title: Filter Vault by Circle: ${…}
-src/components/RecordDetailModal.tsx: title: Last spun: ${…}
-src/components/RecordDetailModal.tsx: title: Log a play
-src/components/RecordDetailModal.tsx: title: Open release on Discogs
-src/components/RecordDetailModal.tsx: title: Playback speed: ${…}
-src/components/RecordDetailModal.tsx: title: Show all records by ${…}
-src/components/RecordDetailModal.tsx: title: Show all records on ${…}
-src/components/RecordDetailModal.tsx: title: Signature photo
-src/components/RecordDetailModal.tsx: title: Tap to enlarge cover
-src/components/RecordDetailModal.tsx: title: Tap to view signature photo
-src/components/RecordDetailModal.tsx: title: View included albums / discs
-src/components/RecordDetailModal.tsx: title: View signature photo
-src/components/RecordDetailModal.tsx: title: Your copy: ${…}
 src/components/ReleaseInspector.tsx: alt: Release photo
 src/components/ReleaseInspector.tsx: alt: Release photo ${…}
 src/components/ReleaseInspector.tsx: jsx-ausdruck: ${…} for sale${…}
