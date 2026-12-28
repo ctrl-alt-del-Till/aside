@@ -179,6 +179,7 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to add to wantlist")
 		return
 	}
+	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -444,5 +445,6 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, _ = a.db.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
+	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusCreated, createdItem)
 }

@@ -31,6 +31,35 @@ type parsedSearchTerm struct {
 	Value string
 }
 
+// searchPrefixes: Feld-Präfixe der Suche („artist: Beatles“).
+var searchPrefixes = []struct{ prefix, field string }{
+	{"artist:", "artist"}, {"label:", "label"}, {"title:", "title"},
+	{"catno:", "cat"}, {"cat:", "cat"}, {"year:", "year"}, {"country:", "country"},
+}
+
+func matchPrefix(p string) (field, value string, ok bool) {
+	lower := strings.ToLower(p)
+	for _, sp := range searchPrefixes {
+		if strings.HasPrefix(lower, sp.prefix) {
+			return sp.field, strings.TrimSpace(p[len(sp.prefix):]), true
+		}
+	}
+	return "", "", false
+}
+
+// wholePartPrefix: Nach dem Doppelpunkt folgt ein Leerzeichen.
+func wholePartPrefix(p string) bool {
+	i := strings.Index(p, ":")
+	return i >= 0 && i+1 < len(p) && (p[i+1] == ' ' || p[i+1] == '\t')
+}
+
+// parseCompoundQuery zerlegt die Suche. Teile werden mit „;“ getrennt.
+// Ein Teil mit Präfix und Leerzeichen danach („artist: The Beatles“) gilt als
+// Ganzes für dieses Feld.
+// Freier Text wird in Wörter zerlegt: Jedes Wort muss vorkommen, Reihenfolge
+// und Feld sind egal. Ein einzelnes Wort mit Präfix („year:1977“) geht auch.
+// Gleiche Regeln wie matchesTextQuery in frontend/src/filters.ts
+// (gemeinsame Testfälle in testdata/search_cases.json).
 func parseCompoundQuery(q string) []parsedSearchTerm {
 	parts := strings.Split(q, ";")
 	out := make([]parsedSearchTerm, 0, len(parts))
@@ -39,38 +68,21 @@ func parseCompoundQuery(q string) []parsedSearchTerm {
 		if p == "" {
 			continue
 		}
-		pLower := strings.ToLower(p)
-		switch {
-		case strings.HasPrefix(pLower, "artist:"):
-			if v := strings.TrimSpace(p[7:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "artist", Value: v})
+		// Präfix mit Leerzeichen danach: ganzer Teil („artist: The Beatles“)
+		if field, v, ok := matchPrefix(p); ok && wholePartPrefix(p) {
+			if v != "" {
+				out = append(out, parsedSearchTerm{Field: field, Value: v})
 			}
-		case strings.HasPrefix(pLower, "label:"):
-			if v := strings.TrimSpace(p[6:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "label", Value: v})
+			continue
+		}
+		for _, word := range strings.Fields(p) {
+			if field, v, ok := matchPrefix(word); ok {
+				if v != "" {
+					out = append(out, parsedSearchTerm{Field: field, Value: v})
+				}
+				continue
 			}
-		case strings.HasPrefix(pLower, "title:"):
-			if v := strings.TrimSpace(p[6:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "title", Value: v})
-			}
-		case strings.HasPrefix(pLower, "catno:"):
-			if v := strings.TrimSpace(p[6:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "cat", Value: v})
-			}
-		case strings.HasPrefix(pLower, "cat:"):
-			if v := strings.TrimSpace(p[4:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "cat", Value: v})
-			}
-		case strings.HasPrefix(pLower, "year:"):
-			if v := strings.TrimSpace(p[5:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "year", Value: v})
-			}
-		case strings.HasPrefix(pLower, "country:"):
-			if v := strings.TrimSpace(p[8:]); v != "" {
-				out = append(out, parsedSearchTerm{Field: "country", Value: v})
-			}
-		default:
-			out = append(out, parsedSearchTerm{Field: "", Value: p})
+			out = append(out, parsedSearchTerm{Field: "", Value: word})
 		}
 	}
 	return out
@@ -298,16 +310,17 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 				args = append(args, "%"+term.Value+"%")
 				argIdx++
 			default:
+				// Ein Wort muss in irgendeinem Feld vorkommen (wie filters.ts).
 				like := "%" + term.Value + "%"
-				where = append(where, fmt.Sprintf(`(
-					artist ILIKE $%d OR title ILIKE $%d OR label ILIKE $%d OR
-					catalog_number ILIKE $%d OR matrix_runout ILIKE $%d OR barcode ILIKE $%d OR
-					format_details ILIKE $%d OR signed_by ILIKE $%d OR notes ILIKE $%d OR folders::text ILIKE $%d OR
-					shelf_location ILIKE $%d OR
-					genres::text ILIKE $%d OR styles::text ILIKE $%d OR tracklist::text ILIKE $%d OR
+				where = append(where, strings.ReplaceAll(`(
+					artist ILIKE $N OR title ILIKE $N OR label ILIKE $N OR catalog_number ILIKE $N OR
+					matrix_runout ILIKE $N OR barcode ILIKE $N OR format_details ILIKE $N OR signed_by ILIKE $N OR
+					notes ILIKE $N OR shelf_location ILIKE $N OR country ILIKE $N OR
+					EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(folders,'[]'::jsonb) || COALESCE(genres,'[]'::jsonb) || COALESCE(styles,'[]'::jsonb)) v WHERE v ILIKE $N) OR
+					EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(tracklist,'[]'::jsonb)) t WHERE t->>'title' ILIKE $N) OR
 					EXISTS (SELECT 1 FROM discogs_releases dr WHERE dr.release_id = collection_items.discogs_release_id
-						AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.search_text ILIKE $%d)
-				)`, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
+						AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.search_text ILIKE $N)
+				)`, "$N", "$"+strconv.Itoa(argIdx)))
 				args = append(args, like)
 				argIdx++
 			}
@@ -368,6 +381,9 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = attachReleaseDetails(r.Context(), a.db, items, time.Now())
+	if r.URL.Query().Get("view") == "list" {
+		slimForList(items)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": items,
 		"count": len(items),
@@ -518,6 +534,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to save record: "+err.Error())
 		return
 	}
+	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusCreated, item)
 }
 
@@ -576,12 +593,12 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 			(curRelease != nil && req.DiscogsReleaseID != nil && *curRelease == *req.DiscogsReleaseID)
 		var oldTracks []Track
 		_ = json.Unmarshal(curTracks, &oldTracks)
-		reqTracks := req.Tracklist
-		if reqTracks == nil {
-			reqTracks = []Track{}
-		}
 		if oldTracks == nil {
 			oldTracks = []Track{}
+		}
+		reqTracks := req.Tracklist
+		if reqTracks == nil {
+			reqTracks = oldTracks // nicht mitgeschickt: unverändert
 		}
 		a1, _ := json.Marshal(oldTracks)
 		b1, _ := json.Marshal(reqTracks)
@@ -601,8 +618,13 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	if req.Styles == nil {
 		req.Styles = []string{}
 	}
+	// Fehlt die Tracklist in der Anfrage (Detailansicht, schlanke Liste),
+	// bleibt die gespeicherte erhalten.
 	if req.Tracklist == nil {
-		req.Tracklist = []Track{}
+		_ = json.Unmarshal(curTracks, &req.Tracklist)
+		if req.Tracklist == nil {
+			req.Tracklist = []Track{}
+		}
 	}
 	genresJSON, _ := json.Marshal(req.Genres)
 	stylesJSON, _ := json.Marshal(req.Styles)

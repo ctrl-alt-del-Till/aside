@@ -190,6 +190,15 @@ function AuthenticatedApp() {
   const [openSelectedInEdit, setOpenSelectedInEdit] = useState(false)
   const [stackChooser, setStackChooser] = useState<CollectionItem[] | null>(null)
   const [quizOpen, setQuizOpen] = useState(false)
+  // Das Quiz braucht Tracklists: beim Öffnen die vollständige Liste laden
+  const [quizItems, setQuizItems] = useState<CollectionItem[] | null>(null)
+  useEffect(() => {
+    if (!quizOpen) return
+    api
+      .listCollection({})
+      .then((res) => setQuizItems(res.items || []))
+      .catch(() => setQuizItems(null))
+  }, [quizOpen])
   const [coverWallOpen, setCoverWallOpen] = useState(false)
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatus | null>(null)
@@ -464,6 +473,7 @@ function AuthenticatedApp() {
     setLoadingList(true)
     try {
       const res = await api.listCollection({
+        view: 'list',
         q: searchQ,
         media_type: mediaFilter,
         vinyl_format:
@@ -491,7 +501,7 @@ function AuthenticatedApp() {
     if (allItems.length > 0) return
     if (searchQ || mediaFilter !== 'all' || vinylFormat !== 'all' || genreFilter !== 'all' || signedOnly) {
       api
-        .listCollection({})
+        .listCollection({ view: 'list' })
         .then((res) => setAllItems(res.items || []))
         .catch(() => {})
     }
@@ -2249,7 +2259,7 @@ function AuthenticatedApp() {
 
       {quizOpen && (
         <VaultQuizModal
-          items={allItems.length > 0 ? allItems : items}
+          items={quizItems || (allItems.length > 0 ? allItems : items)}
           onClose={() => setQuizOpen(false)}
           onOpenRecord={(it) => setSelectedItem(it)}
         />
@@ -2282,7 +2292,7 @@ function AuthenticatedApp() {
             if (updatedPlaylists) setPlaylists(updatedPlaylists)
             loadCollection()
             api
-              .listCollection({})
+              .listCollection({ view: 'list' })
               .then((res) => setAllItems(res.items || []))
               .catch(() => {})
           }}

@@ -23,6 +23,8 @@ type App struct {
 	discogsLimiter *discogsLimiter
 	// syncJobs: laufende Abgleiche und Vorschauen je Konto
 	syncJobs *syncJobsState
+	// releaseWake weckt den Hintergrundprozess für Release-Details
+	releaseWake chan struct{}
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -104,6 +106,7 @@ func main() {
 		backupState:    &backupState{},
 		discogsLimiter: newDiscogsLimiter(),
 		syncJobs:       newSyncJobsState(),
+		releaseWake:    make(chan struct{}, 1),
 	}
 	app.startBackupScheduler(context.Background())
 	app.startDiscogsScheduler(context.Background())
@@ -252,7 +255,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           corsMiddleware(mux),
+		Handler:           corsMiddleware(gzipMiddleware(mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

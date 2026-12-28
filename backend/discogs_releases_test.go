@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -493,5 +494,128 @@ func TestLockedDetailFieldsForLinkedItems(t *testing.T) {
 		if rec.Code != http.StatusConflict {
 			t.Errorf("%s ändern: %d", name, rec.Code)
 		}
+	}
+}
+
+// Größe der Liste bei 445 Exemplaren: vollständig, schlank und mit gzip.
+func TestListViewSizeAndGzip(t *testing.T) {
+	e := setupSync(t)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `
+		INSERT INTO collection_items (user_id, artist, title, label, catalog_number, country, format_details, genres, styles,
+			tracklist, cover_url, thumb_url, discogs_release_id, discogs_master_id, discogs_url, shelf_location, notes, discogs_instance_id)
+		SELECT $1, 'Band ' || g, 'Album ' || g, 'Label ' || (g % 40), 'CAT-' || g, 'Germany', 'Vinyl, LP, Album',
+			'["Rock","Pop"]', '["Pop Rock","Krautrock"]',
+			(SELECT jsonb_agg(jsonb_build_object('position', 'A' || n, 'title', 'Ein ziemlich langer Songtitel Nummer ' || n || ' von ' || g, 'duration', '4:1' || (n % 10))) FROM generate_series(1, 12) n),
+			'https://i.discogs.com/' || md5(g::text) || '/cover.jpg', 'https://i.discogs.com/' || md5(g::text) || '/thumb.jpg',
+			100000 + g, 50000 + g, 'https://www.discogs.com/release/' || (100000 + g), 'Regal ' || (g % 8), 'Notiz ' || g, g
+		FROM generate_series(1, 445) g`, e.uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `
+		INSERT INTO discogs_releases (release_id, country, year, formats, tracklist, labels, identifiers, search_text, fetched_at)
+		SELECT 100000 + g, 'Germany', 1977,
+			'[{"name":"Vinyl","qty":"1","descriptions":["LP","Album"],"text":"180 g"}]',
+			(SELECT jsonb_agg(jsonb_build_object('position', 'A' || n, 'type_', 'track', 'title', 'Ein ziemlich langer Songtitel Nummer ' || n || ' von ' || g, 'duration', '4:1' || (n % 10))) FROM generate_series(1, 12) n),
+			'[{"name":"Label","catno":"CAT"}]',
+			(SELECT jsonb_agg(jsonb_build_object('type', 'Matrix / Runout', 'value', 'MX-' || g || '-' || n, 'description', 'Side ' || n)) FROM generate_series(1, 6) n),
+			'x', NOW()
+		FROM generate_series(1, 445) g`); err != nil {
+		t.Fatal(err)
+	}
+	handler := gzipMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.app.handleListCollection(w, authed(r, e.uid))
+	}))
+	size := func(path string, gz bool) (int, *httptest.ResponseRecorder) {
+		req := httptest.NewRequest("GET", path, nil)
+		if gz {
+			req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Body.Len(), rec
+	}
+	full, _ := size("/api/collection", false)
+	slim, _ := size("/api/collection?view=list", false)
+	fullGz, recGz := size("/api/collection", true)
+	slimGz, recSlim := size("/api/collection?view=list", true)
+	t.Logf("445 Exemplare: vollständig %d KB, schlank %d KB, vollständig+gzip %d KB, schlank+gzip %d KB",
+		full/1024, slim/1024, fullGz/1024, slimGz/1024)
+	if recGz.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(recGz.Header().Get("Vary"), "Accept-Encoding") {
+		t.Fatal("keine gzip-Antwort")
+	}
+	if slim > full*6/10 {
+		t.Errorf("schlanke Liste kaum kleiner: %d von %d", slim, full)
+	}
+	if slimGz > slim/4 {
+		t.Errorf("gzip wirkt kaum: %d von %d", slimGz, slim)
+	}
+	// Inhalt bleibt lesbar und durchsuchbar
+	zr, err := gzip.NewReader(recSlim.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res struct{ Items []CollectionItem }
+	if err := json.NewDecoder(zr).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 445 || !strings.Contains(res.Items[0].SearchExtra, "Songtitel") || !strings.Contains(res.Items[0].SearchExtra, "MX-") ||
+		res.Items[0].DiscogsDetails == nil || res.Items[0].DiscogsDetails.Country != "Germany" {
+		t.Errorf("schlanke Liste unvollständig: %d, %q", len(res.Items), res.Items[0].SearchExtra)
+	}
+	// Ohne Accept-Encoding: unkomprimiert
+	_, plain := size("/api/collection?view=list", false)
+	if plain.Header().Get("Content-Encoding") != "" {
+		t.Error("ohne Accept-Encoding komprimiert")
+	}
+}
+
+// Speichern ohne Tracklist (Detailansicht mit schlanker Liste) behält sie.
+func TestUpdateWithoutTracklistKeepsIt(t *testing.T) {
+	e := setupSync(t)
+	ctx := context.Background()
+	for _, linked := range []bool{false, true} {
+		id := e.addLocal(localOpts{release: 100, shelf: "alt"})
+		_, _ = e.pool.Exec(ctx, `UPDATE collection_items SET tracklist = '[{"position":"A1","title":"Bleibt","duration":"1:00"}]' WHERE id = $1`, id)
+		if linked {
+			_, _ = e.pool.Exec(ctx, `UPDATE collection_items SET discogs_instance_id = 4711 WHERE id = $1`, id)
+		}
+		row := e.pool.QueryRow(ctx, `SELECT `+selectItemCols+` FROM collection_items WHERE id = $1`, id)
+		it, _ := scanCollectionRow(row)
+		b, _ := json.Marshal(it)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		delete(m, "tracklist")
+		m["shelf_location"] = "neu"
+		b, _ = json.Marshal(m)
+		req := authed(httptest.NewRequest("PUT", "/", bytes.NewReader(b)), e.uid)
+		req.SetPathValue("id", id)
+		rec := httptest.NewRecorder()
+		e.app.handleUpdateItem(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("verknüpft=%v: %d %s", linked, rec.Code, rec.Body.String())
+		}
+		if e.str(`SELECT tracklist->0->>'title' || '|' || shelf_location FROM collection_items WHERE id = $1`, id) != "Bleibt|neu" {
+			t.Errorf("verknüpft=%v: Tracklist verloren oder Standort nicht gespeichert", linked)
+		}
+	}
+}
+
+// Nach dem Hinzufügen steht das Release sofort in der Warteschlange.
+func TestCreateFillsReleaseQueueImmediately(t *testing.T) {
+	e := setupSync(t)
+	rec := httptest.NewRecorder()
+	e.app.handleCreateItem(rec, authed(httptest.NewRequest("POST", "/", strings.NewReader(`{"artist":"A","title":"B","discogs_release_id":8080}`)), e.uid))
+	if rec.Code != http.StatusCreated {
+		t.Fatal(rec.Body.String())
+	}
+	if e.count(`SELECT COUNT(*) FROM discogs_releases WHERE release_id = 8080`) != 1 {
+		t.Error("Release nicht sofort in der Warteschlange")
+	}
+	// Nach einem Abgleich ebenso
+	e.fake.set(func(f *fakeDiscogs) { f.instances = []dcInstance{fakeInstance(1, 9090, "X", "Y", day(2020, 1, 1), "", "", "")} })
+	e.mustApply(e.preview(syncModeSync))
+	if e.count(`SELECT COUNT(*) FROM discogs_releases WHERE release_id = 9090`) != 1 {
+		t.Error("Release nach Abgleich nicht sofort in der Warteschlange")
 	}
 }

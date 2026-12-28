@@ -217,8 +217,10 @@ export const api = {
   },
 
   // Collection
-  listCollection(params: { q?: string; media_type?: string; vinyl_format?: string; genre?: string; folder?: string; sort?: string; signed?: boolean }) {
+  // view 'list': schlanke Liste ohne Tracklists/Identifiers (Suche läuft im Server)
+  listCollection(params: { q?: string; media_type?: string; vinyl_format?: string; genre?: string; folder?: string; sort?: string; signed?: boolean; view?: 'list' }) {
     const sp = new URLSearchParams()
+    if (params.view) sp.set('view', params.view)
     if (params.q) sp.set('q', params.q)
     if (params.media_type && params.media_type !== 'all') sp.set('media_type', params.media_type)
     if (params.vinyl_format && params.vinyl_format !== 'all') sp.set('vinyl_format', params.vinyl_format)
@@ -227,6 +229,9 @@ export const api = {
     if (params.sort) sp.set('sort', params.sort)
     if (params.signed) sp.set('signed', 'true')
     return request<{ items: CollectionItem[]; count: number }>(`/api/collection?${sp.toString()}`)
+  },
+  getItem(id: string) {
+    return request<CollectionItem>(`/api/collection/${encodeURIComponent(id)}`)
   },
   createItem(item: Partial<CollectionItem>) {
     return request<CollectionItem>('/api/collection', {

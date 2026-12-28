@@ -42,7 +42,29 @@ interface Props {
   notify: (msg: string) => void
 }
 
-export function RecordDetailModal({ item, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+// Tracklist wird in der Detailansicht nicht bearbeitet und nicht mitgeschickt:
+// Der Server behält sie, auch wenn die schlanke Liste sie nicht enthält.
+function savableItem(it: CollectionItem): Partial<CollectionItem> {
+  const { tracklist: _t, search_extra: _s, discogs_details: _d, discogs_details_stale: _ds, ...rest } = it
+  return rest
+}
+
+export function RecordDetailModal({ item: listItem, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+  // Die Liste ist schlank (ohne Tracklist): vollständiges Exemplar nachladen.
+  const [fullItem, setFullItem] = useState<CollectionItem | null>(null)
+  useEffect(() => {
+    let alive = true
+    api
+      .getItem(listItem.id)
+      .then((it) => alive && setFullItem(it))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [listItem.id, listItem.updated_at])
+  const item: CollectionItem =
+    fullItem && fullItem.id === listItem.id ? { ...listItem, tracklist: fullItem.tracklist, discogs_details: fullItem.discogs_details ?? listItem.discogs_details } : listItem
+
   const [editing, setEditing] = useState(initialEditing)
   const [detailTab, setDetailTab] = useState<'overview' | 'tracks' | 'pressing' | 'photos' | 'listen'>('overview')
   const [pressingDetail, setPressingDetail] = useState<ReleaseDetail | null>(null)
@@ -316,7 +338,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
     setFolders(next)
     setSavingFolder(true)
     try {
-      const updated = await api.updateItem(item.id, { ...item, folders: next })
+      const updated = await api.updateItem(item.id, { ...savableItem(item), folders: next })
       onUpdated(updated)
     } catch (err) {
       setFolders(current)
@@ -425,7 +447,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
       const pp = purchasePrice.trim() !== '' ? parseFloat(purchasePrice) : undefined
       const ev = estimatedValue.trim() !== '' ? parseFloat(estimatedValue) : undefined
       const updated = await api.updateItem(item.id, {
-        ...item,
+        ...savableItem(item),
         media_type: mediaType,
         disc_count: Math.max(1, parseInt(discCount, 10) || 1),
         release_format: releaseFormat,

@@ -159,6 +159,19 @@ func (a *App) syncReleaseQueue(ctx context.Context) error {
 	return err
 }
 
+// kickReleaseQueue füllt die Warteschlange sofort auf (nach Abgleich und
+// Hinzufügen) und weckt den Hintergrundprozess.
+func (a *App) kickReleaseQueue(ctx context.Context) {
+	if err := a.syncReleaseQueue(ctx); err != nil {
+		log.Printf("Release-Details: Warteschlange: %v", err)
+		return
+	}
+	select {
+	case a.releaseWake <- struct{}{}:
+	default:
+	}
+}
+
 // anyDiscogsAuth: Zugang irgendeines verbundenen Kontos (Details sind nicht kontogebunden).
 func (a *App) anyDiscogsAuth(ctx context.Context) (discogsAuth, bool) {
 	rows, err := a.db.Query(ctx, `SELECT id::text FROM users WHERE COALESCE(discogs_personal_token_enc,'') <> '' OR COALESCE(discogs_oauth_token_enc,'') <> '' ORDER BY created_at`)
@@ -338,8 +351,15 @@ func (a *App) startReleaseWorker(ctx context.Context) {
 			if wait > releaseIdleWait {
 				wait = releaseIdleWait
 			}
-			if err := sleepCtx(ctx, wait); err != nil {
+			t := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				t.Stop()
 				return
+			case <-a.releaseWake:
+				t.Stop()
+				lastQueue = time.Time{} // Warteschlange wurde gerade gefüllt; trotzdem neu prüfen
+			case <-t.C:
 			}
 		}
 	}()
@@ -511,4 +531,45 @@ func (a *App) handleReleaseDetailPause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"paused": req.Paused})
+}
+
+// slimForList macht die Liste klein: Die Suche läuft im Server, die
+// Detailansicht lädt das vollständige Exemplar nach. Tracklists und
+// Identifiers gehen nur als kompakter Suchtext mit (für Smart-Playlists im
+// Browser).
+func slimForList(items []CollectionItem) {
+	for i := range items {
+		it := &items[i]
+		var parts []string
+		for _, t := range it.Tracklist {
+			parts = append(parts, t.Title)
+		}
+		it.Tracklist = []Track{}
+		if d := it.DiscogsDetails; d != nil {
+			dd := *d // Details werden zwischen Duplikaten geteilt: Kopie ändern
+			for _, t := range dd.Tracklist {
+				if t.Type == "" || t.Type == "track" {
+					parts = append(parts, t.Title)
+				}
+			}
+			for _, id := range dd.Identifiers {
+				parts = append(parts, id.Value)
+				if digits := nonDigits.ReplaceAllString(id.Value, ""); len(digits) >= 6 && digits != id.Value {
+					parts = append(parts, digits)
+				}
+			}
+			dd.Tracklist = []relTrack{}
+			dd.Identifiers = []relIdentifier{}
+			it.DiscogsDetails = &dd
+		}
+		seen := make(map[string]bool, len(parts))
+		uniq := parts[:0]
+		for _, p := range parts {
+			if k := strings.ToLower(strings.TrimSpace(p)); k != "" && !seen[k] {
+				seen[k] = true
+				uniq = append(uniq, p)
+			}
+		}
+		it.SearchExtra = strings.Join(uniq, "\n")
+	}
 }

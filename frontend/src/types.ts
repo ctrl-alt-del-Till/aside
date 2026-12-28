@@ -218,6 +218,8 @@ export interface CollectionItem {
   // Release-Details von Discogs, nur wenn jünger als sechs Stunden
   discogs_details?: ReleaseDetails
   discogs_details_stale?: boolean
+  // Schlanke Liste: Tracktitel und Identifiers nur als Suchtext
+  search_extra?: string
   profit_loss?: number
   profit_loss_pct?: number
   created_at: string

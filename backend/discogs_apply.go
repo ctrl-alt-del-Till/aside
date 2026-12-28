@@ -302,6 +302,7 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	a.kickReleaseQueue(context.Background())
 	return plan, nil
 }
 
