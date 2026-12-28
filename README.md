@@ -75,12 +75,27 @@ cd frontend && npm install && npm run dev
 
 `scripts/install-tools.sh` installiert gitleaks, staticcheck und govulncheck in
 festen Versionen und aktiviert den pre-push-Hook (`core.hooksPath=.githooks`).
-Der Hook prüft, dass eigene Commits die GitHub-noreply-Adresse tragen, und
-startet `scripts/check.sh`: gitleaks, go vet, staticcheck, govulncheck,
-npm audit, Go-Tests, Vitest und Build. Dieselbe Prüfung läuft in GitHub
-Actions. Bestehende gitleaks-Funde stehen in `.gitleaks-baseline.json`; nur
-neue Funde lassen die Prüfung scheitern. staticcheck läuft ohne Ausnahmeliste,
-nur ST1005 ist in `backend/staticcheck.conf` abgeschaltet.
+Der Hook wird nie umgangen. Er
+
+- bricht ab bei uncommitteten Änderungen, neuen Dateien oder wenn ein gepushter
+  Branch nicht auf den ausgecheckten Commit zeigt (geprüft wird, was gepusht
+  wird),
+- bricht bei jedem Git-Fehler ab, auch wenn der Stand auf dem Server lokal
+  unbekannt ist (dann erst `git fetch`),
+- verlangt für eigene Commits die GitHub-noreply-Adresse und für alle neuen
+  Commits GitHub-noreply-Adressen,
+- startet `scripts/check.sh` mit allen gepushten Bereichen.
+
+`scripts/check.sh` prüft: gitleaks und private Daten (`scripts/check-private.sh`:
+keine `.env`, Sicherungen, Exporte, Dumps, Tailscale-Namen, Adressen aus
+privaten Netzen oder private E-Mail-Adressen), go vet, staticcheck,
+govulncheck, npm audit, die Hook-Tests (`scripts/test-hook.sh`), Go-Tests,
+Vitest und Build. Dieselbe Prüfung läuft in GitHub Actions über die ganze
+Historie. Bestehende gitleaks-Funde stehen in `.gitleaks-baseline.json`,
+Ausnahmen für private Daten einzeln und begründet in
+`.ci/privat-ausnahmen.txt`. staticcheck läuft ohne Ausnahmeliste, nur ST1005
+ist in `backend/staticcheck.conf` abgeschaltet. Ohne `TEST_DATABASE_URL`
+warnt die Prüfung deutlich, dass die Datenbanktests übersprungen werden.
 
 ### Tests
 

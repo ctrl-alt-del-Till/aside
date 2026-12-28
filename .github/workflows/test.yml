@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   pruefung:
-    # Dieselbe Prüfung wie der pre-push-Hook: gitleaks (ganze Historie),
-    # go vet, staticcheck, govulncheck, npm audit, Tests und Build.
+    # Dieselbe Prüfung wie der pre-push-Hook, über die ganze Historie:
+    # gitleaks, private Daten, go vet, staticcheck, govulncheck, npm audit,
+    # Hook-Tests, Go-Tests, Vitest und Build.
     runs-on: ubuntu-latest
     services:
       postgres:

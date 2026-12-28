@@ -4,18 +4,23 @@
 # .gitleaks-baseline.json; nur neue Funde lassen die Prüfung scheitern.
 # staticcheck-Einstellungen: backend/staticcheck.conf.
 #
-#   scripts/check.sh                 alles (wie CI)
-#   scripts/check.sh --range A..B    gitleaks nur für diese Commits (pre-push)
+#   scripts/check.sh                          alles (wie CI), ganze Historie
+#   scripts/check.sh --range A..B [--range …] gitleaks und private Daten nur
+#                                             für diese Commits (pre-push)
+#   scripts/check.sh --nur-geheimnisse …      nur gitleaks und private Daten
 #
 # Datenbanktests laufen mit TEST_DATABASE_URL (Name muss auf _test enden),
-# sonst werden sie übersprungen; in CI ist REQUIRE_DB_TESTS=1 gesetzt.
+# sonst werden sie übersprungen (mit deutlicher Warnung); in CI ist
+# REQUIRE_DB_TESTS=1 gesetzt.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-RANGE=""
+RANGES=()
+ONLY_SECRETS=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --range) RANGE="$2"; shift 2 ;;
+    --range) RANGES+=("$2"); shift 2 ;;
+    --nur-geheimnisse) ONLY_SECRETS=1; shift ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
   esac
 done
@@ -31,14 +36,47 @@ need() {
     exit 2
   fi
 }
-for t in go node npm gitleaks staticcheck govulncheck; do need "$t"; done
-
-step "gitleaks (Geheimnisse)"
-GL_ARGS=(git --no-banner --redact --baseline-path "$ROOT/.gitleaks-baseline.json" --exit-code 1)
-if [ -n "$RANGE" ]; then
-  GL_ARGS+=(--log-opts="$RANGE")
+need gitleaks
+if [ "$ONLY_SECRETS" -eq 0 ]; then
+  for t in go node npm staticcheck govulncheck; do need "$t"; done
 fi
-(cd "$ROOT" && gitleaks "${GL_ARGS[@]}" .) || fail "gitleaks: neues mögliches Geheimnis"
+
+db_warning() {
+  [ -n "${TEST_DATABASE_URL:-}" ] && return 0
+  cat <<'WARN'
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!  ACHTUNG: TEST_DATABASE_URL ist nicht gesetzt.                      !!
+!!  Die Datenbanktests werden ÜBERSPRUNGEN und prüfen nichts.          !!
+!!  Lokale Test-Datenbank (Name endet auf _test) angeben, siehe README. !!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+WARN
+}
+
+GL_ARGS=(git --no-banner --redact --baseline-path "$ROOT/.gitleaks-baseline.json" --exit-code 1)
+if [ ${#RANGES[@]} -eq 0 ]; then
+  step "gitleaks (Geheimnisse, ganze Historie)"
+  (cd "$ROOT" && gitleaks "${GL_ARGS[@]}" .) || fail "gitleaks: neues mögliches Geheimnis"
+  step "Private Daten (ganze Historie)"
+  "$ROOT/scripts/check-private.sh" || fail "private Daten"
+else
+  for r in "${RANGES[@]}"; do
+    step "gitleaks (Geheimnisse) $r"
+    (cd "$ROOT" && gitleaks "${GL_ARGS[@]}" --log-opts="$r" .) || fail "gitleaks $r: neues mögliches Geheimnis"
+  done
+  step "Private Daten"
+  "$ROOT/scripts/check-private.sh" "${RANGES[@]}" || fail "private Daten"
+fi
+
+if [ "$ONLY_SECRETS" -eq 1 ]; then
+  if [ ${#FAILED[@]} -gt 0 ]; then printf ' - %s\n' "${FAILED[@]}"; exit 1; fi
+  exit 0
+fi
+
+db_warning
+
+step "Tests des pre-push-Hooks"
+"$ROOT/scripts/test-hook.sh" || fail "Hook-Tests"
 
 step "go vet"
 (cd "$ROOT/backend" && go vet ./...) || fail "go vet"
@@ -67,5 +105,10 @@ if [ ${#FAILED[@]} -gt 0 ]; then
   printf '\nPrüfung fehlgeschlagen:\n'
   printf ' - %s\n' "${FAILED[@]}"
   exit 1
+fi
+if [ -z "${TEST_DATABASE_URL:-}" ]; then
+  db_warning
+  printf '\nAlle Prüfungen bestanden, aber OHNE Datenbanktests.\n'
+  exit 0
 fi
 printf '\nAlle Prüfungen bestanden.\n'
