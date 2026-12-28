@@ -164,9 +164,13 @@ test('Wiederherstellung einer deutschen Sicherung bei englischer Oberfläche', a
   const res = await page.request.get('/api/collection/export?format=json&lang=de', { headers: { Authorization: `Bearer ${token}` } })
   expect(res.ok()).toBe(true)
   expect(res.headers()['content-disposition']).toContain('aside-sicherung-')
-  const backup = await res.json()
+  const original = await res.text()
+  const backup = JSON.parse(original)
+  // Festes Exemplar (Album 1), damit andere Tests (Album 20) unberührt bleiben
   const items = backup.tables.collection_items as Array<Record<string, unknown>>
-  items[0].shelf_location = 'Keller / Regal 2'
+  const target = items.find((i) => i.title === 'Album 1')
+  expect(target).toBeTruthy()
+  target!.shelf_location = 'Keller / Regal 2'
   const file = { name: 'aside-sicherung-deutsch.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) }
 
   await page.locator(nav('nav.settings')).click()
@@ -185,4 +189,8 @@ test('Wiederherstellung einer deutschen Sicherung bei englischer Oberfläche', a
   await page.locator('.search-box input').fill('Keller')
   await expect(page.getByText('Keller / Regal 2').first()).toBeVisible()
   await expect(page.locator(nav('nav.collection'))).toBeVisible()
+
+  // Ausgangsstand wiederherstellen, damit die übrigen Projekte unverändert starten
+  const back = await page.request.post('/api/backup/restore', { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, data: original })
+  expect(back.ok(), await back.text()).toBe(true)
 })
