@@ -28,7 +28,7 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
 - Eigene Commits nur mit `73937489+ctrl-alt-del-Till@users.noreply.github.com`, alle neuen Commits
   nur mit GitHub-noreply-Adressen.
 - Danach `scripts/check.sh` für alle gepushten Bereiche: gitleaks, private Daten
-  (`scripts/check-private.sh`), go vet, staticcheck, govulncheck, npm audit, Hook-Tests
+  (`scripts/check-private.sh`), gofmt, go vet, staticcheck, govulncheck, npm audit, Hook-Tests
   (`scripts/test-hook.sh`), Go-Tests, Vitest, Build. GitHub Actions führt dasselbe über die ganze
   Historie aus.
 - Private Daten: keine `.env`, Sicherungen, Exporte, Dumps, Uploads, `*.ts.net`, Adressen aus
