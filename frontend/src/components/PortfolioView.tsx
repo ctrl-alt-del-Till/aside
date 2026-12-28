@@ -4,6 +4,7 @@ import { api, saveFile } from '../api'
 import { features } from '../features'
 import { formatBadge, formatMoney, type CollectionItem, type PortfolioStats } from '../types'
 import { CoverWallModal } from './CoverWallModal'
+import { fmtDate, getLocale, t } from '../i18n'
 
 export interface RefreshStatus {
   running: boolean
@@ -74,7 +75,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
   }, [items])
 
   if (!stats) {
-    return <div className="empty-state">Loading portfolio analytics…</div>
+    return <div className="empty-state">{t('stats.loading')}</div>
   }
 
   function handleInsurancePDF() {
@@ -85,7 +86,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
     const sorted = [...items].sort((a, b) => (b.estimated_value ?? -1) - (a.estimated_value ?? -1))
     const signedItems = sorted.filter((x) => x.is_signed)
     const signedTotal = signedItems.reduce((acc, x) => acc + (x.estimated_value ?? 0), 0)
-    const dateStr = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+    const dateStr = fmtDate(new Date(), { year: 'numeric', month: 'long', day: 'numeric' })
 
     const rowsHtml = sorted
       .map(
@@ -93,7 +94,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
         <tr>
           <td class="num">${idx + 1}</td>
           <td><strong>${escapeHtml(it.artist)}</strong></td>
-          <td>${escapeHtml(it.title)}${it.is_signed ? ` <span class="signed">SIGNED${it.signed_by ? `: ${escapeHtml(it.signed_by)}` : ''}</span>` : ''}</td>
+          <td>${escapeHtml(it.title)}${it.is_signed ? ` <span class="signed">${escapeHtml(t('ins.signed'))}${it.signed_by ? `: ${escapeHtml(it.signed_by)}` : ''}</span>` : ''}</td>
           <td>${escapeHtml(formatBadge(it))}</td>
           <td>${it.release_year || '—'}</td>
           <td class="mono">${escapeHtml(it.catalog_number || '—')}</td>
@@ -105,10 +106,10 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
       .join('')
 
     const html = `<!doctype html>
-<html>
+<html lang="${getLocale()}">
 <head>
   <meta charset="utf-8" />
-  <title>VinylVault Insurance Valuation Report — ${escapeHtml(ownerName)}</title>
+  <title>${escapeHtml(t('ins.docTitle', { owner: ownerName }))}</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111827; margin: 24px; font-size: 11px; line-height: 1.4; }
@@ -139,39 +140,39 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
 </head>
 <body>
   <div class="no-print">
-    <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
+    <button class="print-btn" onclick="window.print()">${escapeHtml(t('ins.print'))}</button>
   </div>
   <header>
     <div>
-      <h1>VinylVault — Insurance &amp; Valuation Schedule</h1>
-      <div class="sub">Collection Owner: <strong>${escapeHtml(ownerName)}</strong></div>
+      <h1>${escapeHtml(t('ins.title'))}</h1>
+      <div class="sub">${escapeHtml(t('ins.owner'))} <strong>${escapeHtml(ownerName)}</strong></div>
     </div>
     <div class="meta">
-      <div>Generated: ${escapeHtml(dateStr)}</div>
-      <div>Currency: ${escapeHtml(stats.currency)}</div>
+      <div>${escapeHtml(t('ins.generated', { date: dateStr }))}</div>
+      <div>${escapeHtml(t('ins.currency', { cur: stats.currency }))}</div>
     </div>
   </header>
 
   <div class="kpis">
     <div class="kpi">
-      <div class="kpi-label">Total Items</div>
+      <div class="kpi-label">${escapeHtml(t('ins.totalItems'))}</div>
       <div class="kpi-val">${stats.total_items}</div>
-      <div class="kpi-sub">Vinyl: ${stats.by_media_type.vinyl || 0} · CD: ${stats.by_media_type.cd || 0}</div>
+      <div class="kpi-sub">${escapeHtml(t('mediaOne.vinyl'))}: ${stats.by_media_type.vinyl || 0} · CD: ${stats.by_media_type.cd || 0}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Est. Replacement Value</div>
+      <div class="kpi-label">${escapeHtml(t('ins.replacement'))}</div>
       <div class="kpi-val">${escapeHtml(formatMoney(stats.total_estimated_value, stats.currency))}</div>
-      <div class="kpi-sub">${stats.valued_items} of ${stats.total_items} valued</div>
+      <div class="kpi-sub">${escapeHtml(t('ins.valuedOf', { n: stats.valued_items, total: stats.total_items }))}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Total Invested</div>
+      <div class="kpi-label">${escapeHtml(t('ins.invested'))}</div>
       <div class="kpi-val">${escapeHtml(formatMoney(stats.total_invested, stats.currency))}</div>
-      <div class="kpi-sub">${stats.priced_items} with purchase price</div>
+      <div class="kpi-sub">${escapeHtml(t('ins.withPrice', { n: stats.priced_items }))}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Signed / Autographed</div>
+      <div class="kpi-label">${escapeHtml(t('ins.signedLabel'))}</div>
       <div class="kpi-val">${signedItems.length}</div>
-      <div class="kpi-sub">Est. ${escapeHtml(formatMoney(signedTotal, stats.currency))}</div>
+      <div class="kpi-sub">${escapeHtml(t('add.est', { v: formatMoney(signedTotal, stats.currency) }))}</div>
     </div>
   </div>
 
@@ -179,14 +180,14 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
     <thead>
       <tr>
         <th class="num">#</th>
-        <th>Artist</th>
-        <th>Title</th>
-        <th>Format</th>
-        <th>Year</th>
-        <th>Catalog #</th>
-        <th>Grade</th>
-        <th class="num">Paid</th>
-        <th class="num">Est. Value</th>
+        <th>${escapeHtml(t('field.artist'))}</th>
+        <th>${escapeHtml(t('field.title'))}</th>
+        <th>${escapeHtml(t('field.release_format'))}</th>
+        <th>${escapeHtml(t('field.year'))}</th>
+        <th>${escapeHtml(t('field.catalog_number'))}</th>
+        <th>${escapeHtml(t('ins.grade'))}</th>
+        <th class="num">${escapeHtml(t('record.paidLabel'))}</th>
+        <th class="num">${escapeHtml(t('record.estValue'))}</th>
       </tr>
     </thead>
     <tbody>
@@ -195,7 +196,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
   </table>
 
   <div class="note">
-    Valuations are based on Discogs Marketplace condition-graded suggestions and owner-locked custom appraisals where noted. Sorted by estimated replacement value (highest first).
+    ${escapeHtml(t('ins.note'))}
   </div>
 </body>
 </html>`
@@ -212,9 +213,9 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: 4 }}>Portfolio &amp; Profit / Loss</h2>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: 4 }}>{t('nav.stats')}</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-            Tracking {stats.total_items} items ({stats.priced_items} with purchase price, {stats.valued_items} with valuation)
+            {t('stats.summary', { total: stats.total_items, priced: stats.priced_items, valued: stats.valued_items })}
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -233,30 +234,30 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => setCoverWallOpen(true)}
-            title="Generate downloadable Cover Art Wall / Collage PNG"
+            title={t('cw.title')}
           >
-            <LayoutGrid size={15} /> Cover Wall
+            <LayoutGrid size={15} /> {t('nav.coverWall')}
           </button>
           <button
             className="btn btn-secondary btn-sm"
             onClick={handleInsurancePDF}
-            title="Open printable Insurance & Valuation PDF report"
+            title={t('stats.insuranceTitle')}
           >
-            <FileText size={15} /> Insurance PDF
+            <FileText size={15} /> {t('stats.insurance')}
           </button>
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => api.exportCollection('csv').then(saveFile).catch(() => {})}
-            title="Download CSV spreadsheet for insurance or Excel"
+            title={t('stats.csvTitle')}
           >
-            <Download size={15} /> Export CSV
+            <Download size={15} /> {t('stats.csv')}
           </button>
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => api.exportCollection('json').then(saveFile).catch(() => {})}
-            title="Download full JSON backup including tracklists"
+            title={t('stats.jsonTitle')}
           >
-            <Download size={15} /> JSON Backup
+            <Download size={15} /> {t('backup.exportJson')}
           </button>
         </div>
       </div>
@@ -290,16 +291,19 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
       )}
 
       <div className="stats-grid">
+        {features.profitLoss && (
         <div className="stat-card">
           <div className="stat-label">Total Spent</div>
           <div className="stat-value">{formatMoney(stats.total_invested, stats.currency)}</div>
         </div>
+        )}
         <div className="stat-card">
-          <div className="stat-label">Est. Market Value</div>
+          <div className="stat-label">{t('stats.marketValue')}</div>
           <div className="stat-value" style={{ color: 'var(--accent)' }}>
             {formatMoney(stats.total_estimated_value, stats.currency)}
           </div>
         </div>
+        {features.profitLoss && (
         <div className="stat-card">
           <div className="stat-label">Net Profit / Loss</div>
           <div
@@ -311,6 +315,8 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
             {formatMoney(stats.total_profit_loss, stats.currency)}
           </div>
         </div>
+        )}
+        {features.profitLoss && (
         <div className="stat-card">
           <div className="stat-label">Return %</div>
           <div className="stat-value" style={{ color: plPos ? 'var(--green)' : '#f87171' }}>
@@ -318,16 +324,17 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
             {stats.total_profit_loss_pct.toFixed(1)}%
           </div>
         </div>
+        )}
       </div>
 
       <div className="card">
-        <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 12 }}>By Media Format</h3>
+        <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 12 }}>{t('stats.byMedia')}</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
           {[
-            { key: 'vinyl', label: 'Vinyl' },
-            { key: 'cd', label: 'CDs' },
-            { key: 'cassette', label: 'Tapes' },
-            { key: 'other', label: 'Other' },
+            { key: 'vinyl', label: t('media.vinyl') },
+            { key: 'cd', label: t('media.cd') },
+            { key: 'cassette', label: t('media.cassette') },
+            { key: 'other', label: t('media.other') },
           ].map((m) => (
             <div
               key={m.key}
@@ -348,9 +355,9 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
 
       <div className="form-grid form-grid-2">
         <div className="card">
-          <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 12 }}>Most Valuable</h3>
+          <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 12 }}>{t('stats.mostValuable')}</h3>
           {stats.top_valuable.length === 0 ? (
-            <p style={{ color: 'var(--text-dim)', fontSize: '0.86rem' }}>No valued items yet.</p>
+            <p style={{ color: 'var(--text-dim)', fontSize: '0.86rem' }}>{t('stats.noValued')}</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {stats.top_valuable.map((it) => (
@@ -381,6 +388,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           )}
         </div>
 
+        {features.profitLoss && (
         <div className="card">
           <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 12 }}>Top Gainers</h3>
           {stats.top_gainers.length === 0 ? (
@@ -420,6 +428,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Collection Insights: Listening Progress + Decade Breakdown */}
@@ -427,9 +436,9 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
         <div className="form-grid form-grid-2">
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <h3 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Listening Progress</h3>
+              <h3 style={{ fontSize: '0.96rem', fontWeight: 700 }}>{t('stats.listening')}</h3>
               <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--accent)' }}>
-                {insights.spunPct}% spun
+                {t('stats.spunPct', { n: insights.spunPct })}
               </span>
             </div>
             <div style={{ height: 10, background: 'var(--bg-input)', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--border)' }}>
@@ -445,23 +454,23 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
               <div style={{ background: 'var(--bg-input)', padding: '10px 8px', borderRadius: 10, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{insights.spunItems}</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Spun</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{t('stats.spun')}</div>
               </div>
               <div style={{ background: 'var(--bg-input)', padding: '10px 8px', borderRadius: 10, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>{items.length - insights.spunItems}</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Never Spun</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{t('filters.neverSpun')}</div>
               </div>
               <div style={{ background: 'var(--bg-input)', padding: '10px 8px', borderRadius: 10, border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--accent)' }}>{insights.totalSpins}</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Total Spins</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{t('stats.totalSpins')}</div>
               </div>
             </div>
           </div>
 
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h3 style={{ fontSize: '0.96rem', fontWeight: 700 }}>By Decade (Original Year)</h3>
+            <h3 style={{ fontSize: '0.96rem', fontWeight: 700 }}>{t('stats.byDecade')}</h3>
             {insights.decadeList.length === 0 ? (
-              <p style={{ color: 'var(--text-dim)', fontSize: '0.84rem' }}>No release years recorded yet.</p>
+              <p style={{ color: 'var(--text-dim)', fontSize: '0.84rem' }}>{t('stats.noYears')}</p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 {insights.decadeList.map(([dec, cnt]) => (
@@ -490,7 +499,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
       {(insights.topLabels.length > 0 || insights.topCountries.length > 0) && (
         <div className="form-grid form-grid-2">
           <div className="card">
-            <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 10 }}>Top Labels</h3>
+            <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 10 }}>{t('stats.topLabels')}</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {insights.topLabels.map(([lbl, cnt]) => (
                 <div
@@ -513,7 +522,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           </div>
 
           <div className="card">
-            <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 10 }}>Top Pressing Countries</h3>
+            <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 10 }}>{t('stats.topCountries')}</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {insights.topCountries.map(([ctry, cnt]) => (
                 <div

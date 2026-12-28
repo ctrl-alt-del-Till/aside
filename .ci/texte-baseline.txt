@@ -37,6 +37,16 @@ src/components/CoverWallModal.tsx: jsx: 7&quot; / 45s
 src/components/CoverWallModal.tsx: jsx: CD
 src/components/CoverWallModal.tsx: jsx: EP
 src/components/CrateDigModal.tsx: jsx: CD
+src/components/PortfolioView.tsx: jsx-ausdruck: Sync Prices & Tracklists
+src/components/PortfolioView.tsx: jsx-ausdruck: Syncing ${…} / ${…}…
+src/components/PortfolioView.tsx: jsx: Add both purchase price and valuation to see P&amp;L leaders.
+src/components/PortfolioView.tsx: jsx: Latest:
+src/components/PortfolioView.tsx: jsx: Net Profit / Loss
+src/components/PortfolioView.tsx: jsx: Return %
+src/components/PortfolioView.tsx: jsx: Top Gainers
+src/components/PortfolioView.tsx: jsx: Total Spent
+src/components/PortfolioView.tsx: jsx: Updating valuations from Discogs… (
+src/components/PortfolioView.tsx: jsx: updated
 src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
 src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
 src/components/RecordDetailModal.tsx: eigenschaft label: Spotify

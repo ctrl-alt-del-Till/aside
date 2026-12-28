@@ -26,7 +26,6 @@ const SKIP_FILES = {
   'src/components/PublicCollectionView.tsx': 'öffentliche Seiten ausgeblendet',
   'src/components/PublicForSaleView.tsx': 'öffentliche Seiten und Verkauf ausgeblendet',
   'src/components/DiscogsListingModal.tsx': 'Verkauf ausgeblendet',
-  'src/components/PortfolioView.tsx': 'Gewinn und Verlust ausgeblendet',
 }
 
 const TEXT_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'aria-description', 'aria-placeholder'])
