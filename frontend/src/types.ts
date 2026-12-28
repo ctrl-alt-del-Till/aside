@@ -532,3 +532,45 @@ export interface Playlist {
   created_at: string
   updated_at: string
 }
+
+// Export & Sicherung
+export type CsvSeparator = 'semicolon' | 'comma' | 'tab'
+
+export interface BackupStatus {
+  dir_writable: boolean
+  dir_error: string
+  last_success_at?: string
+  last_run_at?: string
+  last_run_error: string
+  next_run_at?: string
+  retention_days: number
+  keep_min_daily: number
+  schedule: string
+}
+
+export interface BackupFileInfo {
+  name: string
+  kind: 'daily' | 'pre-restore'
+  format: 'csv' | 'json'
+  size: number
+  created_at: string
+}
+
+export interface RestoreTablePreview {
+  table: string
+  label: string
+  in_backup: number
+  current: number
+  new: number
+  changed: number
+  unchanged: number
+  removed: number
+}
+
+export interface RestorePreview {
+  format_version: number
+  exported_at: string
+  tables: RestoreTablePreview[]
+  missing_photos: string[]
+  unknown_columns: string[]
+}

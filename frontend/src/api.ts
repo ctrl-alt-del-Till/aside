@@ -1,5 +1,9 @@
 import type {
   AdminOverview,
+  BackupFileInfo,
+  BackupStatus,
+  CsvSeparator,
+  RestorePreview,
   CollectionItem,
   ItemPhoto,
   LookupResult,
@@ -54,6 +58,35 @@ export function setStoredToken(token: string | null) {
   } catch {
     // ignore storage errors
   }
+}
+
+// fetchFile lädt eine Datei vom Server und liefert sie als File-Objekt,
+// damit sie über das Teilen-Menü (navigator.share) oder als Download
+// weitergegeben werden kann.
+async function fetchFile(path: string, fallbackName: string): Promise<File> {
+  const headers: Record<string, string> = {}
+  const tok = getStoredToken()
+  if (tok) headers['Authorization'] = `Bearer ${tok}`
+  const res = await fetch(`${getApiBase()}${path}`, { headers, credentials: 'include' })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error || `Laden fehlgeschlagen (${res.status})`)
+  }
+  const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')
+  const blob = await res.blob()
+  return new File([blob], match?.[1] || fallbackName, { type: blob.type || 'application/octet-stream' })
+}
+
+// saveFile löst einen normalen Download aus (Fallback ohne Teilen-Menü).
+export function saveFile(file: File) {
+  const url = URL.createObjectURL(file)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file.name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -385,26 +418,29 @@ export const api = {
   importDiscogsWantlist() {
     return request<{ imported: number; skipped: number }>('/api/discogs/import-wantlist', { method: 'POST' })
   },
-  async exportCollection(format: 'csv' | 'json') {
-    const headers: Record<string, string> = {}
-    const tok = getStoredToken()
-    if (tok) headers['Authorization'] = `Bearer ${tok}`
-    const res = await fetch(`${getApiBase()}/api/collection/export?format=${format}`, {
-      headers,
-      credentials: 'include',
-    })
-    if (!res.ok) throw new Error(`Export failed (${res.status})`)
-    const blob = await res.blob()
+  // Export & Sicherung (nur lokal, nichts an Discogs)
+  exportCollection(format: 'csv' | 'json', sep: CsvSeparator = 'semicolon') {
+    const q = format === 'csv' ? `format=csv&sep=${sep}` : 'format=json'
     const date = new Date().toISOString().slice(0, 10)
-    const filename = format === 'json' ? `vinylvault-backup-${date}.json` : `vinylvault-insurance-${date}.csv`
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return fetchFile(`/api/collection/export?${q}`, format === 'json' ? `aside-sicherung-${date}.json` : `aside-sammlung-${date}.csv`)
+  },
+  backupStatus() {
+    return request<BackupStatus>('/api/backup/status')
+  },
+  backupFiles() {
+    return request<{ files: BackupFileInfo[] }>('/api/backup/files')
+  },
+  backupFile(name: string) {
+    return fetchFile(`/api/backup/files/${encodeURIComponent(name)}`, name)
+  },
+  restorePreview(backupJson: string) {
+    return request<RestorePreview>('/api/backup/restore/preview', { method: 'POST', body: backupJson })
+  },
+  restoreBackup(backupJson: string) {
+    return request<{ restored: Record<string, number>; pre_restore_backup: string }>('/api/backup/restore', {
+      method: 'POST',
+      body: backupJson,
+    })
   },
 
   // Discogs & Lookup
