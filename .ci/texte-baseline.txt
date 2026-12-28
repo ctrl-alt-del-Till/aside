@@ -28,23 +28,6 @@ src/components/AdminView.tsx: jsx: Discogs
 src/components/AuthView.tsx: jsx: EUR (€)
 src/components/AuthView.tsx: jsx: GBP (£)
 src/components/AuthView.tsx: jsx: USD ($)
-src/components/BarcodeScanner.tsx: jsx-ausdruck: Light
-src/components/BarcodeScanner.tsx: jsx-ausdruck: Light Off
-src/components/BarcodeScanner.tsx: jsx: Hold steady 15–25 cm from the barcode (HD autofocus active).
-src/components/BarcodeScanner.tsx: jsx: Point your camera at the barcode on the vinyl, CD, or cassette sleeve.
-src/components/BarcodeScanner.tsx: setError(): Camera permission was denied. Allow camera access or type the barcode manually below.
-src/components/BarcodeScanner.tsx: setError(): Could not start rear camera. Make sure you are on HTTPS or enter the barcode manually below.
-src/components/CameraCaptureModal.tsx: aria-label: Close
-src/components/CameraCaptureModal.tsx: jsx: Cancel
-src/components/CameraCaptureModal.tsx: jsx: Capture
-src/components/CameraCaptureModal.tsx: jsx: Starting camera…
-src/components/CameraCaptureModal.tsx: jsx: Switch Camera
-src/components/CameraCaptureModal.tsx: jsx: Take Photo
-src/components/CameraCaptureModal.tsx: jsx: Use System Camera
-src/components/CameraCaptureModal.tsx: setError(): Camera access is not supported in this browser.
-src/components/CameraCaptureModal.tsx: setError(): Camera permission was denied. Allow camera access in your browser settings and try again.
-src/components/CameraCaptureModal.tsx: setError(): Could not open camera: ${…}
-src/components/CameraCaptureModal.tsx: setError(): No camera detected on this device.
 src/components/CoverWallModal.tsx: aria-label: Clear search
 src/components/CoverWallModal.tsx: aria-label: Close
 src/components/CoverWallModal.tsx: eigenschaft label: 6×4 Wide
@@ -121,16 +104,6 @@ src/components/CoverWallModal.tsx: placeholder: Search artist, album, label… (
 src/components/CoverWallModal.tsx: title: Apply your current Collection filters to the Cover Wall
 src/components/CoverWallModal.tsx: title: Automatically size the grid to fit the matching covers
 src/components/CrateDigModal.tsx: jsx: CD
-src/components/PhotoCropModal.tsx: Error(): Failed to encode image
-src/components/PhotoCropModal.tsx: aria-label: Close
-src/components/PhotoCropModal.tsx: jsx-ausdruck: Full
-src/components/PhotoCropModal.tsx: jsx-ausdruck: Save Photo
-src/components/PhotoCropModal.tsx: jsx-ausdruck: Uploading…
-src/components/PhotoCropModal.tsx: jsx: Cancel
-src/components/PhotoCropModal.tsx: jsx: Caption (optional)
-src/components/PhotoCropModal.tsx: jsx: Crop &amp; Rotate Photo
-src/components/PhotoCropModal.tsx: jsx: Drag to position · Pinch/slider to zoom · Tap rotate
-src/components/PhotoCropModal.tsx: placeholder: e.g. Signed front sleeve, Coloured vinyl
 src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
 src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
 src/components/RecordDetailModal.tsx: eigenschaft label: Spotify
@@ -149,37 +122,8 @@ src/components/RecordDetailModal.tsx: jsx: Discogs
 src/components/RecordDetailModal.tsx: jsx: EP
 src/components/RecordDetailModal.tsx: jsx: LP
 src/components/RecordDetailModal.tsx: jsx: Mini-Album
-src/components/ReleaseInspector.tsx: alt: Release photo
-src/components/ReleaseInspector.tsx: alt: Release photo ${…}
-src/components/ReleaseInspector.tsx: jsx-ausdruck: ${…} for sale${…}
-src/components/ReleaseInspector.tsx: jsx-ausdruck: Lowest on Discogs Marketplace: ${…}
-src/components/ReleaseInspector.tsx: jsx-ausdruck: No Discogs price suggestions available for this pressing.
-src/components/ReleaseInspector.tsx: jsx-ausdruck: None currently for sale
-src/components/ReleaseInspector.tsx: jsx: Barcode:
-src/components/ReleaseInspector.tsx: jsx: Close
-src/components/ReleaseInspector.tsx: jsx: Community:
 src/components/ReleaseInspector.tsx: jsx: Discogs
-src/components/ReleaseInspector.tsx: jsx: Discogs Pressing Notes
-src/components/ReleaseInspector.tsx: jsx: Discogs Price Guide
-src/components/ReleaseInspector.tsx: jsx: Identifiers &amp; Codes (
-src/components/ReleaseInspector.tsx: jsx: Matrix / Runout Etchings (
-src/components/ReleaseInspector.tsx: jsx: No Discogs photos available for this pressing.
-src/components/ReleaseInspector.tsx: jsx: No matrix / runout codes listed on Discogs for this pressing.
-src/components/ReleaseInspector.tsx: jsx: No tracklist listed on Discogs.
-src/components/ReleaseInspector.tsx: jsx: Overview
-src/components/ReleaseInspector.tsx: jsx: Photos
-src/components/ReleaseInspector.tsx: jsx: Pressing Plant, Printer &amp; Credits
-src/components/ReleaseInspector.tsx: jsx: Read full pressing notes →
-src/components/ReleaseInspector.tsx: jsx: Runouts &amp; IDs
-src/components/ReleaseInspector.tsx: jsx: Tap any Discogs sleeve or label photo to inspect full-screen next to your copy.
-src/components/ReleaseInspector.tsx: jsx: Tracks
-src/components/ReleaseInspector.tsx: jsx: have ·
-src/components/ReleaseInspector.tsx: jsx: want
 src/components/ReleaseInspector.tsx: jsx: × demand
-src/components/ReleaseInspector.tsx: title: Open on Discogs
-src/components/ReleaseInspector.tsx: title: Search Discogs by artist: ${…}
-src/components/ReleaseInspector.tsx: title: Search Discogs by label: ${…}
-src/components/ReleaseInspector.tsx: title: Tap to enlarge cover
 src/components/SettingsView.tsx: alt: Collection QR Code
 src/components/SettingsView.tsx: jsx-ausdruck: Conditions ${…}/${…}…
 src/components/SettingsView.tsx: jsx-ausdruck: Enabled

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
 import { CameraOff, Flashlight, FlashlightOff } from 'lucide-react'
+import { t } from '../i18n'
 
 interface Props {
   onDetected: (barcode: string) => void
@@ -131,8 +132,8 @@ export function BarcodeScanner({ onDetected }: Props) {
         const msg = err instanceof Error ? err.message : String(err)
         setError(
           msg.includes('NotAllowedError') || msg.includes('Permission')
-            ? 'Camera permission was denied. Allow camera access or type the barcode manually below.'
-            : 'Could not start rear camera. Make sure you are on HTTPS or enter the barcode manually below.'
+            ? t('scan.denied')
+            : t('scan.failed')
         )
       })
 
@@ -206,8 +207,8 @@ export function BarcodeScanner({ onDetected }: Props) {
         const msg = err instanceof Error ? err.message : String(err)
         setError(
           msg.includes('NotAllowedError') || msg.includes('Permission')
-            ? 'Camera permission was denied. Allow camera access or type the barcode manually below.'
-            : 'Could not start rear camera. Make sure you are on HTTPS or enter the barcode manually below.'
+            ? t('scan.denied')
+            : t('scan.failed')
         )
       })
 
@@ -294,12 +295,12 @@ export function BarcodeScanner({ onDetected }: Props) {
               }}
             >
               {torchOn ? <FlashlightOff size={15} /> : <Flashlight size={15} />}
-              {torchOn ? 'Light Off' : 'Light'}
+              {torchOn ? t('scan.lightOff') : t('scan.light')}
             </button>
           )}
         </div>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: 8 }}>
-          Hold steady 15–25 cm from the barcode (HD autofocus active).
+          {t('scan.holdSteady')}
         </p>
       </div>
     )
@@ -309,7 +310,7 @@ export function BarcodeScanner({ onDetected }: Props) {
     <div>
       <div id={regionId} className="scanner-box" />
       <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: 8 }}>
-        Point your camera at the barcode on the vinyl, CD, or cassette sleeve.
+        {t('scan.point')}
       </p>
     </div>
   )

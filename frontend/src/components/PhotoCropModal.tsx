@@ -1,5 +1,6 @@
 import { PointerEvent, useEffect, useRef, useState } from 'react'
 import { Check, RotateCcw, RotateCw, X, ZoomIn } from 'lucide-react'
+import { t } from '../i18n'
 
 interface Props {
   file: File
@@ -163,7 +164,7 @@ export function PhotoCropModal({ file, initialCaption, onCancel, onConfirm }: Pr
 
       const blob = await new Promise<Blob>((resolve, reject) => {
         outCanvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Failed to encode image'))),
+          (b) => (b ? resolve(b) : reject(new Error(t('crop.encodeFailed')))),
           'image/jpeg',
           0.86
         )
@@ -189,8 +190,8 @@ export function PhotoCropModal({ file, initialCaption, onCancel, onConfirm }: Pr
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Crop &amp; Rotate Photo</h3>
-          <button type="button" disabled={saving} onClick={onCancel} aria-label="Close">
+          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('crop.title')}</h3>
+          <button type="button" disabled={saving} onClick={onCancel} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -214,7 +215,7 @@ export function PhotoCropModal({ file, initialCaption, onCancel, onConfirm }: Pr
           />
 
           <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textAlign: 'center' }}>
-            Drag to position · Pinch/slider to zoom · Tap rotate
+            {t('crop.hint')}
           </p>
 
           {/* Controls: Rotate + Aspect */}
@@ -250,7 +251,7 @@ export function PhotoCropModal({ file, initialCaption, onCancel, onConfirm }: Pr
                   setOffset({ x: 0, y: 0 })
                 }}
               >
-                {m === 'original' ? 'Full' : m}
+                {m === 'original' ? t('crop.full') : m}
               </button>
             ))}
           </div>
@@ -274,12 +275,12 @@ export function PhotoCropModal({ file, initialCaption, onCancel, onConfirm }: Pr
 
           {/* Caption */}
           <div className="field" style={{ width: '100%' }}>
-            <label>Caption (optional)</label>
+            <label>{t('crop.caption')}</label>
             <textarea
               className="textarea"
               rows={2}
               maxLength={200}
-              placeholder="e.g. Signed front sleeve, Coloured vinyl"
+              placeholder={t('crop.captionPh')}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               style={{ minHeight: 56 }}
@@ -288,10 +289,10 @@ export function PhotoCropModal({ file, initialCaption, onCancel, onConfirm }: Pr
 
           <div style={{ display: 'flex', gap: 10, width: '100%', justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-secondary" disabled={saving} onClick={onCancel}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="button" className="btn btn-primary" disabled={saving || !imgEl} onClick={handleSave}>
-              <Check size={16} /> {saving ? 'Uploading…' : 'Save Photo'}
+              <Check size={16} /> {saving ? t('crop.uploading') : t('crop.save')}
             </button>
           </div>
         </div>

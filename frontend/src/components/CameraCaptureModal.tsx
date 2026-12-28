@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, RefreshCw, X } from 'lucide-react'
+import { t } from '../i18n'
 
 interface Props {
   onCancel: () => void
@@ -29,7 +30,7 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
       }
 
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Camera access is not supported in this browser.')
+        setError(t('cam.unsupported'))
         return
       }
 
@@ -69,10 +70,10 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
           const msg = err instanceof Error ? err.message : 'Could not access camera'
           setError(
             msg.toLowerCase().includes('notfound') || msg.toLowerCase().includes('requested device')
-              ? 'No camera detected on this device.'
+              ? t('cam.none')
               : msg.toLowerCase().includes('notallowed') || msg.toLowerCase().includes('permission')
-                ? 'Camera permission was denied. Allow camera access in your browser settings and try again.'
-                : `Could not open camera: ${msg}`
+                ? t('cam.denied')
+                : t('cam.failed', { msg })
           )
         }
       }
@@ -138,9 +139,9 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
       >
         <div className="modal-header">
           <h2 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Camera size={17} /> Take Photo
+            <Camera size={17} /> {t('photo.take')}
           </h2>
-          <button type="button" onClick={onCancel} aria-label="Close">
+          <button type="button" onClick={onCancel} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -166,7 +167,7 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
                 <div>{error}</div>
                 {onUseSystemCamera && (
                   <button type="button" className="btn btn-secondary btn-sm" onClick={onUseSystemCamera}>
-                    Use System Camera
+                    {t('cam.system')}
                   </button>
                 )}
               </div>
@@ -181,7 +182,7 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
                 />
                 {!ready && (
                   <div style={{ position: 'absolute', color: 'var(--text-muted)', fontSize: '0.86rem' }}>
-                    Starting camera…
+                    {t('cam.starting')}
                   </div>
                 )}
               </>
@@ -196,13 +197,13 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
                   className="btn btn-secondary btn-sm"
                   onClick={handleSwitchCamera}
                 >
-                  <RefreshCw size={14} /> Switch Camera
+                  <RefreshCw size={14} /> {t('cam.switch')}
                 </button>
               )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -210,7 +211,7 @@ export function CameraCaptureModal({ onCancel, onCapture, onUseSystemCamera }: P
                 disabled={!ready || Boolean(error)}
                 onClick={handleSnap}
               >
-                <Camera size={14} /> Capture
+                <Camera size={14} /> {t('cam.capture')}
               </button>
             </div>
           </div>
