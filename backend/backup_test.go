@@ -50,6 +50,7 @@ func i64(v int64) *int64     { return &v }
 func sampleItem() CollectionItem {
 	year := 1977
 	date := "2024-03-01"
+	folder, rating := 1, 4
 	it := CollectionItem{
 		ID: "11111111-1111-1111-1111-111111111111", Artist: "=HYPERLINK(\"x\")", Title: "Rumours",
 		MediaType: "vinyl", DiscCount: 1, ReleaseYear: &year, Country: "Deutschland",
@@ -57,6 +58,8 @@ func sampleItem() CollectionItem {
 		PurchasePrice: f64(12.5), EstimatedValue: f64(-3.25), PurchaseDate: &date,
 		DiscogsReleaseID: i64(123456), ShelfLocation: "Regal links / Fach 2",
 		Notes: "-erste Zeile; mit Semikolon\nzweite Zeile", CreatedAt: time.Date(2024, 3, 1, 23, 30, 0, 0, time.UTC),
+		DiscogsInstanceID: i64(998877), DiscogsFolderID: &folder, DiscogsRating: &rating,
+		DiscogsFields: map[string]string{"1": "Very Good Plus (VG+)", "4": "=gefährlich"},
 	}
 	computeProfitLoss(&it)
 	return it
@@ -89,7 +92,7 @@ func colIndex(t *testing.T, header []string, name string) int {
 
 func TestWriteCollectionCSVSemicolon(t *testing.T) {
 	var buf bytes.Buffer
-	if err := writeCollectionCSV(&buf, []CollectionItem{sampleItem()}, ';'); err != nil {
+	if err := writeCollectionCSV(&buf, []CollectionItem{sampleItem()}, ';', csvMeta{Folders: map[int]string{1: "Uncategorized"}, Fields: []dcField{{ID: 1, Name: "Media Condition"}, {ID: 4, Name: "Eigenes Feld"}}}); err != nil {
 		t.Fatal(err)
 	}
 	recs := parseCSV(t, buf.Bytes(), ';')
@@ -97,7 +100,7 @@ func TestWriteCollectionCSVSemicolon(t *testing.T) {
 		t.Fatalf("erwartet 2 Zeilen, %d", len(recs))
 	}
 	h, row := recs[0], recs[1]
-	for _, need := range []string{"Standort", "Ordner", "Discogs-Release-ID", "Hinzugefügt am", "Künstler", "Titel"} {
+	for _, need := range []string{"Standort", "Gruppen", "Discogs-Release-ID", "Hinzugefügt am", "Künstler", "Titel", "Discogs-Instanz-ID", "Discogs-Ordner", "Bewertung", "Discogs: Media Condition"} {
 		colIndex(t, h, need)
 	}
 	check := func(col, want string) {
@@ -112,7 +115,13 @@ func TestWriteCollectionCSVSemicolon(t *testing.T) {
 	check("Schätzwert", "-3,25") // Zahl: kein Formelschutz
 	check("Gewinn / Verlust", "-15,75")
 	check("Standort", "Regal links / Fach 2")
-	check("Ordner", "Lounge | Favoriten")
+	check("Gruppen", "Lounge | Favoriten")
+	check("Discogs-Instanz-ID", "998877")
+	check("Discogs-Ordner", "Uncategorized")
+	check("Bewertung", "4")
+	check("Discogs: Media Condition", "Very Good Plus (VG+)")
+	check("Discogs: Eigenes Feld", "'=gefährlich")
+	check("Discogs-Status", "verknüpft")
 	check("Discogs-Release-ID", "123456")
 	check("Hinzugefügt am", "2024-03-02 00:30:00") // Europe/Berlin
 	check("Jahr", "1977")
@@ -121,7 +130,7 @@ func TestWriteCollectionCSVSemicolon(t *testing.T) {
 
 func TestWriteCollectionCSVCommaUsesDecimalPoint(t *testing.T) {
 	var buf bytes.Buffer
-	if err := writeCollectionCSV(&buf, []CollectionItem{sampleItem()}, ','); err != nil {
+	if err := writeCollectionCSV(&buf, []CollectionItem{sampleItem()}, ',', csvMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	recs := parseCSV(t, buf.Bytes(), ',')

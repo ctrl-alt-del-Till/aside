@@ -93,6 +93,10 @@ export interface WantlistItem {
   notes: string
   created_at: string
   updated_at: string
+  discogs_notes?: string
+  discogs_rating?: number
+  discogs_date_added?: string
+  discogs_synced_at?: string
 }
 
 export interface AdminUser {
@@ -177,6 +181,14 @@ export interface CollectionItem {
   community_want?: number
   shelf_location?: string
   notes: string
+  // Discogs-Abgleich: nur lesbar
+  discogs_instance_id?: number
+  discogs_folder_id?: number
+  discogs_rating?: number
+  discogs_date_added?: string
+  discogs_fields?: Record<string, string>
+  discogs_synced_at?: string
+  discogs_local_only_since?: string
   profit_loss?: number
   profit_loss_pct?: number
   created_at: string
@@ -565,6 +577,7 @@ export interface RestoreTablePreview {
   changed: number
   unchanged: number
   removed: number
+  not_in_backup?: boolean
 }
 
 export interface RestorePreview {
@@ -573,4 +586,137 @@ export interface RestorePreview {
   tables: RestoreTablePreview[]
   missing_photos: string[]
   unknown_columns: string[]
+}
+
+// Discogs-Abgleich
+export type SyncMode = 'sync' | 'reimport' | 'discard'
+
+export interface SyncCounts {
+  discogs_total: number
+  local_total: number
+  creates: number
+  updates: number
+  unchanged: number
+  deletes: number
+  local_only: number
+  issues: number
+  changes: number
+  wants_total?: number
+  wants_creates?: number
+  wants_updates?: number
+  wants_deletes?: number
+  wants_local_only?: number
+}
+
+export interface SyncJob {
+  id: string
+  mode: SyncMode
+  trigger: string
+  phase: 'laden' | 'vorschau' | 'einspielen' | 'fertig' | 'fehler'
+  error: string
+  started_at: string
+  finished_at?: string
+  counts?: SyncCounts
+  delete_blocked?: string
+  fingerprint?: string
+}
+
+export interface FieldMap {
+  media: number
+  sleeve: number
+  notes: number
+  missing: Array<'media' | 'sleeve' | 'notes'>
+}
+
+export interface SyncStatus {
+  connected: boolean
+  discogs_user: string
+  write_mode: 'off' | 'dry-run' | 'on'
+  interval_h: number
+  auto_enabled: boolean
+  confirmed_at?: string | null
+  last_run_at?: string | null
+  last_success_at?: string | null
+  last_error: string
+  stale: boolean
+  next_auto_at?: string
+  job?: SyncJob
+  last_run?: {
+    mode: SyncMode
+    trigger: string
+    status: string
+    error: string
+    finished_at?: string
+    counts?: SyncCounts
+    delete_blocked?: string
+    wants_delete_blocked?: string
+  }
+  fields: Array<{ id: number; name: string; type: string }>
+  folders: Array<{ id: number; name: string; count: number }>
+  field_map?: FieldMap
+  user_field_map?: Record<string, number>
+}
+
+export interface SyncInstanceSummary {
+  instance_id: number
+  release_id: number
+  artist: string
+  title: string
+  date_added: string
+  media_condition: string
+  sleeve_condition: string
+  notes: string
+}
+
+export interface SyncLocalSummary {
+  item_id: string
+  artist: string
+  title: string
+  release_id: number
+  media_condition: string
+  sleeve_condition: string
+  notes: string
+  shelf_location: string
+  local_data: string[]
+}
+
+export interface SyncFieldChange {
+  field: string
+  old: string
+  new: string
+}
+
+export interface SyncPlan {
+  mode: SyncMode
+  fingerprint: string
+  discogs_total: number
+  local_total: number
+  creates: Array<{ instance: SyncInstanceSummary; reason: string }>
+  updates: Array<{ item_id: string; instance_id: number; artist: string; title: string; match: string; changes: SyncFieldChange[] | null }>
+  unchanged: number
+  deletes: Array<{ local: SyncLocalSummary; reason: string }>
+  local_only: Array<{ local: SyncLocalSummary; reason: string; new: boolean }>
+  issues: Array<{ release_id: number; artist: string; title: string; reason: string; instances: SyncInstanceSummary[]; local_items: SyncLocalSummary[] }>
+  delete_blocked: string
+  field_map: FieldMap
+  wants?: {
+    creates: Array<{ release_id: number; artist: string; title: string }>
+    updates: Array<{ item_id: string; artist: string; title: string; changes: SyncFieldChange[] | null }>
+    deletes: Array<{ item_id: string; release_id: number; artist: string; title: string }>
+    local_only: number
+    unchanged: number
+    delete_blocked: string
+    discogs_total: number
+  }
+  discard_playlists?: number
+  discard_photos?: number
+}
+
+export interface TrashItem {
+  id: string
+  kind: 'collection_item' | 'wantlist_item'
+  label: string
+  reason: string
+  deleted_at: string
+  expires_at: string
 }

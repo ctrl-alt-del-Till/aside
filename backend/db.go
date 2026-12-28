@@ -253,6 +253,92 @@ CREATE TABLE IF NOT EXISTS playlists (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_playlists_user ON playlists(user_id, created_at DESC);
+
+-- Phase 2: Abgleich mit Discogs (nur Erweiterungen)
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_instance_id BIGINT;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_folder_id INT;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_rating INT;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_date_added TIMESTAMPTZ;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_fields JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_synced_at TIMESTAMPTZ;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_local_only_since TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_collection_user_instance ON collection_items(user_id, discogs_instance_id) WHERE discogs_instance_id IS NOT NULL;
+
+ALTER TABLE wantlist_items ADD COLUMN IF NOT EXISTS discogs_rating INT;
+ALTER TABLE wantlist_items ADD COLUMN IF NOT EXISTS discogs_notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE wantlist_items ADD COLUMN IF NOT EXISTS discogs_date_added TIMESTAMPTZ;
+ALTER TABLE wantlist_items ADD COLUMN IF NOT EXISTS discogs_synced_at TIMESTAMPTZ;
+
+-- Zuordnung der Discogs-Felder zu Zustand und Notizen, falls die Standardnamen fehlen
+ALTER TABLE users ADD COLUMN IF NOT EXISTS discogs_field_map JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS discogs_folders (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	folder_id INT NOT NULL,
+	name TEXT NOT NULL DEFAULT '',
+	item_count INT NOT NULL DEFAULT 0,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	UNIQUE (user_id, folder_id)
+);
+
+CREATE TABLE IF NOT EXISTS discogs_fields (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	field_id INT NOT NULL,
+	name TEXT NOT NULL DEFAULT '',
+	field_type TEXT NOT NULL DEFAULT '',
+	options JSONB NOT NULL DEFAULT '[]'::jsonb,
+	lines INT NOT NULL DEFAULT 0,
+	position INT NOT NULL DEFAULT 0,
+	is_public BOOLEAN NOT NULL DEFAULT FALSE,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	UNIQUE (user_id, field_id)
+);
+
+-- Papierkorb: gelöschte Exemplare und Wantlist-Einträge, 30 Tage
+CREATE TABLE IF NOT EXISTS trash_items (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	item_id UUID NOT NULL,
+	label TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL DEFAULT '',
+	data JSONB NOT NULL,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_trash_user ON trash_items(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS discogs_sync_state (
+	user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+	auto_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+	confirmed_at TIMESTAMPTZ,
+	last_run_at TIMESTAMPTZ,
+	last_success_at TIMESTAMPTZ,
+	last_error TEXT NOT NULL DEFAULT '',
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discogs_sync_runs (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	mode TEXT NOT NULL,
+	trigger TEXT NOT NULL,
+	status TEXT NOT NULL,
+	summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+	error TEXT NOT NULL DEFAULT '',
+	started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_sync_runs_user ON discogs_sync_runs(user_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS discogs_match_decisions (
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	instance_id BIGINT NOT NULL,
+	item_id UUID,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	PRIMARY KEY (user_id, instance_id)
+);
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err

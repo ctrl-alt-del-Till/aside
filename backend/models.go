@@ -88,6 +88,14 @@ type CollectionItem struct {
 	CommunityHave             int            `json:"community_have"`
 	CommunityWant             int            `json:"community_want"`
 	ShelfLocation             string         `json:"shelf_location"`
+	// Discogs-Abgleich (Phase 2): Werte von Discogs, nur lesbar
+	DiscogsInstanceID     *int64            `json:"discogs_instance_id,omitempty"`
+	DiscogsFolderID       *int              `json:"discogs_folder_id,omitempty"`
+	DiscogsRating         *int              `json:"discogs_rating,omitempty"`
+	DiscogsDateAdded      *time.Time        `json:"discogs_date_added,omitempty"`
+	DiscogsFields         map[string]string `json:"discogs_fields"`
+	DiscogsSyncedAt       *time.Time        `json:"discogs_synced_at,omitempty"`
+	DiscogsLocalOnlySince *time.Time        `json:"discogs_local_only_since,omitempty"`
 	Notes                     string         `json:"notes"`
 	ProfitLoss       *float64   `json:"profit_loss,omitempty"`
 	ProfitLossPct    *float64   `json:"profit_loss_pct,omitempty"`

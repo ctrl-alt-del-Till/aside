@@ -124,49 +124,6 @@ func (a *App) buildDiscogsAuthHeader(da discogsAuth) string {
 	}
 }
 
-func (a *App) discogsRequest(ctx context.Context, method, endpoint string, da discogsAuth) ([]byte, int, error) {
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
-	req.Header.Set("Accept", "application/json")
-	if authHdr := a.buildDiscogsAuthHeader(da); authHdr != "" {
-		req.Header.Set("Authorization", authHdr)
-	}
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	return body, resp.StatusCode, err
-}
-
-func (a *App) discogsRequestJSON(ctx context.Context, method, endpoint string, payload any, da discogsAuth) ([]byte, int, error) {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return nil, 0, err
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, strings.NewReader(string(b)))
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	if authHdr := a.buildDiscogsAuthHeader(da); authHdr != "" {
-		req.Header.Set("Authorization", authHdr)
-	}
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	return body, resp.StatusCode, err
-}
-
 func discogsConditionString(cond string) string {
 	switch strings.ToUpper(strings.TrimSpace(cond)) {
 	case "M":
@@ -1439,11 +1396,11 @@ func (a *App) handleRefreshItemValue(w http.ResponseWriter, r *http.Request) {
 		    country = CASE WHEN country = '' AND $10 <> '' THEN $10 ELSE country END,
 		    barcode = CASE WHEN barcode = '' AND $11 <> '' THEN $11 ELSE barcode END,
 		    matrix_runout = CASE WHEN matrix_runout = '' AND $12 <> '' THEN $12 ELSE matrix_runout END,
-		    format_details = CASE WHEN $13 <> '' THEN $13 ELSE format_details END,
-		    disc_count = CASE WHEN $19 > 0 THEN $19 ELSE disc_count END,
-		    vinyl_size = CASE WHEN $20 <> '' THEN $20 ELSE vinyl_size END,
-		    release_format = CASE WHEN $21 <> '' THEN $21 ELSE release_format END,
-		    rpm = CASE WHEN $22 <> '' THEN $22 ELSE rpm END,
+		    format_details = CASE WHEN discogs_instance_id IS NULL AND $13 <> '' THEN $13 ELSE format_details END,
+		    disc_count = CASE WHEN discogs_instance_id IS NULL AND $19 > 0 THEN $19 ELSE disc_count END,
+		    vinyl_size = CASE WHEN discogs_instance_id IS NULL AND $20 <> '' THEN $20 ELSE vinyl_size END,
+		    release_format = CASE WHEN discogs_instance_id IS NULL AND $21 <> '' THEN $21 ELSE release_format END,
+		    rpm = CASE WHEN discogs_instance_id IS NULL AND $22 <> '' THEN $22 ELSE rpm END,
 		    cover_url = CASE WHEN cover_url = '' AND $14 <> '' THEN $14 ELSE cover_url END,
 		    thumb_url = CASE WHEN thumb_url = '' AND $15 <> '' THEN $15 ELSE thumb_url END,
 		    tracklist = CASE WHEN jsonb_array_length($16::jsonb) > 0 THEN $16::jsonb ELSE tracklist END,
@@ -1485,6 +1442,10 @@ func (a *App) handleRelinkItem(w http.ResponseWriter, r *http.Request) {
 	item, err := scanCollectionRow(row)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Record not found")
+		return
+	}
+	if item.DiscogsInstanceID != nil {
+		writeError(w, http.StatusConflict, "Dieses Exemplar ist mit Discogs verknüpft; das Release kommt von Discogs.")
 		return
 	}
 
@@ -1584,154 +1545,6 @@ func (a *App) handleRelinkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
-}
-
-func (a *App) handleDiscogsImport(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	da := a.getDiscogsAuth(r.Context(), uid)
-	if (da.Mode != "oauth" && da.Mode != "user_token") || da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "Connect your Discogs account first to import your collection")
-		return
-	}
-
-	type discogsCollectionPage struct {
-		Pagination struct {
-			Page  int `json:"page"`
-			Pages int `json:"pages"`
-			Items int `json:"items"`
-		} `json:"pagination"`
-		Releases []struct {
-			ID    int64 `json:"id"`
-			Notes []struct {
-				FieldID int    `json:"field_id"`
-				Value   string `json:"value"`
-			} `json:"notes"`
-			BasicInformation struct {
-				ID       int64    `json:"id"`
-				MasterID int64    `json:"master_id"`
-				Title    string   `json:"title"`
-				Year     int      `json:"year"`
-				Thumb    string   `json:"thumb"`
-				Cover    string   `json:"cover_image"`
-				Genres   []string `json:"genres"`
-				Styles   []string `json:"styles"`
-				Artists  []struct {
-					Name string `json:"name"`
-				} `json:"artists"`
-				Labels []struct {
-					Name  string `json:"name"`
-					Catno string `json:"catno"`
-				} `json:"labels"`
-				Formats []discogsFormat `json:"formats"`
-			} `json:"basic_information"`
-		} `json:"releases"`
-	}
-
-	imported, skipped, totalSeen := 0, 0, 0
-	for page := 1; page <= 20; page++ {
-		if page > 1 {
-			time.Sleep(600 * time.Millisecond)
-		}
-		endpoint := fmt.Sprintf("https://api.discogs.com/users/%s/collection/folders/0/releases?per_page=100&page=%d&sort=added&sort_order=desc", url.PathEscape(da.DiscogsUser), page)
-		body, code, err := a.discogsRequest(r.Context(), http.MethodGet, endpoint, da)
-		if err != nil || code != http.StatusOK {
-			if page == 1 {
-				writeError(w, http.StatusBadGateway, fmt.Sprintf("Failed to fetch Discogs collection (HTTP %d)", code))
-				return
-			}
-			break
-		}
-
-		var col discogsCollectionPage
-		if err := json.Unmarshal(body, &col); err != nil {
-			if page == 1 {
-				writeError(w, http.StatusBadGateway, "Failed to parse Discogs collection")
-				return
-			}
-			break
-		}
-
-		for _, rel := range col.Releases {
-			totalSeen++
-			bi := rel.BasicInformation
-			var exists bool
-			_ = a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM collection_items WHERE user_id = $1 AND discogs_release_id = $2)`, uid, bi.ID).Scan(&exists)
-			if exists {
-				skipped++
-				continue
-			}
-
-			var artists []string
-			for _, ar := range bi.Artists {
-				if n := cleanDiscogsArtist(ar.Name); n != "" {
-					artists = append(artists, n)
-				}
-			}
-			artist := strings.Join(artists, ", ")
-			if artist == "" {
-				artist = "Unknown Artist"
-			}
-			label, catno := "", ""
-			if len(bi.Labels) > 0 {
-				label = cleanDiscogsArtist(bi.Labels[0].Name)
-				catno = bi.Labels[0].Catno
-			}
-			mediaType, discCount, vinylSize, releaseFmt, rpm, formatDetails := parseDiscogsFormats(bi.Formats)
-			var yearPtr *int
-			if bi.Year > 0 {
-				y := bi.Year
-				yearPtr = &y
-			}
-			var mid *int64
-			if bi.MasterID > 0 {
-				m := bi.MasterID
-				mid = &m
-			}
-			gJSON, _ := json.Marshal(bi.Genres)
-			sJSON, _ := json.Marshal(bi.Styles)
-
-			mediaCond, sleeveCond, itemNotes := "", "", ""
-			for _, n := range rel.Notes {
-				switch n.FieldID {
-				case 1:
-					mediaCond = normalizeOptionalCondition(n.Value)
-				case 2:
-					sleeveCond = normalizeOptionalCondition(n.Value)
-				case 3:
-					itemNotes = strings.TrimSpace(n.Value)
-				}
-			}
-
-			_, err := a.db.Exec(r.Context(), `
-				INSERT INTO collection_items (
-					user_id, media_type, artist, title, release_year, label, catalog_number,
-					disc_count, vinyl_size, release_format, rpm, format_details,
-					genres, styles, cover_url, thumb_url,
-					discogs_release_id, discogs_master_id, discogs_url,
-					media_condition, sleeve_condition, notes,
-					purchase_currency, value_currency
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23)
-			`, uid, mediaType, artist, bi.Title, yearPtr, label, catno,
-				discCount, vinylSize, releaseFmt, rpm, formatDetails,
-				gJSON, sJSON, bi.Cover, bi.Thumb,
-				bi.ID, mid, fmt.Sprintf("https://www.discogs.com/release/%d", bi.ID),
-				mediaCond, sleeveCond, itemNotes, da.UserCurrency,
-			)
-			if err == nil {
-				imported++
-			}
-		}
-
-		if col.Pagination.Pages <= page || len(col.Releases) == 0 {
-			break
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"imported": imported,
-		"skipped":  skipped,
-		"total":    totalSeen,
-	})
 }
 
 func (a *App) fetchDiscogsCollectionIDs(ctx context.Context, da discogsAuth) (releaseIDs map[int64]bool, masterIDs map[int64]bool, err error) {
@@ -2492,11 +2305,11 @@ func (a *App) handleDiscogsRefreshAll(w http.ResponseWriter, r *http.Request) {
 					    country = CASE WHEN country = '' AND $10 <> '' THEN $10 ELSE country END,
 					    barcode = CASE WHEN barcode = '' AND $11 <> '' THEN $11 ELSE barcode END,
 					    matrix_runout = CASE WHEN matrix_runout = '' AND $12 <> '' THEN $12 ELSE matrix_runout END,
-					    format_details = CASE WHEN $13 <> '' THEN $13 ELSE format_details END,
-					    disc_count = CASE WHEN $19 > 0 THEN $19 ELSE disc_count END,
-					    vinyl_size = CASE WHEN $20 <> '' THEN $20 ELSE vinyl_size END,
-					    release_format = CASE WHEN $21 <> '' THEN $21 ELSE release_format END,
-					    rpm = CASE WHEN $22 <> '' THEN $22 ELSE rpm END,
+					    format_details = CASE WHEN discogs_instance_id IS NULL AND $13 <> '' THEN $13 ELSE format_details END,
+					    disc_count = CASE WHEN discogs_instance_id IS NULL AND $19 > 0 THEN $19 ELSE disc_count END,
+					    vinyl_size = CASE WHEN discogs_instance_id IS NULL AND $20 <> '' THEN $20 ELSE vinyl_size END,
+					    release_format = CASE WHEN discogs_instance_id IS NULL AND $21 <> '' THEN $21 ELSE release_format END,
+					    rpm = CASE WHEN discogs_instance_id IS NULL AND $22 <> '' THEN $22 ELSE rpm END,
 					    cover_url = CASE WHEN cover_url = '' AND $14 <> '' THEN $14 ELSE cover_url END,
 					    thumb_url = CASE WHEN thumb_url = '' AND $15 <> '' THEN $15 ELSE thumb_url END,
 					    tracklist = CASE WHEN jsonb_array_length($16::jsonb) > 0 THEN $16::jsonb ELSE tracklist END,

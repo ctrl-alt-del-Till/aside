@@ -1,3 +1,4 @@
+import { features } from '../features'
 import { FormEvent, useMemo, useState } from 'react'
 import {
   Check,
@@ -314,7 +315,7 @@ export function WantlistView({
           >
             <Sparkles size={14} /> Crate Dig
           </button>
-          {discogsConnected && (
+          {features.legacyDiscogsSync && discogsConnected && (
             <button type="button" className="btn btn-secondary btn-sm" disabled={importing} onClick={handleImportDiscogs}>
               <Download size={14} /> {importing ? 'Importing…' : 'Sync Discogs Wantlist'}
             </button>
@@ -511,6 +512,9 @@ export function WantlistView({
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       {[it.media_type.toUpperCase(), it.release_year, it.label, it.catalog_number].filter(Boolean).join(' · ')}
                     </div>
+                    {it.discogs_notes && (
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>Discogs: {it.discogs_notes}</div>
+                    )}
                     {it.notes && (
                       <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{it.notes}</div>
                     )}

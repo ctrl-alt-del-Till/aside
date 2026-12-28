@@ -254,7 +254,7 @@ export function BackupSection() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '0.84rem', wordBreak: 'break-all' }}>{f.name}</div>
                 <div style={{ ...mutedText, fontSize: '0.76rem' }}>
-                  {f.kind === 'pre-restore' ? 'Vor Wiederherstellung · ' : ''}
+                  {f.kind === 'pre-restore' ? 'Vor Änderung · ' : ''}
                   {formatDate(f.created_at)} · {formatSize(f.size)}
                 </div>
               </div>
@@ -309,7 +309,15 @@ export function BackupSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.tables.map((t) => (
+                  {preview.tables.map((t) =>
+                    t.not_in_backup ? (
+                      <tr key={t.table} style={{ borderTop: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                        <td style={{ padding: '4px 6px 4px 0' }}>{t.label}</td>
+                        <td colSpan={5} style={{ padding: 4 }}>
+                          nicht in der Datei, bleibt unverändert ({t.current})
+                        </td>
+                      </tr>
+                    ) : (
                     <tr key={t.table} style={{ textAlign: 'right', borderTop: '1px solid var(--border)' }}>
                       <td style={{ textAlign: 'left', padding: '4px 6px 4px 0' }}>{t.label}</td>
                       <td style={{ padding: 4 }}>{t.in_backup}</td>
@@ -318,7 +326,8 @@ export function BackupSection() {
                       <td style={{ padding: 4 }}>{t.changed}</td>
                       <td style={{ padding: 4, color: t.removed > 0 ? '#fca5a5' : undefined }}>{t.removed}</td>
                     </tr>
-                  ))}
+                    ),
+                  )}
                 </tbody>
               </table>
             </div>

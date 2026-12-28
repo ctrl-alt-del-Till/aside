@@ -19,6 +19,10 @@ type App struct {
 	httpClient *http.Client
 	// backupState: Zustand des Sicherungsdienstes (siehe backup_files.go)
 	backupState *backupState
+	// discogsLimiter: gemeinsames Rate-Limit für alle Discogs-Aufrufe
+	discogsLimiter *discogsLimiter
+	// syncJobs: laufende Abgleiche und Vorschauen je Konto
+	syncJobs *syncJobsState
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -97,9 +101,12 @@ func main() {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
-		backupState: &backupState{},
+		backupState:    &backupState{},
+		discogsLimiter: newDiscogsLimiter(),
+		syncJobs:       newSyncJobsState(),
 	}
 	app.startBackupScheduler(context.Background())
+	app.startDiscogsScheduler(context.Background())
 
 	mux := http.NewServeMux()
 
@@ -181,7 +188,8 @@ func main() {
 	mux.HandleFunc("DELETE /api/wantlist/{id}", app.requireAuth(app.handleDeleteWantlistItem))
 	mux.HandleFunc("POST /api/wantlist/{id}/refresh-value", app.requireAuth(app.handleRefreshWantlistValue))
 	mux.HandleFunc("POST /api/wantlist/{id}/move-to-vault", app.requireAuth(app.handleMoveWantToVault))
-	mux.HandleFunc("POST /api/discogs/import-wantlist", app.requireAuth(app.handleDiscogsImportWantlist))
+	// Ersetzt durch den Discogs-Abgleich (Phase 2)
+	mux.HandleFunc("POST /api/discogs/import-wantlist", app.requireAuth(app.handleDiscogsImportRemoved))
 
 	// Album Playlists
 	mux.HandleFunc("GET /api/playlists", app.requireAuth(app.handleListPlaylists))
@@ -195,11 +203,23 @@ func main() {
 	mux.HandleFunc("GET /api/discogs/connect", app.requireAuth(app.handleDiscogsConnect))
 	mux.HandleFunc("GET /api/discogs/callback", app.handleDiscogsCallback)
 	mux.HandleFunc("POST /api/discogs/disconnect", app.requireAuth(app.handleDiscogsDisconnect))
-	mux.HandleFunc("POST /api/discogs/import", app.requireAuth(app.handleDiscogsImport))
+	mux.HandleFunc("POST /api/discogs/import", app.requireAuth(app.handleDiscogsImportRemoved))
+
+	// Discogs-Abgleich (liest nur, schreibt nie zu Discogs)
+	mux.HandleFunc("GET /api/discogs/sync/status", app.requireAuth(app.handleSyncStatus))
+	mux.HandleFunc("GET /api/discogs/sync/plan", app.requireAuth(app.handleSyncPlan))
+	mux.HandleFunc("POST /api/discogs/sync/preview", app.requireAuth(app.handleSyncPreview))
+	mux.HandleFunc("POST /api/discogs/sync/apply", app.requireAuth(app.handleSyncApply))
+	mux.HandleFunc("POST /api/discogs/sync/run", app.requireAuth(app.handleSyncRun))
+	mux.HandleFunc("POST /api/discogs/sync/decisions", app.requireAuth(app.handleSyncDecision))
+	mux.HandleFunc("PUT /api/discogs/field-map", app.requireAuth(app.handleSetFieldMap))
+	mux.HandleFunc("GET /api/trash", app.requireAuth(app.handleListTrash))
+	mux.HandleFunc("POST /api/trash/{id}/restore", app.requireAuth(app.handleRestoreTrash))
 	mux.HandleFunc("GET /api/discogs/push-preview", app.requireAuth(app.handleDiscogsPushPreview))
-	mux.HandleFunc("POST /api/discogs/push", app.requireAuth(app.handleDiscogsPush))
+	// Push und Zustandsabgleich sind bis Phase 3 abgeschaltet (schrieben mit festen Feld-IDs)
+	mux.HandleFunc("POST /api/discogs/push", app.requireAuth(app.handleDiscogsImportRemoved))
 	mux.HandleFunc("GET /api/discogs/push-status", app.requireAuth(app.handleDiscogsPushStatus))
-	mux.HandleFunc("POST /api/discogs/sync-conditions", app.requireAuth(app.handleDiscogsSyncConditions))
+	mux.HandleFunc("POST /api/discogs/sync-conditions", app.requireAuth(app.handleDiscogsImportRemoved))
 	mux.HandleFunc("GET /api/discogs/sync-conditions-status", app.requireAuth(app.handleDiscogsSyncConditionsStatus))
 	mux.HandleFunc("POST /api/discogs/refresh-all", app.requireAuth(app.handleDiscogsRefreshAll))
 	mux.HandleFunc("GET /api/discogs/refresh-status", app.requireAuth(app.handleDiscogsRefreshStatus))
