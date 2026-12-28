@@ -155,59 +155,7 @@ src/components/CoverWallModal.tsx: label: Size &amp; Speed
 src/components/CoverWallModal.tsx: placeholder: Search artist, album, label… (e.g. Pink Floyd)
 src/components/CoverWallModal.tsx: title: Apply your current Collection filters to the Cover Wall
 src/components/CoverWallModal.tsx: title: Automatically size the grid to fit the matching covers
-src/components/CrateDigModal.tsx: aria-label: Back to search results
-src/components/CrateDigModal.tsx: aria-label: Clear
-src/components/CrateDigModal.tsx: aria-label: Close
-src/components/CrateDigModal.tsx: jsx-ausdruck: + Wantlist
-src/components/CrateDigModal.tsx: jsx-ausdruck: Check
-src/components/CrateDigModal.tsx: jsx-ausdruck: No editions match those filters.
-src/components/CrateDigModal.tsx: jsx-ausdruck: Saving…
-src/components/CrateDigModal.tsx: jsx-ausdruck: Scan a barcode or search a catalog # / album to check instant Discogs prices, runouts, and whether it's already in your Vault or Wantlist.
-src/components/CrateDigModal.tsx: jsx-ausdruck: · Est. ${…}
-src/components/CrateDigModal.tsx: jsx-ausdruck: · Paid ${…}
-src/components/CrateDigModal.tsx: jsx: All
-src/components/CrateDigModal.tsx: jsx: All Countries
-src/components/CrateDigModal.tsx: jsx: Already in your Vault (
-src/components/CrateDigModal.tsx: jsx: Bought It → Vault
 src/components/CrateDigModal.tsx: jsx: CD
-src/components/CrateDigModal.tsx: jsx: Checking Discogs pressings…
-src/components/CrateDigModal.tsx: jsx: Close
-src/components/CrateDigModal.tsx: jsx: Crate Dig Mode
-src/components/CrateDigModal.tsx: jsx: In Vault
-src/components/CrateDigModal.tsx: jsx: Instant shop &amp; record-fair lookup
-src/components/CrateDigModal.tsx: jsx: Loading Discogs prices &amp; runouts…
-src/components/CrateDigModal.tsx: jsx: Matches
-src/components/CrateDigModal.tsx: jsx: New to your Vault
-src/components/CrateDigModal.tsx: jsx: On your Wantlist!
-src/components/CrateDigModal.tsx: jsx: Other
-src/components/CrateDigModal.tsx: jsx: Other Pressing
-src/components/CrateDigModal.tsx: jsx: Scan
-src/components/CrateDigModal.tsx: jsx: Scan Next
-src/components/CrateDigModal.tsx: jsx: Sort: Highest Demand
-src/components/CrateDigModal.tsx: jsx: Sort: Most Popular
-src/components/CrateDigModal.tsx: jsx: Sort: Newest Year
-src/components/CrateDigModal.tsx: jsx: Sort: Notes First
-src/components/CrateDigModal.tsx: jsx: Sort: Oldest Year
-src/components/CrateDigModal.tsx: jsx: Tape
-src/components/CrateDigModal.tsx: jsx: Vinyl
-src/components/CrateDigModal.tsx: jsx: Wantlist
-src/components/CrateDigModal.tsx: jsx: You own another pressing of this album (
-src/components/CrateDigModal.tsx: jsx: exact pressing)
-src/components/CrateDigModal.tsx: jsx: · Target Max:
-src/components/CrateDigModal.tsx: jsx: • Grade:
-src/components/CrateDigModal.tsx: notify(): Added "${…}" to your Vault!
-src/components/CrateDigModal.tsx: notify(): Could not add to Vault
-src/components/CrateDigModal.tsx: notify(): Could not load pressing details
-src/components/CrateDigModal.tsx: notify(): Could not save to Wantlist
-src/components/CrateDigModal.tsx: notify(): Lookup failed
-src/components/CrateDigModal.tsx: notify(): Moved "${…}" from Wantlist to Vault!
-src/components/CrateDigModal.tsx: notify(): Saved "${…}" to Wantlist
-src/components/CrateDigModal.tsx: placeholder: Search, barcode, artist:Name, label:Name, or #ID…
-src/components/CrateDigModal.tsx: title: Back to search results
-src/components/CrateDigModal.tsx: title: Close Crate Dig
-src/components/CrateDigModal.tsx: title: Scan barcode
-src/components/CrateDigModal.tsx: title: Search Discogs by artist: ${…}
-src/components/CrateDigModal.tsx: title: Want/Have ratio: ${…} (${…} want / ${…} have)
 src/components/PhotoCropModal.tsx: Error(): Failed to encode image
 src/components/PhotoCropModal.tsx: aria-label: Close
 src/components/PhotoCropModal.tsx: jsx-ausdruck: Full
@@ -412,72 +360,8 @@ src/components/SettingsView.tsx: notify(): Share link copied!
 src/components/SettingsView.tsx: notify(): Sync check failed
 src/components/SettingsView.tsx: notify(): Syncing conditions: pushing ${…} to Discogs${…}…
 src/components/SettingsView.tsx: title: 2-way sync of blank Media/Sleeve conditions & notes between VinylVault and Discogs
-src/components/WantlistView.tsx: aria-label: Clear search
-src/components/WantlistView.tsx: aria-label: Close
-src/components/WantlistView.tsx: jsx-ausdruck: ${…} matches on Discogs
-src/components/WantlistView.tsx: jsx-ausdruck: Add records you are hunting for — or sync your existing Discogs Wantlist in one tap.
-src/components/WantlistView.tsx: jsx-ausdruck: Add to Wantlist
-src/components/WantlistView.tsx: jsx-ausdruck: Importing…
-src/components/WantlistView.tsx: jsx-ausdruck: No wantlist items match your filters
-src/components/WantlistView.tsx: jsx-ausdruck: Save
-src/components/WantlistView.tsx: jsx-ausdruck: Saving…
-src/components/WantlistView.tsx: jsx-ausdruck: Search
-src/components/WantlistView.tsx: jsx-ausdruck: Search Discogs or enter manually
-src/components/WantlistView.tsx: jsx-ausdruck: Searching…
-src/components/WantlistView.tsx: jsx-ausdruck: Sync Discogs Wantlist
-src/components/WantlistView.tsx: jsx-ausdruck: Try clearing your search or Circle filter.
-src/components/WantlistView.tsx: jsx-ausdruck: Your Wantlist is empty
-src/components/WantlistView.tsx: jsx: Add to Wantlist
-src/components/WantlistView.tsx: jsx: All
-src/components/WantlistView.tsx: jsx: Artist
 src/components/WantlistView.tsx: jsx: CD
-src/components/WantlistView.tsx: jsx: Cancel
-src/components/WantlistView.tsx: jsx: Cassette
-src/components/WantlistView.tsx: jsx: Change
-src/components/WantlistView.tsx: jsx: Circles
-src/components/WantlistView.tsx: jsx: Circles:
-src/components/WantlistView.tsx: jsx: Crate Dig
 src/components/WantlistView.tsx: jsx: Discogs
-src/components/WantlistView.tsx: jsx: Discogs:
-src/components/WantlistView.tsx: jsx: Edit Wantlist Item
-src/components/WantlistView.tsx: jsx: Enter Manually
-src/components/WantlistView.tsx: jsx: Format
-src/components/WantlistView.tsx: jsx: Got It → Vault
-src/components/WantlistView.tsx: jsx: High
-src/components/WantlistView.tsx: jsx: High Priority
-src/components/WantlistView.tsx: jsx: Label
-src/components/WantlistView.tsx: jsx: Notes
-src/components/WantlistView.tsx: jsx: Other
-src/components/WantlistView.tsx: jsx: Priority
-src/components/WantlistView.tsx: jsx: Records you&apos;re hunting for — tagged with Circles and ready to move into your Vault.
-src/components/WantlistView.tsx: jsx: Sync Discogs Wantlist
-src/components/WantlistView.tsx: jsx: Target
-src/components/WantlistView.tsx: jsx: Target Max Price (
-src/components/WantlistView.tsx: jsx: Title
-src/components/WantlistView.tsx: jsx: Vinyl
-src/components/WantlistView.tsx: jsx: Wantlist (
-src/components/WantlistView.tsx: jsx: Year
-src/components/WantlistView.tsx: notify(): Added to Wantlist
-src/components/WantlistView.tsx: notify(): Artist and title are required
-src/components/WantlistView.tsx: notify(): Could not move to Vault
-src/components/WantlistView.tsx: notify(): Could not refresh price
-src/components/WantlistView.tsx: notify(): Discogs Wantlist: imported ${…}, skipped ${…} already listed
-src/components/WantlistView.tsx: notify(): Discogs wantlist import failed
-src/components/WantlistView.tsx: notify(): Failed to add to wantlist
-src/components/WantlistView.tsx: notify(): Moved "${…}" to your Vault!
-src/components/WantlistView.tsx: notify(): Remove failed
-src/components/WantlistView.tsx: notify(): Removed from Wantlist
-src/components/WantlistView.tsx: notify(): Search failed
-src/components/WantlistView.tsx: notify(): Update failed
-src/components/WantlistView.tsx: notify(): Updated Discogs price
-src/components/WantlistView.tsx: notify(): Wantlist item updated
-src/components/WantlistView.tsx: placeholder: Search artist, album, catalog #, or Discogs #ID…
-src/components/WantlistView.tsx: placeholder: Search wantlist…
-src/components/WantlistView.tsx: placeholder: Specific pressing, colour variant, signed edition…
-src/components/WantlistView.tsx: title: Edit
-src/components/WantlistView.tsx: title: Refresh Discogs price
-src/components/WantlistView.tsx: title: Remove
-src/components/WantlistView.tsx: title: View on Discogs
 src/filters.ts: eigenschaft label: all
 src/types.ts: eigenschaft label: 33⅓ & 45 RPM
 src/types.ts: eigenschaft label: 33⅓ RPM
