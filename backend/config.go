@@ -26,6 +26,7 @@ type Config struct {
 	DiscogsUserAgent      string
 	StaticDir             string
 	UploadsDir            string
+	BackupDir             string
 	SMTPHost              string
 	SMTPPort              string
 	SMTPUser              string
@@ -93,6 +94,12 @@ func LoadConfig() (*Config, error) {
 	}
 	_ = os.MkdirAll(uploadsDir, 0750)
 
+	// Ordner für automatische Sicherungen. Schreibbarkeit prüft der Backup-Dienst beim Start.
+	backupDir := strings.TrimSpace(os.Getenv("BACKUP_DIR"))
+	if backupDir == "" {
+		backupDir = "./backups"
+	}
+
 	smtpPort := strings.TrimSpace(os.Getenv("SMTP_PORT"))
 	if smtpPort == "" {
 		smtpPort = "587"
@@ -118,6 +125,7 @@ func LoadConfig() (*Config, error) {
 		DiscogsUserAgent:      ua,
 		StaticDir:             staticDir,
 		UploadsDir:            uploadsDir,
+		BackupDir:             backupDir,
 		SMTPHost:              strings.TrimSpace(os.Getenv("SMTP_HOST")),
 		SMTPPort:              smtpPort,
 		SMTPUser:              strings.TrimSpace(os.Getenv("SMTP_USER")),

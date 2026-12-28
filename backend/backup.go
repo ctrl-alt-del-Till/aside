@@ -1,0 +1,370 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+	_ "time/tzdata" // Zeitzone Europe/Berlin auch ohne tzdata im Image
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Vollständige JSON-Sicherung und Wiederherstellung.
+//
+// Die Tabellen in backupTables werden zeilenweise mit allen Spalten
+// (to_jsonb) gesichert. Neue Spalten landen damit automatisch im Backup.
+// Aus der Tabelle users werden nur die Einstellungen in backupUserColumns
+// gesichert. Alles andere steht mit Begründung in den Ausnahmelisten.
+// TestBackupColumnCoverage schlägt fehl, wenn eine Spalte oder Tabelle in
+// keiner der Listen steht.
+
+const (
+	backupFormatVersion = 1
+	backupAppName       = "aside"
+	maxRestoreBytes     = 25 << 20
+)
+
+// dbConn wird von *pgxpool.Pool und pgx.Tx erfüllt.
+type dbConn interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// backupTables: Tabellen mit Spalte user_id, vollständig gesichert.
+// Reihenfolge = Einfügereihenfolge (Eltern zuerst).
+var backupTables = []string{"collection_items", "item_photos", "wantlist_items", "playlists"}
+
+var backupTableLabels = map[string]string{
+	"collection_items": "Exemplare",
+	"item_photos":      "Fotos (nur Verweise)",
+	"wantlist_items":   "Wantlist",
+	"playlists":        "Playlists",
+}
+
+// backupUserColumns: Einstellungen aus users, die gesichert und wiederhergestellt werden.
+var backupUserColumns = []string{"username", "currency", "custom_folders", "custom_locations", "default_folder"}
+
+// backupUserColumnExceptions: Spalten aus users, die bewusst nicht im Backup stehen.
+var backupUserColumnExceptions = map[string]string{
+	"id":                         "Identität des Kontos, bleibt bei der Wiederherstellung unverändert",
+	"email":                      "Anmeldedaten werden nicht aus einer Datei überschrieben",
+	"password_hash":              "Geheimnis, gehört nicht in eine Exportdatei",
+	"discogs_username":           "gehört zur Discogs-Verbindung, die bestehen bleibt",
+	"discogs_oauth_token_enc":    "Geheimnis (Discogs-Zugang)",
+	"discogs_oauth_secret_enc":   "Geheimnis (Discogs-Zugang)",
+	"discogs_personal_token_enc": "Geheimnis (Discogs-Zugang)",
+	"discogs_connected_at":       "gehört zur Discogs-Verbindung, die bestehen bleibt",
+	"is_admin":                   "Rechte werden nicht aus einer Datei übernommen",
+	"email_verified":             "Kontostatus, kein Sammlungsinhalt",
+	"public_share_enabled":       "öffentliche Seiten sind nicht gewünscht und werden ausgeblendet",
+	"public_for_sale_enabled":    "Verkauf ist nicht gewünscht und wird ausgeblendet",
+	"public_share_slug":          "global eindeutig, könnte beim Einspielen mit anderen Konten kollidieren",
+	"created_at":                 "Kontometadaten, kein Sammlungsinhalt",
+	"updated_at":                 "Kontometadaten, kein Sammlungsinhalt",
+}
+
+// backupTableExceptions: Tabellen, die nicht vollständig gesichert werden.
+var backupTableExceptions = map[string]string{
+	"users":                "nur Einstellungen, siehe backupUserColumns",
+	"discogs_oauth_states": "kurzlebige OAuth-Zwischenstände mit Geheimnissen",
+	"email_tokens":         "kurzlebige Bestätigungs-Tokens",
+}
+
+type BackupFile struct {
+	FormatVersion int                        `json:"format_version"`
+	App           string                     `json:"app"`
+	ExportedAt    string                     `json:"exported_at"`
+	Counts        map[string]int             `json:"counts"`
+	UserSettings  json.RawMessage            `json:"user_settings"`
+	Tables        map[string]json.RawMessage `json:"tables"`
+}
+
+func mustLoadLocation(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
+
+// buildBackup liest alle gesicherten Daten eines Nutzers.
+func buildBackup(ctx context.Context, db dbConn, uid string, now time.Time) (*BackupFile, error) {
+	bf := &BackupFile{
+		FormatVersion: backupFormatVersion,
+		App:           backupAppName,
+		ExportedAt:    now.UTC().Format(time.RFC3339),
+		Counts:        map[string]int{},
+		Tables:        map[string]json.RawMessage{},
+	}
+	for _, t := range backupTables {
+		var raw []byte
+		var n int
+		q := fmt.Sprintf(`SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.created_at, t.id), '[]'::jsonb), COUNT(*) FROM %s t WHERE t.user_id = $1`, pgx.Identifier{t}.Sanitize())
+		if err := db.QueryRow(ctx, q, uid).Scan(&raw, &n); err != nil {
+			return nil, fmt.Errorf("Tabelle %s lesen: %w", t, err)
+		}
+		bf.Tables[t] = raw
+		bf.Counts[t] = n
+	}
+	var settings []byte
+	err := db.QueryRow(ctx, `
+		SELECT COALESCE((SELECT jsonb_object_agg(key, value) FROM jsonb_each(to_jsonb(u)) WHERE key = ANY($2)), '{}'::jsonb)
+		FROM users u WHERE u.id = $1`, uid, backupUserColumns).Scan(&settings)
+	if err != nil {
+		return nil, fmt.Errorf("Einstellungen lesen: %w", err)
+	}
+	bf.UserSettings = settings
+	return bf, nil
+}
+
+func marshalBackup(bf *BackupFile) ([]byte, error) {
+	return json.MarshalIndent(bf, "", "  ")
+}
+
+// parsedBackup ist eine geprüfte Sicherung, bereit zum Einspielen.
+type parsedBackup struct {
+	file     *BackupFile
+	rows     map[string][]map[string]json.RawMessage
+	settings map[string]json.RawMessage
+}
+
+func parseBackup(data []byte) (*parsedBackup, error) {
+	var bf BackupFile
+	if err := json.Unmarshal(data, &bf); err != nil {
+		return nil, errors.New("Die Datei ist keine gültige JSON-Sicherung.")
+	}
+	if bf.App != backupAppName {
+		return nil, errors.New("Die Datei ist keine Sicherung von aside.")
+	}
+	if bf.FormatVersion < 1 || bf.FormatVersion > backupFormatVersion {
+		return nil, fmt.Errorf("Sicherungsformat %d wird nicht unterstützt.", bf.FormatVersion)
+	}
+	pb := &parsedBackup{file: &bf, rows: map[string][]map[string]json.RawMessage{}}
+	for _, t := range backupTables {
+		raw, ok := bf.Tables[t]
+		if !ok {
+			return nil, fmt.Errorf("In der Sicherung fehlt die Tabelle %s.", t)
+		}
+		var rows []map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return nil, fmt.Errorf("Tabelle %s ist beschädigt.", t)
+		}
+		seen := make(map[string]bool, len(rows))
+		for i, r := range rows {
+			var id string
+			if err := json.Unmarshal(r["id"], &id); err != nil || id == "" {
+				return nil, fmt.Errorf("Tabelle %s, Zeile %d: ID fehlt.", t, i+1)
+			}
+			if seen[id] {
+				return nil, fmt.Errorf("Tabelle %s: ID %s kommt doppelt vor.", t, id)
+			}
+			seen[id] = true
+		}
+		pb.rows[t] = rows
+	}
+	if len(bf.UserSettings) > 0 && string(bf.UserSettings) != "null" {
+		if err := json.Unmarshal(bf.UserSettings, &pb.settings); err != nil {
+			return nil, errors.New("Die Einstellungen in der Sicherung sind beschädigt.")
+		}
+	}
+	return pb, nil
+}
+
+func tableColumns(ctx context.Context, db dbConn, table string) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT column_name FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = $1
+		ORDER BY ordinal_position`, table)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// usedColumns: Spalten der Tabelle, die in mindestens einer Zeile der Sicherung vorkommen.
+// unknown: Schlüssel aus der Sicherung, die es in der Tabelle nicht gibt.
+func usedColumns(tableCols []string, rows []map[string]json.RawMessage) (used, unknown []string) {
+	keys := map[string]bool{}
+	for _, r := range rows {
+		for k := range r {
+			keys[k] = true
+		}
+	}
+	known := map[string]bool{}
+	for _, c := range tableCols {
+		known[c] = true
+		if keys[c] {
+			used = append(used, c)
+		}
+	}
+	for k := range keys {
+		if !known[k] {
+			unknown = append(unknown, k)
+		}
+	}
+	sort.Strings(unknown)
+	return used, unknown
+}
+
+type RestoreTablePreview struct {
+	Table     string `json:"table"`
+	Label     string `json:"label"`
+	InBackup  int    `json:"in_backup"`
+	Current   int    `json:"current"`
+	New       int    `json:"new"`
+	Changed   int    `json:"changed"`
+	Unchanged int    `json:"unchanged"`
+	Removed   int    `json:"removed"`
+}
+
+type RestorePreview struct {
+	FormatVersion  int                   `json:"format_version"`
+	ExportedAt     string                `json:"exported_at"`
+	Tables         []RestoreTablePreview `json:"tables"`
+	MissingPhotos  []string              `json:"missing_photos"`
+	UnknownColumns []string              `json:"unknown_columns"`
+}
+
+func (a *App) previewRestore(ctx context.Context, uid string, pb *parsedBackup) (*RestorePreview, error) {
+	p := &RestorePreview{
+		FormatVersion:  pb.file.FormatVersion,
+		ExportedAt:     pb.file.ExportedAt,
+		Tables:         []RestoreTablePreview{},
+		MissingPhotos:  []string{},
+		UnknownColumns: []string{},
+	}
+	for _, t := range backupTables {
+		cols, err := tableColumns(ctx, a.db, t)
+		if err != nil {
+			return nil, err
+		}
+		_, unknown := usedColumns(cols, pb.rows[t])
+		for _, u := range unknown {
+			p.UnknownColumns = append(p.UnknownColumns, t+"."+u)
+		}
+		raw, _ := json.Marshal(pb.rows[t])
+		tp := RestoreTablePreview{Table: t, Label: backupTableLabels[t], InBackup: len(pb.rows[t])}
+		// Vergleich ohne user_id, da diese beim Einspielen ohnehin gesetzt wird.
+		q := fmt.Sprintf(`
+			WITH b AS (SELECT e->>'id' AS id, e - 'user_id' AS j FROM jsonb_array_elements($1::jsonb) e),
+			     c AS (SELECT t.id::text AS id, to_jsonb(t) - 'user_id' AS j FROM %s t WHERE t.user_id = $2)
+			SELECT
+				(SELECT COUNT(*) FROM c),
+				COUNT(*) FILTER (WHERE c.id IS NULL),
+				COUNT(*) FILTER (WHERE b.id IS NOT NULL AND c.id IS NOT NULL AND b.j <> c.j),
+				COUNT(*) FILTER (WHERE b.id IS NOT NULL AND c.id IS NOT NULL AND b.j = c.j),
+				COUNT(*) FILTER (WHERE b.id IS NULL)
+			FROM b FULL OUTER JOIN c ON b.id = c.id`, pgx.Identifier{t}.Sanitize())
+		if err := a.db.QueryRow(ctx, q, string(raw), uid).Scan(&tp.Current, &tp.New, &tp.Changed, &tp.Unchanged, &tp.Removed); err != nil {
+			return nil, fmt.Errorf("Vorschau %s: %w", t, err)
+		}
+		p.Tables = append(p.Tables, tp)
+	}
+
+	// Fotodateien werden nie gelöscht. Fehlende Dateien nur melden.
+	if root, err := os.OpenRoot(a.cfg.UploadsDir); err == nil {
+		defer root.Close()
+		for _, r := range pb.rows["item_photos"] {
+			var name string
+			_ = json.Unmarshal(r["filename"], &name)
+			if name == "" {
+				continue
+			}
+			if st, err := root.Stat(name); err != nil || !st.Mode().IsRegular() {
+				p.MissingPhotos = append(p.MissingPhotos, name)
+			}
+		}
+	} else if len(pb.rows["item_photos"]) > 0 {
+		for _, r := range pb.rows["item_photos"] {
+			var name string
+			_ = json.Unmarshal(r["filename"], &name)
+			p.MissingPhotos = append(p.MissingPhotos, name)
+		}
+	}
+	sort.Strings(p.MissingPhotos)
+	return p, nil
+}
+
+// restoreBackup ersetzt die lokalen Daten des Nutzers vollständig durch die
+// Sicherung. Alles läuft in einer Transaktion. Es wird nichts an Discogs
+// gesendet und keine Fotodatei gelöscht.
+func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (map[string]int, error) {
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	for i := len(backupTables) - 1; i >= 0; i-- {
+		t := backupTables[i]
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE user_id = $1`, pgx.Identifier{t}.Sanitize()), uid); err != nil {
+			return nil, fmt.Errorf("Tabelle %s leeren: %w", t, err)
+		}
+	}
+
+	counts := map[string]int{}
+	for _, t := range backupTables {
+		rows := pb.rows[t]
+		counts[t] = len(rows)
+		if len(rows) == 0 {
+			continue
+		}
+		cols, err := tableColumns(ctx, tx, t)
+		if err != nil {
+			return nil, err
+		}
+		used, _ := usedColumns(cols, rows)
+		colList := make([]string, len(used))
+		for i, c := range used {
+			colList[i] = pgx.Identifier{c}.Sanitize()
+		}
+		cl := strings.Join(colList, ", ")
+		ident := pgx.Identifier{t}.Sanitize()
+		raw, _ := json.Marshal(rows)
+		q := fmt.Sprintf(`
+			INSERT INTO %s (%s)
+			SELECT %s FROM jsonb_populate_recordset(NULL::%s,
+				(SELECT jsonb_agg(e || jsonb_build_object('user_id', $2::text)) FROM jsonb_array_elements($1::jsonb) e))`,
+			ident, cl, cl, ident)
+		tag, err := tx.Exec(ctx, q, string(raw), uid)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return nil, fmt.Errorf("Tabelle %s: Eine ID aus der Sicherung gehört bereits zu einem anderen Konto.", t)
+			}
+			return nil, fmt.Errorf("Tabelle %s einspielen: %w", t, err)
+		}
+		if int(tag.RowsAffected()) != len(rows) {
+			return nil, fmt.Errorf("Tabelle %s: %d von %d Zeilen eingespielt.", t, tag.RowsAffected(), len(rows))
+		}
+	}
+
+	if len(pb.settings) > 0 {
+		var used []string
+		for _, c := range backupUserColumns {
+			if _, ok := pb.settings[c]; ok {
+				used = append(used, pgx.Identifier{c}.Sanitize())
+			}
+		}
+		if len(used) > 0 {
+			raw, _ := json.Marshal(pb.settings)
+			cl := strings.Join(used, ", ")
+			q := fmt.Sprintf(`UPDATE users SET (%s) = (SELECT %s FROM jsonb_populate_record(NULL::users, $1::jsonb)) WHERE id = $2`, cl, cl)
+			if _, err := tx.Exec(ctx, q, string(raw), uid); err != nil {
+				return nil, fmt.Errorf("Einstellungen einspielen: %w", err)
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
