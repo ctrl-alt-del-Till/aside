@@ -37,6 +37,12 @@ cp .env.example .env
 
 Edit `.env` and set strong random values for `JWT_SECRET`, `ENCRYPTION_KEY`, and `POSTGRES_PASSWORD` (e.g. `openssl rand -hex 32`), plus `ADMIN_EMAIL` for your first admin account.
 
+Create the backup folder (the app container runs as non-root UID 1000):
+
+```bash
+mkdir -p backups && sudo chown 1000:1000 backups
+```
+
 Then start VinylVault + PostgreSQL:
 
 ```bash
@@ -62,6 +68,36 @@ cd backend && go run .
 # Frontend dev server (proxies /api to backend)
 cd frontend && npm install && npm run dev
 ```
+
+### Tests
+
+Database tests need their own throwaway database whose name ends in `_test`
+(they drop and recreate its schema). Never point them at a real database.
+
+```bash
+cd backend
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/aside_test?sslmode=disable \
+REQUIRE_DB_TESTS=1 go test -count=1 -p 1 ./...
+```
+
+Without `TEST_DATABASE_URL` the database tests are skipped, unless
+`REQUIRE_DB_TESTS=1` is set (as in CI), which makes them fail instead.
+
+## Sicherung (aside)
+
+- **Einstellungen → Sicherung**: CSV-Export (UTF-8 mit BOM, Trennzeichen
+  wählbar, Standard Semikolon) und JSON-Vollsicherung. Auf dem iPhone die
+  Datei laden und dann „Teilen“ tippen.
+- **Automatisch**: täglich 03:30 Uhr (Europe/Berlin) CSV und JSON je Konto
+  nach `./backups/<Konto-ID>/`. Aufbewahrung 30 Tage, die 7 neuesten
+  täglichen Sicherungen bleiben immer erhalten. Ist der Ordner nicht
+  beschreibbar, steht das im Log und in der App.
+- **Wiederherstellung** aus einer JSON-Sicherung mit Vorschau. Ersetzt alle
+  lokalen Daten des Kontos; vorher wird der aktuelle Stand als
+  `aside-vor-wiederherstellung-….json` gesichert. Es wird nichts an Discogs
+  gesendet, Fotodateien werden nie gelöscht.
+- Sicherungen enthalten private Daten: `backups/` und `aside-*.json/csv`
+  sind in `.gitignore` und `.dockerignore`.
 
 ## Reverse Proxy (HTTPS)
 

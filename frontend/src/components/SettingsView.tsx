@@ -5,6 +5,7 @@ import { api, getPublicOrigin } from '../api'
 import type { Currency, User, UserPhoto } from '../types'
 import type { RefreshStatus } from './PortfolioView'
 import { PhotoManagerModal } from './PhotoManagerModal'
+import { BackupSection } from './BackupSection'
 
 interface Props {
   user: User
@@ -644,6 +645,9 @@ export function SettingsView({
           <LogOut size={16} /> Sign Out
         </button>
       </div>
+
+      {/* Sicherung: Export, automatische Sicherungen, Wiederherstellung */}
+      <BackupSection />
 
       {/* Discogs Connection */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

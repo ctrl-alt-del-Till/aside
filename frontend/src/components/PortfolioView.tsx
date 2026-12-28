@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Disc3, Download, FileText, LayoutGrid, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react'
-import { api } from '../api'
+import { api, saveFile } from '../api'
 import { formatBadge, formatMoney, type CollectionItem, type PortfolioStats } from '../types'
 import { CoverWallModal } from './CoverWallModal'
 
@@ -245,14 +245,14 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           </button>
           <button
             className="btn btn-secondary btn-sm"
-            onClick={() => api.exportCollection('csv').catch(() => {})}
+            onClick={() => api.exportCollection('csv').then(saveFile).catch(() => {})}
             title="Download CSV spreadsheet for insurance or Excel"
           >
             <Download size={15} /> Export CSV
           </button>
           <button
             className="btn btn-secondary btn-sm"
-            onClick={() => api.exportCollection('json').catch(() => {})}
+            onClick={() => api.exportCollection('json').then(saveFile).catch(() => {})}
             title="Download full JSON backup including tracklists"
           >
             <Download size={15} /> JSON Backup

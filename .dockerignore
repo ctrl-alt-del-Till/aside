@@ -5,3 +5,6 @@ vinyl-vault-server
 frontend/node_modules
 frontend/dist
 frontend/android
+backups
+aside-*.json
+aside-*.csv

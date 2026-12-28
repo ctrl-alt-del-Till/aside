@@ -11,6 +11,7 @@ google-services.json
 # Go binaries & build artifacts
 /vinyl-vault-server
 /backend/vinyl-vault-server
+/backend/vinyl-vault
 /uploads/
 /backend/uploads/
 *.log
@@ -28,3 +29,8 @@ frontend/android/local.properties
 frontend/android/captures/
 *.apk
 *.aab
+
+# Sicherungen und Exporte (enthalten private Sammlungsdaten)
+backups/
+aside-*.json
+aside-*.csv

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -755,104 +754,6 @@ func (a *App) handlePortfolioStats(w http.ResponseWriter, r *http.Request) {
 	stats.TopGainers = gainers
 
 	writeJSON(w, http.StatusOK, stats)
-}
-
-func (a *App) handleExportCollection(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
-	if format == "" {
-		format = "csv"
-	}
-
-	rows, err := a.db.Query(r.Context(), `
-		SELECT `+selectItemCols+`
-		FROM collection_items
-		WHERE user_id = $1
-		ORDER BY REGEXP_REPLACE(LOWER(artist), '^(the|a|an)\s+', '') ASC, release_year ASC NULLS LAST, REGEXP_REPLACE(LOWER(title), '^(the|a|an)\s+', '') ASC
-	`, uid)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to export collection")
-		return
-	}
-	defer rows.Close()
-
-	items := make([]CollectionItem, 0)
-	for rows.Next() {
-		if it, err := scanCollectionRow(rows); err == nil {
-			items = append(items, *it)
-		}
-	}
-
-	dateStr := time.Now().Format("2006-01-02")
-	if format == "json" {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="vinylvault-backup-%s.json"`, dateStr))
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"exported_at": time.Now().UTC().Format(time.RFC3339),
-			"count":       len(items),
-			"items":       items,
-		})
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="vinylvault-insurance-%s.csv"`, dateStr))
-	// UTF-8 BOM so Microsoft Excel renders £, €, ½, etc. cleanly
-	_, _ = w.Write([]byte{0xEF, 0xBB, 0xBF})
-
-	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{
-		"Artist", "Title", "Media Type", "Discs", "Format", "Size", "RPM",
-		"Year", "Country", "Label", "Catalog #", "Matrix / Runout", "Barcode",
-		"Genres", "Styles",
-		"Pressing Details", "Media Condition", "Sleeve Condition",
-		"Signed", "Signed By",
-		"Purchase Price", "Purchase Currency", "Purchase Date", "Bought From",
-		"Estimated Value", "Value Low", "Value Median", "Value High", "Value Currency",
-		"Profit / Loss", "Value Locked", "Discogs URL", "Notes",
-	})
-
-	fmtFloat := func(f *float64) string {
-		if f == nil {
-			return ""
-		}
-		return fmt.Sprintf("%.2f", *f)
-	}
-	fmtInt := func(i *int) string {
-		if i == nil {
-			return ""
-		}
-		return strconv.Itoa(*i)
-	}
-	fmtStrPtr := func(s *string) string {
-		if s == nil {
-			return ""
-		}
-		return *s
-	}
-
-	for _, it := range items {
-		signed := "No"
-		if it.IsSigned {
-			signed = "Yes"
-		}
-		locked := "No"
-		if it.LockValue {
-			locked = "Yes"
-		}
-		_ = cw.Write([]string{
-			it.Artist, it.Title, it.MediaType, strconv.Itoa(it.DiscCount),
-			it.ReleaseFormat, it.VinylSize, it.RPM,
-			fmtInt(it.ReleaseYear), it.Country, it.Label, it.CatalogNumber, it.MatrixRunout, it.Barcode,
-			strings.Join(it.Genres, ", "), strings.Join(it.Styles, ", "),
-			it.FormatDetails, it.MediaCondition, it.SleeveCondition,
-			signed, it.SignedBy,
-			fmtFloat(it.PurchasePrice), it.PurchaseCurrency, fmtStrPtr(it.PurchaseDate), it.PurchaseSource,
-			fmtFloat(it.EstimatedValue), fmtFloat(it.ValueLow), fmtFloat(it.ValueMedian), fmtFloat(it.ValueHigh), it.ValueCurrency,
-			fmtFloat(it.ProfitLoss), locked, it.DiscogsURL, it.Notes,
-		})
-	}
-	cw.Flush()
 }
 
 func normalizeLocationPath(raw string) string {

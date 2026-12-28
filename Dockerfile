@@ -17,16 +17,18 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /vinyl-vault
 # Stage 3: Minimal runtime image
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata \
-    && adduser -D -h /app vinylvault
+    && adduser -D -u 1000 -h /app vinylvault
 WORKDIR /app
 COPY --from=backend-builder /vinyl-vault-server /app/vinyl-vault-server
 COPY --from=frontend-builder /src/frontend/dist /app/static
-RUN mkdir -p /data/uploads && chown -R vinylvault:vinylvault /app /data
+RUN mkdir -p /data/uploads /data/backups && chown -R vinylvault:vinylvault /app /data
 
 USER vinylvault
 ENV PORT=8092
 ENV STATIC_DIR=/app/static
 ENV UPLOADS_DIR=/data/uploads
+ENV BACKUP_DIR=/data/backups
+ENV TZ=Europe/Berlin
 EXPOSE 8092
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -1,0 +1,212 @@
+package main
+
+import (
+	"context"
+	"encoding/csv"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// CSV-Export der Sammlung.
+//
+// - UTF-8 mit BOM, damit Excel Umlaute richtig anzeigt.
+// - Trennzeichen wählbar. Standard ist Semikolon für deutsches Excel.
+// - Beim Semikolon werden Dezimalzahlen mit Komma geschrieben, sonst mit Punkt.
+// - Textzellen, die mit =, +, -, @ (oder Tab/CR) beginnen, bekommen ein
+//   vorangestelltes Apostroph, damit Tabellenprogramme sie nicht als Formel
+//   ausführen. Zahlen werden nie verändert, damit negative Werte Zahlen bleiben.
+//
+// Spätere Phasen ergänzen hier ihre Spalten (instance_id, Bewertung,
+// Discogs-Felder, eigene Felder).
+
+// csvSeparator wandelt den Query-Parameter in ein Trennzeichen um.
+func csvSeparator(param string) (rune, error) {
+	switch strings.ToLower(strings.TrimSpace(param)) {
+	case "", "semicolon", "semikolon", ";":
+		return ';', nil
+	case "comma", "komma", ",":
+		return ',', nil
+	case "tab", "\t":
+		return '\t', nil
+	}
+	return 0, fmt.Errorf("unbekanntes Trennzeichen %q", param)
+}
+
+// csvSafeText schützt eine Textzelle gegen Ausführung als Formel.
+func csvSafeText(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
+type csvColumn struct {
+	header string
+	// text: Wert ist frei eingegebener oder übernommener Text und wird gegen
+	// Formeln abgesichert. Zahlen, Datumswerte und Ja/Nein nicht.
+	text  bool
+	value func(it *CollectionItem) string
+}
+
+var csvTimeZone = mustLoadLocation("Europe/Berlin")
+
+func csvColumns(decimalComma bool) []csvColumn {
+	num := func(f *float64) string {
+		if f == nil {
+			return ""
+		}
+		s := strconv.FormatFloat(*f, 'f', 2, 64)
+		if decimalComma {
+			s = strings.Replace(s, ".", ",", 1)
+		}
+		return s
+	}
+	intPtr := func(i *int) string {
+		if i == nil {
+			return ""
+		}
+		return strconv.Itoa(*i)
+	}
+	int64Ptr := func(i *int64) string {
+		if i == nil {
+			return ""
+		}
+		return strconv.FormatInt(*i, 10)
+	}
+	yesNo := func(b bool) string {
+		if b {
+			return "Ja"
+		}
+		return "Nein"
+	}
+	ts := func(t *time.Time) string {
+		if t == nil || t.IsZero() {
+			return ""
+		}
+		return t.In(csvTimeZone).Format("2006-01-02 15:04:05")
+	}
+	str := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	text := func(h string, f func(it *CollectionItem) string) csvColumn {
+		return csvColumn{header: h, text: true, value: f}
+	}
+	plain := func(h string, f func(it *CollectionItem) string) csvColumn {
+		return csvColumn{header: h, value: f}
+	}
+
+	return []csvColumn{
+		text("Künstler", func(it *CollectionItem) string { return it.Artist }),
+		text("Künstler (Sortierung)", func(it *CollectionItem) string { return it.ArtistSort }),
+		text("Titel", func(it *CollectionItem) string { return it.Title }),
+		text("Medium", func(it *CollectionItem) string { return it.MediaType }),
+		plain("Anzahl Tonträger", func(it *CollectionItem) string { return strconv.Itoa(it.DiscCount) }),
+		text("Format", func(it *CollectionItem) string { return it.ReleaseFormat }),
+		text("Größe", func(it *CollectionItem) string { return it.VinylSize }),
+		text("Drehzahl", func(it *CollectionItem) string { return it.RPM }),
+		plain("Jahr", func(it *CollectionItem) string { return intPtr(it.ReleaseYear) }),
+		plain("Erstveröffentlichung", func(it *CollectionItem) string { return intPtr(it.OriginalYear) }),
+		text("Land", func(it *CollectionItem) string { return it.Country }),
+		text("Label", func(it *CollectionItem) string { return it.Label }),
+		text("Katalognummer", func(it *CollectionItem) string { return it.CatalogNumber }),
+		text("Matrix / Runout", func(it *CollectionItem) string { return it.MatrixRunout }),
+		text("Barcode", func(it *CollectionItem) string { return it.Barcode }),
+		text("Genres", func(it *CollectionItem) string { return strings.Join(it.Genres, ", ") }),
+		text("Stile", func(it *CollectionItem) string { return strings.Join(it.Styles, ", ") }),
+		text("Formatdetails", func(it *CollectionItem) string { return it.FormatDetails }),
+		text("Zustand Tonträger", func(it *CollectionItem) string { return it.MediaCondition }),
+		text("Zustand Hülle", func(it *CollectionItem) string { return it.SleeveCondition }),
+		plain("Signiert", func(it *CollectionItem) string { return yesNo(it.IsSigned) }),
+		text("Signiert von", func(it *CollectionItem) string { return it.SignedBy }),
+		text("Standort", func(it *CollectionItem) string { return it.ShelfLocation }),
+		text("Ordner", func(it *CollectionItem) string { return strings.Join(it.Folders, " | ") }),
+		plain("Kaufpreis", func(it *CollectionItem) string { return num(it.PurchasePrice) }),
+		text("Kaufwährung", func(it *CollectionItem) string { return it.PurchaseCurrency }),
+		plain("Kaufdatum", func(it *CollectionItem) string { return str(it.PurchaseDate) }),
+		text("Gekauft bei", func(it *CollectionItem) string { return it.PurchaseSource }),
+		plain("Schätzwert", func(it *CollectionItem) string { return num(it.EstimatedValue) }),
+		plain("Wert niedrig", func(it *CollectionItem) string { return num(it.ValueLow) }),
+		plain("Wert Median", func(it *CollectionItem) string { return num(it.ValueMedian) }),
+		plain("Wert hoch", func(it *CollectionItem) string { return num(it.ValueHigh) }),
+		text("Wertwährung", func(it *CollectionItem) string { return it.ValueCurrency }),
+		plain("Gewinn / Verlust", func(it *CollectionItem) string { return num(it.ProfitLoss) }),
+		plain("Wert gesperrt", func(it *CollectionItem) string { return yesNo(it.LockValue) }),
+		plain("Wiedergaben", func(it *CollectionItem) string { return strconv.Itoa(it.PlayCount) }),
+		plain("Zuletzt gespielt", func(it *CollectionItem) string { return ts(it.LastPlayedAt) }),
+		plain("Discogs-Release-ID", func(it *CollectionItem) string { return int64Ptr(it.DiscogsReleaseID) }),
+		plain("Discogs-Master-ID", func(it *CollectionItem) string { return int64Ptr(it.DiscogsMasterID) }),
+		text("Discogs-URL", func(it *CollectionItem) string { return it.DiscogsURL }),
+		plain("Hinzugefügt am", func(it *CollectionItem) string { return ts(&it.CreatedAt) }),
+		plain("Geändert am", func(it *CollectionItem) string { return ts(&it.UpdatedAt) }),
+		text("Notizen", func(it *CollectionItem) string { return it.Notes }),
+		plain("Interne ID", func(it *CollectionItem) string { return it.ID }),
+	}
+}
+
+// writeCollectionCSV schreibt BOM, Kopfzeile und eine Zeile je Exemplar.
+func writeCollectionCSV(w io.Writer, items []CollectionItem, sep rune) error {
+	if _, err := w.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
+		return err
+	}
+	cols := csvColumns(sep == ';')
+	cw := csv.NewWriter(w)
+	cw.Comma = sep
+	cw.UseCRLF = true
+
+	header := make([]string, len(cols))
+	for i, c := range cols {
+		header[i] = c.header
+	}
+	if err := cw.Write(header); err != nil {
+		return err
+	}
+	row := make([]string, len(cols))
+	for i := range items {
+		it := &items[i]
+		for j, c := range cols {
+			v := c.value(it)
+			if c.text {
+				v = csvSafeText(v)
+			}
+			row[j] = v
+		}
+		if err := cw.Write(row); err != nil {
+			return err
+		}
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+// loadExportItems lädt alle Exemplare eines Nutzers in Exportreihenfolge.
+func loadExportItems(ctx context.Context, db dbConn, uid string) ([]CollectionItem, error) {
+	rows, err := db.Query(ctx, `
+		SELECT `+selectItemCols+`
+		FROM collection_items
+		WHERE user_id = $1
+		ORDER BY REGEXP_REPLACE(LOWER(artist), '^(the|a|an)\s+', '') ASC, release_year ASC NULLS LAST, REGEXP_REPLACE(LOWER(title), '^(the|a|an)\s+', '') ASC, id ASC
+	`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]CollectionItem, 0)
+	for rows.Next() {
+		it, err := scanCollectionRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *it)
+	}
+	return items, rows.Err()
+}

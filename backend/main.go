@@ -17,6 +17,8 @@ type App struct {
 	cfg        *Config
 	db         *pgxpool.Pool
 	httpClient *http.Client
+	// backupState: Zustand des Sicherungsdienstes (siehe backup_files.go)
+	backupState *backupState
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -95,7 +97,9 @@ func main() {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		backupState: &backupState{},
 	}
+	app.startBackupScheduler(context.Background())
 
 	mux := http.NewServeMux()
 
@@ -162,6 +166,13 @@ func main() {
 	mux.HandleFunc("DELETE /api/photos/{photoId}", app.requireAuth(app.handleDeletePhoto))
 	mux.HandleFunc("GET /api/image-proxy", app.requireAuth(app.handleImageProxy))
 	mux.HandleFunc("GET /api/stats", app.requireAuth(app.handlePortfolioStats))
+
+	// Export, Sicherung und Wiederherstellung (nur lokal, nichts an Discogs)
+	mux.HandleFunc("GET /api/backup/status", app.requireAuth(app.handleBackupStatus))
+	mux.HandleFunc("GET /api/backup/files", app.requireAuth(app.handleListBackups))
+	mux.HandleFunc("GET /api/backup/files/{name}", app.requireAuth(app.handleDownloadBackup))
+	mux.HandleFunc("POST /api/backup/restore/preview", app.requireAuth(app.handleRestorePreview))
+	mux.HandleFunc("POST /api/backup/restore", app.requireAuth(app.handleRestore))
 
 	// Wantlist
 	mux.HandleFunc("GET /api/wantlist", app.requireAuth(app.handleListWantlist))
