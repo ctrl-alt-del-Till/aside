@@ -950,3 +950,45 @@ func TestSyncAndRestoreAreExclusive(t *testing.T) {
 		t.Errorf("zweiter Abgleich: %d", rec.Code)
 	}
 }
+
+// Status- und Plan-Endpunkt liefern, was die Oberfläche erwartet.
+func TestSyncStatusAndPlanEndpoints(t *testing.T) {
+	e := setupSync(t)
+	e.addLocal(localOpts{release: 100, shelf: "R"})
+	e.fake.set(func(f *fakeDiscogs) {
+		f.instances = []dcInstance{
+			fakeInstance(1, 100, "A", "T", day(2020, 1, 1), "", "", ""),
+			fakeInstance(2, 100, "A", "T", day(2021, 1, 1), "", "", ""),
+		}
+	})
+	j := e.preview(syncModeSync)
+	get := func(h http.HandlerFunc) map[string]any {
+		rec := httptest.NewRecorder()
+		h(rec, authed(httptest.NewRequest("GET", "/", nil), e.uid))
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		var m map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &m)
+		return m
+	}
+	st := get(e.app.handleSyncStatus)
+	job, _ := st["job"].(map[string]any)
+	if st["connected"] != true || st["write_mode"] != "off" || job["phase"] != "vorschau" || job["fingerprint"] != j.Plan.Fingerprint {
+		t.Errorf("Status: %v", st)
+	}
+	if counts, _ := job["counts"].(map[string]any); counts["issues"] != float64(1) {
+		t.Errorf("Zähler: %v", job["counts"])
+	}
+	pl := get(e.app.handleSyncPlan)
+	plan, _ := pl["plan"].(map[string]any)
+	issues, _ := plan["issues"].([]any)
+	if pl["job_id"] != j.ID || len(issues) != 1 {
+		t.Errorf("Plan: %v", pl)
+	}
+	e.mustApply(j)
+	st = get(e.app.handleSyncStatus)
+	if st["auto_enabled"] != true || st["stale"] != false || st["last_run"] == nil || len(st["fields"].([]any)) != 4 {
+		t.Errorf("Status nach Einspielen: %v", st)
+	}
+}

@@ -99,6 +99,23 @@ Without `TEST_DATABASE_URL` the database tests are skipped, unless
 - Sicherungen enthalten private Daten: `backups/` und `aside-*.json/csv`
   sind in `.gitignore` und `.dockerignore`.
 
+## Discogs-Abgleich (aside)
+
+- **Einstellungen → Discogs-Abgleich**: liest Sammlung, Ordner, Felder und
+  Wantlist von Discogs. Zuerst eine Vorschau (neu, geändert, entfällt, nicht
+  bei Discogs, unklare Fälle); erst nach deren Bestätigung läuft der Abgleich
+  automatisch alle 4 Stunden. Nach einer Wiederherstellung wieder erst
+  Vorschau.
+- Lokale Daten (Standort, Fotos, Playlists, Abspielzähler, Kaufdaten) bleiben
+  erhalten. Doppelte Exemplare sind erlaubt und werden nie zusammengeführt.
+- Gelöscht wird nur nach vollständigem Laden, nie bei 0 Exemplaren, mehr als
+  5 auf einmal nur nach Bestätigung. Gelöschtes liegt 30 Tage im Papierkorb.
+- **Neu einlesen** und **Alles verwerfen** (Bestätigungswort VERWERFEN),
+  jeweils mit automatischer Sicherung vorher.
+- `DISCOGS_WRITE_MODE=off` (Standard) sperrt jeden Schreibzugriff zu Discogs.
+- Höchstens 60 Anfragen pro Minute; `X-Discogs-Ratelimit-*` und 429 werden
+  beachtet.
+
 ## Reverse Proxy (HTTPS)
 
 See [`scripts/Caddyfile.snippet`](scripts/Caddyfile.snippet) for a ready-to-use Caddy HTTPS config with automatic rotating access logs and scanner blocking.

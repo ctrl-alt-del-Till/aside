@@ -21,6 +21,9 @@ import { PhotoCropModal } from './PhotoCropModal'
 import { CameraCaptureModal } from './CameraCaptureModal'
 import { DiscogsListingModal } from './DiscogsListingModal'
 import { ReleaseInspector } from './ReleaseInspector'
+import { DiscogsDataNotice } from './DiscogsAttribution'
+import { features } from '../features'
+import { useDiscogsMeta } from '../discogsMeta'
 
 interface Props {
   item: CollectionItem
@@ -203,6 +206,9 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
   const [contentsOpen, setContentsOpen] = useState(false)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
   const [notes, setNotes] = useState(item.notes)
+  // Mit Discogs verknüpft: Zustand, Notizen, Bewertung und Ordner kommen von Discogs und sind nur lesbar.
+  const linked = item.discogs_instance_id != null
+  const discogsMeta = useDiscogsMeta()
 
   // Unique sub-album / disc section headings from Discogs (e.g. box sets).
   // If later tracks have headings but the opening tracks don't (e.g. Disc 1 followed by "Bonus Disc"),
@@ -396,8 +402,8 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
         styles: (stylesText.includes(';') ? stylesText.split(';') : stylesText.split(','))
           .map((s) => s.trim())
           .filter(Boolean),
-        media_condition: mediaCondition,
-        sleeve_condition: sleeveCondition,
+        media_condition: linked ? item.media_condition : mediaCondition,
+        sleeve_condition: linked ? item.sleeve_condition : sleeveCondition,
         purchase_price: pp !== undefined && !Number.isNaN(pp) ? pp : undefined,
         estimated_value: ev !== undefined && !Number.isNaN(ev) ? ev : undefined,
         value_source: lockValue ? 'manual' : item.value_source,
@@ -407,7 +413,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
         signed_by: signedBy.trim(),
         lock_value: lockValue,
         folders,
-        notes: notes.trim(),
+        notes: linked ? item.notes : notes.trim(),
       })
       const conditionChanged = mediaCondition !== item.media_condition
       let finalItem = updated
@@ -1380,6 +1386,47 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                   )}
                 </div>
               )}
+
+              {/* Discogs-Exemplar: Werte von Discogs, nur lesbar */}
+              {(linked || item.discogs_local_only_since) && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
+                  <div style={{ fontWeight: 700 }}>Discogs</div>
+                  {linked ? (
+                    <>
+                      <div><strong style={{ color: 'var(--text-muted)' }}>Status:</strong> verknüpft (Exemplar {item.discogs_instance_id})</div>
+                      {item.discogs_folder_id != null && (
+                        <div>
+                          <strong style={{ color: 'var(--text-muted)' }}>Discogs-Ordner:</strong>{' '}
+                          {discogsMeta?.folders[item.discogs_folder_id] || item.discogs_folder_id}
+                        </div>
+                      )}
+                      <div>
+                        <strong style={{ color: 'var(--text-muted)' }}>Bewertung:</strong>{' '}
+                        {item.discogs_rating ? '★'.repeat(item.discogs_rating) + '☆'.repeat(Math.max(0, 5 - item.discogs_rating)) : 'keine'}
+                      </div>
+                      {item.discogs_date_added && (
+                        <div>
+                          <strong style={{ color: 'var(--text-muted)' }}>Bei Discogs hinzugefügt:</strong>{' '}
+                          {new Date(item.discogs_date_added).toLocaleDateString('de-DE')}
+                        </div>
+                      )}
+                      {(discogsMeta?.fields || [])
+                        .filter((f) => item.discogs_fields?.[String(f.id)])
+                        .map((f) => (
+                          <div key={f.id}>
+                            <strong style={{ color: 'var(--text-muted)' }}>{f.name}:</strong> {item.discogs_fields?.[String(f.id)]}
+                          </div>
+                        ))}
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        Zustand, Notizen, Bewertung und Ordner werden bei Discogs gepflegt und sind hier nur lesbar.
+                      </div>
+                      <DiscogsDataNotice />
+                    </>
+                  ) : (
+                    <div><strong style={{ color: 'var(--text-muted)' }}>Status:</strong> nicht bei Discogs (nur lokal)</div>
+                  )}
+                </div>
+              )}
                 </>
               )}
 
@@ -2023,6 +2070,21 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                         </div>
                       </div>
                     )
+                    if (linked) {
+                      return (
+                        <div className="field">
+                          <label>
+                            Zustand <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>von Discogs</span>
+                          </label>
+                          <div style={{ fontSize: '0.86rem' }}>
+                            Tonträger: {mediaCondition || '—'} · Hülle: {sleeveCondition || '—'}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            Wird bei Discogs gepflegt und ist hier nur lesbar, bis die Schreibfunktion kommt.
+                          </div>
+                        </div>
+                      )
+                    }
                     return (
                       <>
                         {renderGradePills('Media Condition', mediaCondition, setMediaCondition)}
@@ -2191,7 +2253,19 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                   Notes
                 </div>
                 <div className="field">
-                  <textarea className="textarea" placeholder="Inner sleeve condition, inserts, obi strip…" value={notes} onChange={(e) => setNotes(e.target.value)} />
+                  {linked && (
+                    <label>
+                      <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>von Discogs</span> nur lesbar
+                    </label>
+                  )}
+                  <textarea
+                    className="textarea"
+                    placeholder="Inner sleeve condition, inserts, obi strip…"
+                    value={notes}
+                    readOnly={linked}
+                    style={linked ? { opacity: 0.7 } : undefined}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
                 </div>
               </div>
 
@@ -2328,7 +2402,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                   <RefreshCw size={14} /> {refreshing ? 'Refreshing…' : 'Refresh Value'}
                 </button>
               )}
-              {item.discogs_release_id && (
+              {features.sale && item.discogs_release_id && (
                 <button
                   className="btn btn-secondary btn-sm"
                   style={
@@ -2356,15 +2430,19 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                     : 'Sell on Discogs'}
                 </button>
               )}
-              <button className="btn btn-secondary btn-sm" onClick={openSwitchPressing}>
-                <ArrowLeftRight size={14} /> Switch Pressing
-              </button>
+              {!linked && (
+                <button className="btn btn-secondary btn-sm" onClick={openSwitchPressing}>
+                  <ArrowLeftRight size={14} /> Switch Pressing
+                </button>
+              )}
               <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
                 <Pencil size={14} /> Edit
               </button>
             </div>
 
-            {!confirmDelete ? (
+            {linked ? (
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Mit Discogs verknüpft: Löschen erst mit der Schreibfunktion</span>
+            ) : !confirmDelete ? (
               <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(true)}>
                 <Trash2 size={14} /> Delete
               </button>

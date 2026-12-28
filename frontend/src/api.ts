@@ -4,6 +4,10 @@ import type {
   BackupStatus,
   CsvSeparator,
   RestorePreview,
+  SyncMode,
+  SyncPlan,
+  SyncStatus,
+  TrashItem,
   CollectionItem,
   ItemPhoto,
   LookupResult,
@@ -441,6 +445,38 @@ export const api = {
       method: 'POST',
       body: backupJson,
     })
+  },
+
+  // Discogs-Abgleich (liest nur, schreibt nie zu Discogs)
+  syncStatus() {
+    return request<SyncStatus>('/api/discogs/sync/status')
+  },
+  syncPlan() {
+    return request<{ job_id: string; phase: string; plan: SyncPlan }>('/api/discogs/sync/plan')
+  },
+  syncPreview(mode: SyncMode) {
+    return request<{ started: boolean }>('/api/discogs/sync/preview', { method: 'POST', body: JSON.stringify({ mode }) })
+  },
+  syncRun() {
+    return request<{ started: boolean }>('/api/discogs/sync/run', { method: 'POST' })
+  },
+  syncApply(payload: { job_id: string; fingerprint: string; confirm_deletes?: boolean; confirm_word?: string }) {
+    return request<{ applied: boolean; backup: string }>('/api/discogs/sync/apply', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  syncDecision(instanceId: number, itemId: string) {
+    return request<{ saved: boolean }>('/api/discogs/sync/decisions', {
+      method: 'POST',
+      body: JSON.stringify({ instance_id: instanceId, item_id: itemId }),
+    })
+  },
+  setFieldMap(map: { media?: number; sleeve?: number; notes?: number }) {
+    return request<{ field_map: Record<string, number> }>('/api/discogs/field-map', { method: 'PUT', body: JSON.stringify(map) })
+  },
+  trash() {
+    return request<{ items: TrashItem[]; retention_days: number }>('/api/trash')
+  },
+  restoreTrash(id: string) {
+    return request<{ restored: boolean }>(`/api/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' })
   },
 
   // Discogs & Lookup

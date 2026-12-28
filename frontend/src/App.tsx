@@ -41,6 +41,8 @@ import { CoverWallModal } from './components/CoverWallModal'
 import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
+import { features } from './features'
+import { DiscogsDataNotice } from './components/DiscogsAttribution'
 
 type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
 
@@ -1596,7 +1598,7 @@ function AuthenticatedApp() {
                         </button>
                       )}
 
-                      {filterCounts.forSale > 0 && (
+                      {features.sale && filterCounts.forSale > 0 && (
                         <button
                           type="button"
                           className={`pill ${forSaleOnly ? 'active' : ''}`}
@@ -2099,6 +2101,7 @@ function AuthenticatedApp() {
         {activeTab === 'admin' && user.is_admin && (
           <AdminView currentUserId={user.id} notify={notify} />
         )}
+        <DiscogsDataNotice style={{ textAlign: 'center', padding: '16px 0 8px' }} />
       </main>
 
       {/* Mobile Bottom Navigation */}

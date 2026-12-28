@@ -6,6 +6,8 @@ import type { Currency, User, UserPhoto } from '../types'
 import type { RefreshStatus } from './PortfolioView'
 import { PhotoManagerModal } from './PhotoManagerModal'
 import { BackupSection } from './BackupSection'
+import { DiscogsSyncSection } from './DiscogsSyncSection'
+import { features } from '../features'
 
 interface Props {
   user: User
@@ -668,6 +670,8 @@ export function SettingsView({
         {user.discogs_connected ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {features.legacyDiscogsSync && (
+                <>
               <button className="btn btn-primary btn-sm" disabled={busyDiscogs || Boolean(pushStatus?.running)} onClick={importDiscogs}>
                 <Download size={15} /> {busyDiscogs ? 'Working…' : 'Import from Discogs'}
               </button>
@@ -677,6 +681,8 @@ export function SettingsView({
                   ? `Pushing ${pushStatus.processed}/${pushStatus.total}…`
                   : 'Push New to Discogs'}
               </button>
+                </>
+              )}
               <button
                 className="btn btn-secondary btn-sm"
                 disabled={busyDiscogs || Boolean(refreshStatus?.running)}
@@ -687,6 +693,8 @@ export function SettingsView({
                   ? `Syncing ${refreshStatus.processed}/${refreshStatus.total}…`
                   : 'Sync Prices & Tracklists'}
               </button>
+              {features.legacyDiscogsSync && (
+                <>
               <button className="btn btn-secondary btn-sm" disabled={busyDiscogs} onClick={runDiscogsAudit}>
                 Sync Check
               </button>
@@ -700,6 +708,8 @@ export function SettingsView({
                   ? `Conditions ${condSyncStatus.processed}/${condSyncStatus.total}…`
                   : 'Sync Conditions'}
               </button>
+                </>
+              )}
               <button className="btn btn-secondary btn-sm" disabled={busyDiscogs} onClick={disconnectDiscogs}>
                 <Unlink size={15} /> Disconnect
               </button>
@@ -967,6 +977,9 @@ export function SettingsView({
           </div>
         )}
       </div>
+
+      {/* Discogs-Abgleich (liest nur) */}
+      <DiscogsSyncSection onChanged={onCollectionImported} />
 
       {/* Custom Categories / Circles */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1578,6 +1591,8 @@ export function SettingsView({
           </div>
         )}
 
+        {features.sale && (
+        <>
         {/* Independent For Sale Showcase Toggle */}
         <div style={{ paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -1626,6 +1641,8 @@ export function SettingsView({
             )
           })()}
         </div>
+        </>
+        )}
       </div>
 
       {/* Profile */}
