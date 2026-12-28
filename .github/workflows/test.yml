@@ -36,7 +36,10 @@ jobs:
           fetch-depth: 0 # gitleaks prüft die ganze Historie
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
+          # Wie das Docker-Image (golang:1.26-alpine): neuester Patch von 1.26.
+          # go.mod nennt 1.26.0, das hätte 38 Lücken in der Standardbibliothek.
+          go-version: "1.26.x"
+          check-latest: true
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -80,7 +83,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
+          # Wie das Docker-Image (golang:1.26-alpine): neuester Patch von 1.26.
+          # go.mod nennt 1.26.0, das hätte 38 Lücken in der Standardbibliothek.
+          go-version: "1.26.x"
+          check-latest: true
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
