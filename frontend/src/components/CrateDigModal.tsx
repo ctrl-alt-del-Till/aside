@@ -1,3 +1,4 @@
+import { DuplicateHint } from './DuplicateHint'
 import { FormEvent, useState } from 'react'
 import {
   ArrowLeft,
@@ -784,6 +785,7 @@ export function CrateDigModal({
       </div>
       {buyModalOpen && detail && (
         <QuickVaultModal
+          hint={<DuplicateHint existing={collectionItems} releaseId={detail.discogs_release_id} masterId={detail.discogs_master_id} />}
           heading={wantMatch ? 'Move to Your Vault' : 'Add to Your Vault'}
           title={detail.title}
           artist={detail.artist}

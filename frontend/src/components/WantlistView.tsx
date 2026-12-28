@@ -1,3 +1,4 @@
+import { DuplicateHint } from './DuplicateHint'
 import { features } from '../features'
 import { FormEvent, useMemo, useState } from 'react'
 import {
@@ -892,6 +893,7 @@ export function WantlistView({
       {/* Move to Vault Modal */}
       {movingItem && (
         <QuickVaultModal
+          hint={<DuplicateHint existing={collectionItems} releaseId={movingItem.discogs_release_id} masterId={movingItem.discogs_master_id} />}
           heading="Move to Your Vault"
           title={movingItem.title}
           artist={movingItem.artist}

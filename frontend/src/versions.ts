@@ -70,6 +70,14 @@ export function discogsStatusLabel(it: CollectionItem): string {
   return ''
 }
 
+// Alle Standorte, gleiche zusammengezählt: „Regal links, 2x ohne Standort“
 export function locationsText(items: CollectionItem[]): string {
-  return items.map((i) => i.shelf_location?.trim() || 'ohne Standort').join(', ')
+  const counts = new Map<string, number>()
+  for (const i of items) {
+    const loc = i.shelf_location?.trim() || 'ohne Standort'
+    counts.set(loc, (counts.get(loc) || 0) + 1)
+  }
+  return Array.from(counts.entries())
+    .map(([loc, n]) => (n > 1 ? `${n}x ${loc}` : loc))
+    .join(', ')
 }

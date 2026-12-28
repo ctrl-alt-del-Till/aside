@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react'
+import { FormEvent, ReactNode, useState } from 'react'
 import { Check, ShoppingBag, X } from 'lucide-react'
 import { CONDITIONS, currencySymbol, type Currency } from '../types'
 
@@ -21,6 +21,8 @@ interface Props {
   busy: boolean
   onCancel: () => void
   onConfirm: (values: QuickVaultValues) => void
+  // Hinweis auf vorhandene Exemplare (nur Hinweis, blockiert nie)
+  hint?: ReactNode
 }
 
 export function QuickVaultModal({
@@ -34,6 +36,7 @@ export function QuickVaultModal({
   busy,
   onCancel,
   onConfirm,
+  hint,
 }: Props) {
   const [paid, setPaid] = useState(
     initialPrice !== undefined && initialPrice !== null ? String(initialPrice) : ''
@@ -71,6 +74,7 @@ export function QuickVaultModal({
           </button>
         </div>
         <form onSubmit={handleSubmit} className="modal-body" style={{ gap: 12 }}>
+          {hint}
           <div>
             <div style={{ fontWeight: 700 }}>{title}</div>
             <div style={{ fontSize: '0.86rem', color: 'var(--accent)' }}>{artist}</div>

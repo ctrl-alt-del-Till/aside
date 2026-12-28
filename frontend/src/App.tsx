@@ -406,7 +406,9 @@ function AuthenticatedApp() {
     () => (combineAlbums ? groupByAlbum(visibleItems) : visibleItems.map((it) => [it])),
     [visibleItems, combineAlbums],
   )
-  const albumCountText = `${plural(stackedGridGroups.length, 'Album', 'Alben')}, ${plural(visibleItems.length, 'Exemplar', 'Exemplare')}`
+  // Zähler „x Alben, y Exemplare“: immer sichtbar, unabhängig vom Zusammenfassen
+  const albumTotal = useMemo(() => groupByAlbum(visibleItems).length, [visibleItems])
+  const albumCountText = `${plural(albumTotal, 'Album', 'Alben')}, ${plural(visibleItems.length, 'Exemplar', 'Exemplare')}`
 
   const totalRenderedCount = stackedGridGroups.length
   const hasMoreToRender = renderLimit < totalRenderedCount
@@ -820,7 +822,8 @@ function AuthenticatedApp() {
                     const pick = visibleItems[Math.floor(Math.random() * visibleItems.length)]
                     setSelectedItem(pick)
                   }}
-                  title="Pick a random album from current view"
+                  title="Zufälliges Album aus der aktuellen Ansicht"
+                  aria-label="Zufälliges Album"
                 >
                   <Shuffle size={18} />
                 </button>
@@ -850,6 +853,7 @@ function AuthenticatedApp() {
                           : `Dust Off: ${pick.title} (${reason})`
                     )
                   }}
+                  aria-label="Dust Off"
                   title={
                     activePlaylist
                       ? `Dust Off: pick an unplayed or least-recently-spun album from "${activePlaylist.name}"`
@@ -859,11 +863,13 @@ function AuthenticatedApp() {
                   }
                 >
                   <Sparkles size={15} color="#f59e0b" />{' '}
-                  {activePlaylist
-                    ? `Dust Off · ${activePlaylist.name}`
-                    : activePlaylistId === '__unassigned__'
-                      ? 'Dust Off · Unlisted'
-                      : 'Dust Off'}
+                  <span className="btn-label">
+                    {activePlaylist
+                      ? `Dust Off · ${activePlaylist.name}`
+                      : activePlaylistId === '__unassigned__'
+                        ? 'Dust Off · Unlisted'
+                        : 'Dust Off'}
+                  </span>
                 </button>
                 <button
                   className={`btn ${combineAlbums ? 'btn-primary' : 'btn-secondary'}`}
@@ -871,14 +877,16 @@ function AuthenticatedApp() {
                   aria-pressed={combineAlbums}
                   onClick={() => setCombineAlbums((v) => !v)}
                   title="Gleiche Alben (Master-ID, sonst Release-ID) zu einer Karte zusammenfassen"
+                  aria-label="Gleiche Alben zusammenfassen"
                 >
-                  <Copy size={15} /> Gleiche Alben zusammenfassen
+                  <Copy size={15} /> <span className="btn-label">Gleiche Alben zusammenfassen</span>
                 </button>
                 <button
                   className="btn btn-secondary"
                   style={{ padding: '10px 12px' }}
                   onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
-                  title="Toggle grid/list view"
+                  title="Kacheln oder Liste"
+                  aria-label={viewMode === 'grid' ? 'Als Liste anzeigen' : 'Als Kacheln anzeigen'}
                 >
                   {viewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
                 </button>
@@ -1107,6 +1115,11 @@ function AuthenticatedApp() {
                 </div>
               </div>
 
+              {!hasActiveFilter && (
+                <div className="collection-count" aria-live="polite" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong>
+                </div>
+              )}
               {hasActiveFilter && (() => {
                 const chips: Array<{ key: string; label: string; onRemove: () => void }> = []
                 if (artistFilter !== 'all')
@@ -1176,13 +1189,7 @@ function AuthenticatedApp() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {combineAlbums ? (
-                        <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong>
-                      ) : (
-                        <>
-                          <strong style={{ color: 'var(--text)' }}>{visibleItems.length}</strong> von {stats?.total_items || filterCounts.all} Exemplaren
-                        </>
-                      )}
+                      <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong> (von {stats?.total_items || filterCounts.all})
                       {filteredValue > 0 && (
                         <>
                           {' · '}
@@ -1701,13 +1708,7 @@ function AuthenticatedApp() {
                     }}
                   >
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      {combineAlbums ? (
-                        <strong>{albumCountText}</strong>
-                      ) : (
-                        <>
-                          <strong>{visibleItems.length}</strong> von {stats?.total_items || filterCounts.all} Exemplaren
-                        </>
-                      )}
+                      <strong>{albumCountText}</strong> (von {stats?.total_items || filterCounts.all})
                     </span>
                     <div style={{ display: 'flex', gap: 8 }}>
                       {hasActiveFilter && (
@@ -2118,24 +2119,24 @@ function AuthenticatedApp() {
 
       {/* Mobile Bottom Navigation */}
       <nav className="bottom-nav">
-        <button className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
+        <button aria-label="Sammlung" className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
           <Library size={21} />
           <span>Collection</span>
         </button>
-        <button className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
+        <button aria-label="Wantlist" className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
           <Heart size={21} />
           <span>Wantlist</span>
         </button>
-        <button className="scan-tab" onClick={() => setAddModalTab('scan')}>
+        <button className="scan-tab" aria-label="Scannen / Platte hinzufügen" onClick={() => setAddModalTab('scan')}>
           <div className="scan-pill">
             <ScanBarcode size={22} />
           </div>
         </button>
-        <button className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
+        <button aria-label="Statistik" className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
           <TrendingUp size={21} />
           <span>P/L</span>
         </button>
-        <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
+        <button aria-label="Einstellungen" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
           <Settings size={21} />
           <span>Account</span>
         </button>
