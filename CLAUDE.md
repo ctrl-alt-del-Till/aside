@@ -42,6 +42,11 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
 - Neue Felder lassen sich nicht per API anlegen, nur auf der Discogs-Website.
 - Wantlist: `PUT`, `POST` und `DELETE /users/{u}/wants/{r}`, mit `notes` und `rating`
 - Angezeigte Discogs-Inhalte dürfen höchstens sechs Stunden veraltet sein.
+  - Abweichung (entschieden 28.12.2026): Streng gilt das für die Release-Details (Land, Format,
+    Tracklist, Identifiers aus `discogs_releases`). Älter als sechs Stunden werden sie ausgeblendet,
+    mit dem Hinweis „Discogs-Details nicht aktuell“. Für die Daten aus dem Abgleich (Künstler, Titel,
+    Cover, Zustand) bleibt es bei der Warnung in den Einstellungen; sie werden nicht ausgeblendet.
+    Eigene Daten wie der Standort sind immer sichtbar.
 - Den in den API-Bedingungen verlangten Hinweis auf Discogs anzeigen.
 
 ---
