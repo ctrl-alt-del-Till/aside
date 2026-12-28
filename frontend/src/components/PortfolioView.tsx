@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Disc3, Download, FileText, LayoutGrid, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react'
 import { api, saveFile } from '../api'
+import { features } from '../features'
 import { formatBadge, formatMoney, type CollectionItem, type PortfolioStats } from '../types'
 import { CoverWallModal } from './CoverWallModal'
 
@@ -217,7 +218,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {discogsConnected && (
+          {features.legacyDiscogsSync && discogsConnected && (
             <button
               className="btn btn-primary btn-sm"
               disabled={Boolean(refreshStatus?.running)}

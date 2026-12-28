@@ -115,6 +115,15 @@ Without `TEST_DATABASE_URL` the database tests are skipped, unless
 - `DISCOGS_WRITE_MODE=off` (Standard) sperrt jeden Schreibzugriff zu Discogs.
 - Höchstens 60 Anfragen pro Minute; `X-Discogs-Ratelimit-*` und 429 werden
   beachtet.
+- **Release-Details** (Land, Format mit „Ausführung“, Tracklist, Barcodes,
+  Matrix) lädt ein Hintergrundprozess je Release einmal und erneuert sie
+  laufend (alle Releases über fünf Stunden verteilt, beim Aufholen höchstens
+  20 Anfragen pro Minute, Suche und Scan haben Vorrang). Älter als sechs
+  Stunden werden sie nicht angezeigt. Pause in den Einstellungen.
+- Lokal angelegte Platten „warten auf Discogs“ und werden nur eindeutig
+  automatisch zugeordnet; „dauerhaft nur lokal“ wird nie verknüpft.
+- **Gleiche Alben zusammenfassen** (Master-ID, sonst Release-ID) zeigt z. B.
+  „3 Exemplare, 2 Versionen“; aufgeklappt jedes Exemplar mit Standort.
 
 ## Reverse Proxy (HTTPS)
 

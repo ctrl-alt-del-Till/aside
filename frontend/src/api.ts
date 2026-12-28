@@ -1,6 +1,8 @@
 import type {
   AdminOverview,
   BackupFileInfo,
+  DetailStatus,
+  ReleaseDetails,
   BackupStatus,
   CsvSeparator,
   RestorePreview,
@@ -460,7 +462,7 @@ export const api = {
   syncRun() {
     return request<{ started: boolean }>('/api/discogs/sync/run', { method: 'POST' })
   },
-  syncApply(payload: { job_id: string; fingerprint: string; confirm_deletes?: boolean; confirm_word?: string }) {
+  syncApply(payload: { job_id: string; fingerprint: string; confirm_deletes?: boolean; confirm_pending?: boolean; confirm_word?: string }) {
     return request<{ applied: boolean; backup: string }>('/api/discogs/sync/apply', { method: 'POST', body: JSON.stringify(payload) })
   },
   syncDecision(instanceId: number, itemId: string) {
@@ -471,6 +473,21 @@ export const api = {
   },
   setFieldMap(map: { media?: number; sleeve?: number; notes?: number }) {
     return request<{ field_map: Record<string, number> }>('/api/discogs/field-map', { method: 'PUT', body: JSON.stringify(map) })
+  },
+  releaseDetails(releaseId: number) {
+    return request<{ details?: ReleaseDetails; stale: boolean; error?: string }>(`/api/discogs/releases/${releaseId}`)
+  },
+  detailStatus() {
+    return request<DetailStatus>('/api/discogs/details/status')
+  },
+  setDetailPause(paused: boolean) {
+    return request<{ paused: boolean }>('/api/discogs/details/pause', { method: 'PUT', body: JSON.stringify({ paused }) })
+  },
+  setDiscogsStatus(itemId: string, status: 'pending' | 'local') {
+    return request<{ status: string }>(`/api/collection/${encodeURIComponent(itemId)}/discogs-status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    })
   },
   trash() {
     return request<{ items: TrashItem[]; retention_days: number }>('/api/trash')

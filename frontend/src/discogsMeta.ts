@@ -5,6 +5,7 @@ import { api } from './api'
 export interface DiscogsMeta {
   folders: Record<number, string>
   fields: Array<{ id: number; name: string }>
+  writeMode: 'off' | 'dry-run' | 'on'
 }
 
 let cache: Promise<DiscogsMeta> | null = null
@@ -16,10 +17,11 @@ export function loadDiscogsMeta(force = false): Promise<DiscogsMeta> {
       .then((st) => ({
         folders: Object.fromEntries(st.folders.map((f) => [f.id, f.name])),
         fields: st.fields.map((f) => ({ id: f.id, name: f.name })),
+        writeMode: st.write_mode,
       }))
       .catch(() => {
         cache = null
-        return { folders: {}, fields: [] }
+        return { folders: {}, fields: [], writeMode: 'off' as const }
       })
   }
   return cache

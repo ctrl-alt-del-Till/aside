@@ -683,6 +683,7 @@ export function SettingsView({
               </button>
                 </>
               )}
+              {features.legacyDiscogsSync && (
               <button
                 className="btn btn-secondary btn-sm"
                 disabled={busyDiscogs || Boolean(refreshStatus?.running)}
@@ -693,6 +694,7 @@ export function SettingsView({
                   ? `Syncing ${refreshStatus.processed}/${refreshStatus.total}…`
                   : 'Sync Prices & Tracklists'}
               </button>
+              )}
               {features.legacyDiscogsSync && (
                 <>
               <button className="btn btn-secondary btn-sm" disabled={busyDiscogs} onClick={runDiscogsAudit}>

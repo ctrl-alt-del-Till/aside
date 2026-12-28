@@ -1,4 +1,5 @@
 import { getDemandInfo, type CollectionItem, type DemandTier } from './types'
+import { editionText, effectiveCountry } from './versions'
 
 export interface VaultFilter {
   q: string
@@ -91,8 +92,10 @@ export function matchesTextQuery(it: CollectionItem, rawQ: string): boolean {
       if (v && String(yr || '') !== v && String(it.release_year || '') !== v) return false
     } else if (lower.startsWith('country:')) {
       const v = lower.slice(8).trim()
-      if (v && !(it.country || '').toLowerCase().includes(v)) return false
+      if (v && !effectiveCountry(it).toLowerCase().includes(v)) return false
     } else {
+      // Release-Details von Discogs (nur wenn aktuell): Tracklist, Land, Ausführung, Barcodes, Matrix
+      const d = it.discogs_details
       const hay = [
         it.artist,
         it.title,
@@ -108,6 +111,11 @@ export function matchesTextQuery(it: CollectionItem, rawQ: string): boolean {
         ...(it.genres || []),
         ...(it.styles || []),
         ...(it.tracklist || []).map((t) => t.title),
+        effectiveCountry(it),
+        editionText(it),
+        ...(d?.tracklist || []).map((t) => t.title),
+        ...(d?.formats || []).flatMap((f) => [f.name, ...(f.descriptions || [])]),
+        ...(d?.identifiers || []).flatMap((i) => [i.value, i.value.replace(/[^0-9]/g, '')]),
       ]
         .filter(Boolean)
         .join(' ')
@@ -167,7 +175,7 @@ export function applyVaultFilter(
 
     if (f.artist !== 'all' && (it.artist || '').toLowerCase() !== f.artist.toLowerCase()) return false
     if (f.label !== 'all' && (it.label || '').toLowerCase() !== f.label.toLowerCase()) return false
-    if (f.country !== 'all' && (it.country || '').toLowerCase() !== f.country.toLowerCase()) return false
+    if (f.country !== 'all' && effectiveCountry(it).toLowerCase() !== f.country.toLowerCase()) return false
 
     if (f.decade !== 'all') {
       const yr = itemEffectiveYear(it)
@@ -248,8 +256,9 @@ export function extractFilterFacets(items: CollectionItem[]): FilterFacets {
     if (it.label?.trim() && it.label.trim().toLowerCase() !== 'not on label') {
       labelMap.set(it.label.trim(), (labelMap.get(it.label.trim()) || 0) + 1)
     }
-    if (it.country?.trim()) {
-      countryMap.set(it.country.trim(), (countryMap.get(it.country.trim()) || 0) + 1)
+    const ctry = effectiveCountry(it).trim()
+    if (ctry) {
+      countryMap.set(ctry, (countryMap.get(ctry) || 0) + 1)
     }
     const yr = itemEffectiveYear(it)
     if (yr && yr > 1940) {

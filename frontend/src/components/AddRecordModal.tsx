@@ -1,6 +1,8 @@
-import { FormEvent, useCallback, useState } from 'react'
+import { FormEvent, useCallback, useState, useEffect } from 'react'
 import { ArrowLeft, CheckCircle2, Disc3, PenLine, Plus, ScanBarcode, Search, X } from 'lucide-react'
 import { api } from '../api'
+import { DuplicateHint, LocalSaveNotice, findOwnedCopies } from './DuplicateHint'
+import { loadDiscogsMeta } from '../discogsMeta'
 import {
   CONDITIONS,
   CONDITION_LABELS,
@@ -94,6 +96,12 @@ export function AddRecordModal({
   const [previewDetail, setPreviewDetail] = useState<ReleaseDetail | null>(null)
   const [lookupSource, setLookupSource] = useState<string>('')
   const [discogsHint, setDiscogsHint] = useState(false)
+  // Phase 2b: dauerhaft nur lokal; Schreibmodus vom Server
+  const [keepLocal, setKeepLocal] = useState(false)
+  const [writeMode, setWriteMode] = useState<string>('off')
+  useEffect(() => {
+    loadDiscogsMeta().then((m) => setWriteMode(m.writeMode))
+  }, [])
 
   // Form fields
   const [mediaType, setMediaType] = useState<MediaType>('vinyl')
@@ -291,6 +299,7 @@ export function AddRecordModal({
         community_want: previewDetail?.community_want || 0,
         media_condition: mediaCondition,
         sleeve_condition: sleeveCondition,
+        discogs_keep_local: keepLocal,
         purchase_price: pp !== undefined && !Number.isNaN(pp) ? pp : undefined,
         purchase_currency: purchaseCurrency,
         purchase_date: purchaseDate || undefined,
@@ -561,62 +570,7 @@ export function AddRecordModal({
                       highlightCondition={mediaCondition}
                       statusSlot={
                         <>
-                          {exact.length > 0 && (
-                            <div
-                              style={{
-                                background: 'var(--red-soft)',
-                                border: '1px solid rgba(239, 68, 68, 0.4)',
-                                color: '#fca5a5',
-                                padding: '10px 12px',
-                                borderRadius: 10,
-                                fontSize: '0.84rem',
-                                fontWeight: 600,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 4,
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <CheckCircle2 size={16} />
-                                Duplicate warning: exact pressing already in your Vault ({exact.length} {exact.length === 1 ? 'copy' : 'copies'})
-                              </div>
-                              {exact.map((owned) => (
-                                <div key={owned.id} style={{ fontSize: '0.78rem', fontWeight: 400, opacity: 0.9 }}>
-                                  • {owned.media_condition}/{owned.sleeve_condition}
-                                  {owned.purchase_price !== undefined ? ` · paid ${formatMoney(owned.purchase_price, owned.purchase_currency)}` : ''}
-                                  {owned.format_details ? ` · ${owned.format_details}` : ''}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {exact.length === 0 && sameAlbum.length > 0 && (
-                            <div
-                              style={{
-                                background: 'var(--accent-soft)',
-                                border: '1px solid rgba(245, 158, 11, 0.4)',
-                                color: 'var(--accent)',
-                                padding: '10px 12px',
-                                borderRadius: 10,
-                                fontSize: '0.84rem',
-                                fontWeight: 600,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 4,
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <CheckCircle2 size={16} />
-                                You already own another pressing of this album ({sameAlbum.length})
-                              </div>
-                              {sameAlbum.map((owned) => (
-                                <div key={owned.id} style={{ fontSize: '0.78rem', fontWeight: 400 }}>
-                                  • {owned.release_year || '—'} · {owned.media_condition}/{owned.sleeve_condition}
-                                  {owned.format_details ? ` · ${owned.format_details}` : ''}
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                          <DuplicateHint existing={existingItems} releaseId={discogsReleaseId} masterId={discogsMasterId} />
                         </>
                       }
                     />
@@ -707,6 +661,7 @@ export function AddRecordModal({
                       )}
                     </div>
 
+                    <LocalSaveNotice writeMode={writeMode} keepLocal={keepLocal} onKeepLocal={setKeepLocal} hasRelease={Boolean(discogsReleaseId)} />
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button
                         type="button"
@@ -715,7 +670,7 @@ export function AddRecordModal({
                         disabled={saving}
                         onClick={() => saveCurrentRecord(false)}
                       >
-                        <Plus size={16} /> {saving ? 'Saving…' : exact.length > 0 ? 'Add Duplicate Copy' : 'Save to Vault'}
+                        <Plus size={16} /> {saving ? 'Speichert …' : findOwnedCopies(existingItems, discogsReleaseId, discogsMasterId).same.length > 0 ? 'Weiteres Exemplar hinzufügen' : 'Speichern'}
                       </button>
                       <button
                         type="button"
@@ -796,7 +751,7 @@ export function AddRecordModal({
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.title}</span>
                         {exact.length > 0 && (
                           <span className="pl-badge pl-neg" style={{ flexShrink: 0, fontSize: '0.68rem' }}>
-                            In Vault
+                            Schon {exact.length}x da
                           </span>
                         )}
                         {exact.length === 0 && sameAlbum.length > 0 && (
@@ -1140,6 +1095,8 @@ export function AddRecordModal({
                 <textarea className="textarea" placeholder="Pressing notes, inserts, obi strip…" value={notes} onChange={(e) => setNotes(e.target.value)} />
               </div>
 
+              <DuplicateHint existing={existingItems} releaseId={discogsReleaseId} masterId={discogsMasterId} />
+              <LocalSaveNotice writeMode={writeMode} keepLocal={keepLocal} onKeepLocal={setKeepLocal} hasRelease={Boolean(discogsReleaseId)} />
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
                 <button className="btn btn-secondary" type="button" onClick={onClose}>
                   Cancel
