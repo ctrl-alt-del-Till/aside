@@ -45,11 +45,11 @@ func (a *App) handleUpsertDiscogsListing(w http.ResponseWriter, r *http.Request)
 		AddToForSaleCircle bool    `json:"add_to_for_sale_circle"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	if req.Price <= 0 {
-		writeError(w, http.StatusBadRequest, "Asking price must be greater than 0")
+		writeError(w, http.StatusBadRequest, "price_invalid", "Asking price must be greater than 0")
 		return
 	}
 	status := "Draft"
@@ -60,17 +60,17 @@ func (a *App) handleUpsertDiscogsListing(w http.ResponseWriter, r *http.Request)
 	row := a.db.QueryRow(r.Context(), `SELECT `+selectItemCols+` FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid)
 	item, err := scanCollectionRow(row)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Record not found")
+		writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 		return
 	}
 	if item.DiscogsReleaseID == nil || *item.DiscogsReleaseID <= 0 {
-		writeError(w, http.StatusBadRequest, "This record is not linked to a Discogs pressing yet")
+		writeError(w, http.StatusBadRequest, "record_not_linked", "This record is not linked to a Discogs pressing yet")
 		return
 	}
 
 	da := a.getDiscogsAuth(r.Context(), uid)
 	if da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "Connect your Discogs account in Account & Discogs first")
+		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Connect your Discogs account in Account & Discogs first")
 		return
 	}
 
@@ -110,14 +110,14 @@ func (a *App) handleUpsertDiscogsListing(w http.ResponseWriter, r *http.Request)
 		endpoint := fmt.Sprintf("https://api.discogs.com/marketplace/listings/%d", *item.DiscogsListingID)
 		body, code, err := a.discogsRequestJSON(r.Context(), http.MethodPost, endpoint, payload, da)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "Could not reach Discogs Marketplace API")
+			writeError(w, http.StatusBadGateway, "discogs_unreachable", "Could not reach Discogs Marketplace API")
 			return
 		}
 		if code == http.StatusNoContent || code == http.StatusOK {
 			listingID = *item.DiscogsListingID
 		} else if code != http.StatusNotFound {
 			msg := extractDiscogsError(body, fmt.Sprintf("Discogs rejected listing update (HTTP %d)", code))
-			writeError(w, http.StatusBadGateway, msg)
+			writeError(w, http.StatusBadGateway, "discogs_error", msg)
 			return
 		}
 	}
@@ -126,19 +126,19 @@ func (a *App) handleUpsertDiscogsListing(w http.ResponseWriter, r *http.Request)
 	if listingID == 0 {
 		body, code, err := a.discogsRequestJSON(r.Context(), http.MethodPost, "https://api.discogs.com/marketplace/listings", payload, da)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "Could not reach Discogs Marketplace API")
+			writeError(w, http.StatusBadGateway, "discogs_unreachable", "Could not reach Discogs Marketplace API")
 			return
 		}
 		if code != http.StatusCreated && code != http.StatusOK {
 			msg := extractDiscogsError(body, fmt.Sprintf("Discogs rejected listing (HTTP %d)", code))
-			writeError(w, http.StatusBadGateway, msg)
+			writeError(w, http.StatusBadGateway, "discogs_error", msg)
 			return
 		}
 		var resp struct {
 			ListingID int64 `json:"listing_id"`
 		}
 		if err := json.Unmarshal(body, &resp); err != nil || resp.ListingID <= 0 {
-			writeError(w, http.StatusBadGateway, "Discogs created listing but did not return a listing ID")
+			writeError(w, http.StatusBadGateway, "listing_failed", "Discogs created listing but did not return a listing ID")
 			return
 		}
 		listingID = resp.ListingID
@@ -176,7 +176,7 @@ func (a *App) handleUpsertDiscogsListing(w http.ResponseWriter, r *http.Request)
 	)
 	updated, err := scanCollectionRow(updatedRow)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Listing saved on Discogs but failed to update local record")
+		writeError(w, http.StatusInternalServerError, "listing_failed", "Listing saved on Discogs but failed to update local record")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -190,7 +190,7 @@ func (a *App) handleDeleteDiscogsListing(w http.ResponseWriter, r *http.Request)
 	row := a.db.QueryRow(r.Context(), `SELECT `+selectItemCols+` FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid)
 	item, err := scanCollectionRow(row)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Record not found")
+		writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 		return
 	}
 
@@ -200,12 +200,12 @@ func (a *App) handleDeleteDiscogsListing(w http.ResponseWriter, r *http.Request)
 			endpoint := fmt.Sprintf("https://api.discogs.com/marketplace/listings/%d", *item.DiscogsListingID)
 			body, code, err := a.discogsRequest(r.Context(), http.MethodDelete, endpoint, da)
 			if err != nil {
-				writeError(w, http.StatusBadGateway, "Could not reach Discogs Marketplace API")
+				writeError(w, http.StatusBadGateway, "discogs_unreachable", "Could not reach Discogs Marketplace API")
 				return
 			}
 			if code != http.StatusNoContent && code != http.StatusOK && code != http.StatusNotFound {
 				msg := extractDiscogsError(body, fmt.Sprintf("Discogs could not remove listing (HTTP %d)", code))
-				writeError(w, http.StatusBadGateway, msg)
+				writeError(w, http.StatusBadGateway, "discogs_error", msg)
 				return
 			}
 		}
@@ -238,7 +238,7 @@ func (a *App) handleDeleteDiscogsListing(w http.ResponseWriter, r *http.Request)
 	)
 	updated, err := scanCollectionRow(updatedRow)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update record after removing listing")
+		writeError(w, http.StatusInternalServerError, "listing_failed", "Failed to update record after removing listing")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)

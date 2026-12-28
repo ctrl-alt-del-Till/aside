@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -34,7 +33,7 @@ const (
 )
 
 // ErrDiscogsWriteBlocked: Schreibzugriff zu Discogs ist abgeschaltet.
-var ErrDiscogsWriteBlocked = errors.New("Schreiben zu Discogs ist abgeschaltet (DISCOGS_WRITE_MODE)")
+var ErrDiscogsWriteBlocked = errCode("discogs_write_blocked", "Schreiben zu Discogs ist abgeschaltet (DISCOGS_WRITE_MODE)")
 
 type discogsLimiter struct {
 	mu           sync.Mutex
@@ -322,10 +321,10 @@ func (a *App) discogsGetJSON(ctx context.Context, endpoint string, da discogsAut
 		return err
 	}
 	if code != http.StatusOK {
-		return fmt.Errorf("Discogs antwortet mit HTTP %d (%s)", code, discogsLogPath(endpoint))
+		return errCode("discogs_http", fmt.Sprintf("Discogs antwortet mit HTTP %d (%s)", code, discogsLogPath(endpoint)), "status", code)
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("Antwort von Discogs nicht lesbar (%s): %w", discogsLogPath(endpoint), err)
+		return wrapCode("discogs_bad_response", fmt.Sprintf("Antwort von Discogs nicht lesbar (%s)", discogsLogPath(endpoint)), err)
 	}
 	return nil
 }

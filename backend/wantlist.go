@@ -101,7 +101,7 @@ func (a *App) handleListWantlist(w http.ResponseWriter, r *http.Request) {
 			created_at DESC
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load wantlist")
+		writeError(w, http.StatusInternalServerError, "wantlist_load_failed", "Failed to load wantlist")
 		return
 	}
 	defer rows.Close()
@@ -121,13 +121,13 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	var req WantlistItem
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	req.Artist = strings.TrimSpace(req.Artist)
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Artist == "" || req.Title == "" {
-		writeError(w, http.StatusBadRequest, "Artist and title are required")
+		writeError(w, http.StatusBadRequest, "artist_title_required", "Artist and title are required")
 		return
 	}
 
@@ -176,7 +176,7 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 	)
 	created, err := scanWantRow(row)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to add to wantlist")
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to add to wantlist")
 		return
 	}
 	a.kickReleaseQueue(r.Context())
@@ -188,7 +188,7 @@ func (a *App) handleUpdateWantlistItem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req WantlistItem
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	req.Priority = normalizePriority(req.Priority)
@@ -210,10 +210,10 @@ func (a *App) handleUpdateWantlistItem(w http.ResponseWriter, r *http.Request) {
 	updated, err := scanWantRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "Wantlist item not found")
+			writeError(w, http.StatusNotFound, "wantlist_not_found", "Wantlist item not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to update wantlist item")
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to update wantlist item")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -224,11 +224,11 @@ func (a *App) handleDeleteWantlistItem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	tag, err := a.db.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to remove wantlist item")
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "Wantlist item not found")
+		writeError(w, http.StatusNotFound, "wantlist_not_found", "Wantlist item not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
@@ -240,18 +240,18 @@ func (a *App) handleRefreshWantlistValue(w http.ResponseWriter, r *http.Request)
 
 	var releaseID *int64
 	if err := a.db.QueryRow(r.Context(), `SELECT discogs_release_id FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&releaseID); err != nil {
-		writeError(w, http.StatusNotFound, "Wantlist item not found")
+		writeError(w, http.StatusNotFound, "wantlist_not_found", "Wantlist item not found")
 		return
 	}
 	if releaseID == nil || *releaseID <= 0 {
-		writeError(w, http.StatusBadRequest, "Item is not linked to a Discogs release")
+		writeError(w, http.StatusBadRequest, "record_not_linked", "Item is not linked to a Discogs release")
 		return
 	}
 
 	da := a.getDiscogsAuth(r.Context(), uid)
 	val, _, _, _, cur, _, err := a.fetchConditionPrices(r.Context(), *releaseID, "VG+", da)
 	if err != nil || val == nil {
-		writeError(w, http.StatusBadGateway, "No Discogs price available for this pressing")
+		writeError(w, http.StatusBadGateway, "price_unavailable", "No Discogs price available for this pressing")
 		return
 	}
 	row := a.db.QueryRow(r.Context(), `
@@ -263,7 +263,7 @@ func (a *App) handleRefreshWantlistValue(w http.ResponseWriter, r *http.Request)
 	)
 	updated, err := scanWantRow(row)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to save updated value")
+		writeError(w, http.StatusInternalServerError, "value_save_failed", "Failed to save updated value")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -285,7 +285,7 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 	row := a.db.QueryRow(r.Context(), `SELECT `+selectWantCols+` FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
 	want, err := scanWantRow(row)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Wantlist item not found")
+		writeError(w, http.StatusNotFound, "wantlist_not_found", "Wantlist item not found")
 		return
 	}
 
@@ -440,7 +440,7 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 	)
 	createdItem, err := scanCollectionRow(createdRow)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to move item to collection")
+		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
 		return
 	}
 

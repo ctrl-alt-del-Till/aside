@@ -121,7 +121,7 @@ func renderBrandedEmail(heading, intro, ctaLabel, ctaURL, footer string) string 
 <html>
 <body style="margin:0;padding:24px;background:#0c0d10;color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:520px;margin:0 auto;background:#14161c;border:1px solid #262a36;border-radius:16px;padding:28px;">
-    <div style="font-size:20px;font-weight:800;color:#f59e0b;margin-bottom:14px;">VinylVault</div>
+    <div style="font-size:20px;font-weight:800;color:#f59e0b;margin-bottom:14px;">aside</div>
     <h2 style="margin:0 0 12px;font-size:18px;color:#f3f4f6;">%s</h2>
     <p style="margin:0 0 20px;color:#9ca3af;font-size:15px;line-height:1.55;">%s</p>
     <a href="%s" style="display:inline-block;background:#f59e0b;color:#0c0d10;font-weight:700;text-decoration:none;padding:12px 20px;border-radius:10px;font-size:14px;">%s</a>
@@ -137,7 +137,7 @@ func renderBrandedEmail(heading, intro, ctaLabel, ctaURL, footer string) string 
 	)
 }
 
-func (a *App) sendWelcomeEmailAsync(userID, toEmail, username string) {
+func (a *App) sendWelcomeEmailAsync(userID, toEmail, username, lang string) {
 	if !a.mailConfigured() {
 		return
 	}
@@ -150,15 +150,8 @@ func (a *App) sendWelcomeEmailAsync(userID, toEmail, username string) {
 			return
 		}
 		verifyURL := a.cfg.AppBaseURL + "/api/auth/verify-email?token=" + tok
-		text := fmt.Sprintf("Hi %s,\n\nWelcome to VinylVault! Please confirm your email address by visiting:\n%s\n\nThis link expires in 24 hours.\n", username, verifyURL)
-		htmlBody := renderBrandedEmail(
-			"Welcome to VinylVault, "+username+"!",
-			"Your account is ready. Tap the button below to confirm your email address.",
-			"Confirm Email Address",
-			verifyURL,
-			"This link expires in 24 hours. If you didn't create a VinylVault account, you can safely ignore this email.",
-		)
-		if err := a.sendEmail(toEmail, "Welcome to VinylVault — Confirm Your Email", text, htmlBody); err != nil {
+		m := welcomeMail(lang, username, verifyURL)
+		if err := a.sendEmail(toEmail, m.Subject, m.Plain, m.html(verifyURL)); err != nil {
 			log.Printf("Welcome email send failed to %s: %v", toEmail, err)
 		}
 	}()

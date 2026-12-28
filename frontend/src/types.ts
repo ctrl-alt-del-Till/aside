@@ -1,3 +1,4 @@
+import type { ServerMsg } from './i18n'
 export type MediaType = 'vinyl' | 'cd' | 'cassette' | 'other'
 export type Currency = 'GBP' | 'USD' | 'EUR'
 
@@ -118,7 +119,7 @@ export interface DetailStatus {
   missing: number
   failing: number
   paused: boolean
-  last_error: string
+  last_error: ServerMsg | null
   last_error_at?: string | null
   last_fetch_at?: string | null
 }
@@ -581,14 +582,14 @@ export type CsvSeparator = 'semicolon' | 'comma' | 'tab'
 
 export interface BackupStatus {
   dir_writable: boolean
-  dir_error: string
+  dir_error: ServerMsg | null
   last_success_at?: string
   last_run_at?: string
-  last_run_error: string
+  last_run_error: ServerMsg | null
   next_run_at?: string
   retention_days: number
   keep_min_daily: number
-  schedule: string
+  schedule: ServerMsg
 }
 
 export interface BackupFileInfo {
@@ -646,11 +647,11 @@ export interface SyncJob {
   mode: SyncMode
   trigger: string
   phase: 'laden' | 'vorschau' | 'einspielen' | 'fertig' | 'fehler'
-  error: string
+  error?: ServerMsg | null
   started_at: string
   finished_at?: string
   counts?: SyncCounts
-  delete_blocked?: string
+  delete_blocked?: ServerMsg | null
   fingerprint?: string
 }
 
@@ -670,7 +671,7 @@ export interface SyncStatus {
   confirmed_at?: string | null
   last_run_at?: string | null
   last_success_at?: string | null
-  last_error: string
+  last_error: ServerMsg | null
   stale: boolean
   next_auto_at?: string
   job?: SyncJob
@@ -678,11 +679,11 @@ export interface SyncStatus {
     mode: SyncMode
     trigger: string
     status: string
-    error: string
+    error: ServerMsg | null
     finished_at?: string
     counts?: SyncCounts
-    delete_blocked?: string
-    wants_delete_blocked?: string
+    delete_blocked?: ServerMsg | null
+    wants_delete_blocked?: ServerMsg | null
   }
   fields: Array<{ id: number; name: string; type: string }>
   folders: Array<{ id: number; name: string; count: number }>
@@ -710,7 +711,7 @@ export interface SyncLocalSummary {
   sleeve_condition: string
   notes: string
   shelf_location: string
-  local_data: string[]
+  local_data: Array<'shelf_location' | 'photos' | 'purchase' | 'playlists' | string>
 }
 
 export interface SyncFieldChange {
@@ -724,15 +725,15 @@ export interface SyncPlan {
   fingerprint: string
   discogs_total: number
   local_total: number
-  creates: Array<{ instance: SyncInstanceSummary; reason: string }>
-  updates: Array<{ item_id: string; instance_id: number; artist: string; title: string; match: string; changes: SyncFieldChange[] | null }>
+  creates: Array<{ instance: SyncInstanceSummary; reason: ServerMsg }>
+  updates: Array<{ item_id: string; instance_id: number; artist: string; title: string; match: ServerMsg; changes: SyncFieldChange[] | null }>
   unchanged: number
-  deletes: Array<{ local: SyncLocalSummary; reason: string }>
-  local_only: Array<{ local: SyncLocalSummary; reason: string; new: boolean }>
-  issues: Array<{ release_id: number; artist: string; title: string; reason: string; instances: SyncInstanceSummary[]; local_items: SyncLocalSummary[] }>
-  delete_blocked: string
+  deletes: Array<{ local: SyncLocalSummary; reason: ServerMsg }>
+  local_only: Array<{ local: SyncLocalSummary; reason: ServerMsg; new: boolean }>
+  issues: Array<{ release_id: number; artist: string; title: string; reason: ServerMsg; instances: SyncInstanceSummary[]; local_items: SyncLocalSummary[] }>
+  delete_blocked: ServerMsg | null
   field_map: FieldMap
-  waiting: Array<{ local: SyncLocalSummary; reason: string }>
+  waiting: Array<{ local: SyncLocalSummary; reason: ServerMsg }>
   pending_confirm: Array<{ local: SyncLocalSummary; instance: SyncInstanceSummary; changes: SyncFieldChange[] }>
   wants?: {
     creates: Array<{ release_id: number; artist: string; title: string }>
@@ -740,7 +741,7 @@ export interface SyncPlan {
     deletes: Array<{ item_id: string; release_id: number; artist: string; title: string }>
     local_only: number
     unchanged: number
-    delete_blocked: string
+    delete_blocked: ServerMsg | null
     discogs_total: number
   }
   discard_playlists?: number
@@ -751,7 +752,7 @@ export interface TrashItem {
   id: string
   kind: 'collection_item' | 'wantlist_item'
   label: string
-  reason: string
+  reason: ServerMsg | null
   deleted_at: string
   expires_at: string
 }

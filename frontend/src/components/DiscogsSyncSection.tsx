@@ -1,15 +1,13 @@
 import { CSSProperties, ReactNode, useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, ExternalLink, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import type { DetailStatus, SyncMode, SyncPlan, SyncStatus, TrashItem } from '../types'
+import type { DetailStatus, SyncFieldChange, SyncLocalSummary, SyncMode, SyncPlan, SyncStatus, TrashItem } from '../types'
+import { fmtDateTime, hasKey, t, tm, tp, type MessageKey } from '../i18n'
 import { DiscogsAttribution } from './DiscogsAttribution'
 
 // Abgleich mit Discogs: liest nur, schreibt nie zu Discogs.
 
-function formatDate(iso?: string | null) {
-  if (!iso) return ''
-  return new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
-}
+const formatDate = (iso?: string | null) => fmtDateTime(iso)
 
 const box = (tone: 'warn' | 'error' | 'info'): CSSProperties => ({
   display: 'flex',
@@ -26,17 +24,21 @@ const box = (tone: 'warn' | 'error' | 'info'): CSSProperties => ({
 const muted: CSSProperties = { fontSize: '0.84rem', color: 'var(--text-muted)' }
 const bigBtn: CSSProperties = { minHeight: 44, flex: '1 1 160px' }
 
-const modeLabels: Record<SyncMode, { title: string; apply: string }> = {
-  sync: { title: 'Abgleich', apply: 'Übernehmen' },
-  reimport: { title: 'Neu einlesen', apply: 'Neu einlesen' },
-  discard: { title: 'Alles verwerfen', apply: 'Alles verwerfen' },
-}
+const modeTitle = (m: SyncMode) => t(`sync.mode.${m}` as MessageKey)
+const modeApply = (m: SyncMode) => t(`sync.apply.${m}` as MessageKey)
+const roleLabel = (r: 'media' | 'sleeve' | 'notes') => t(`sync.role.${r}` as MessageKey)
 
-const roleLabels: Record<'media' | 'sleeve' | 'notes', string> = {
-  media: 'Zustand Tonträger',
-  sleeve: 'Zustand Hülle',
-  notes: 'Notizen',
+// Feldnamen der Änderungen kommen als Schlüssel (field.<name>), alte Vorschauen als Text.
+export function fieldLabel(f: string) {
+  return hasKey(`field.${f}`) ? t(`field.${f}` as MessageKey) : f
 }
+const localDataLabel = (d: string) => (hasKey(`sync.localData.${d}`) ? t(`sync.localData.${d}` as MessageKey) : d)
+const localDataText = (l: SyncLocalSummary, skipShelf = false) =>
+  l.local_data.filter((d) => !skipShelf || d !== 'shelf_location').map(localDataLabel).join(', ')
+const changeText = (c: SyncFieldChange) => t('sync.change', { field: fieldLabel(c.field), old: c.old || '—', new: c.new || '—' })
+const shelfText = (l: SyncLocalSummary) => (l.shelf_location ? t('sync.shelf', { shelf: l.shelf_location }) : '')
+const localSub = (reason: Parameters<typeof tm>[0], l: SyncLocalSummary) =>
+  [tm(reason), shelfText(l), l.local_data.length ? t('sync.ownData', { list: localDataText(l) }) : ''].filter(Boolean).join(' · ')
 
 function Notice({ tone, children }: { tone: 'warn' | 'error' | 'info'; children: ReactNode }) {
   return (
@@ -69,8 +71,8 @@ function Line({ main, sub }: { main: ReactNode; sub?: ReactNode }) {
 }
 
 function cond(m: string, s: string, n: string) {
-  const parts = [m && `Tonträger ${m}`, s && `Hülle ${s}`, n && `„${n}“`].filter(Boolean)
-  return parts.length ? parts.join(' · ') : 'ohne Zustand/Notizen'
+  const parts = [m && t('sync.cond.media', { v: m }), s && t('sync.cond.sleeve', { v: s }), n && t('sync.cond.notes', { v: n })].filter(Boolean)
+  return parts.length ? parts.join(' · ') : t('sync.cond.none')
 }
 
 export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
@@ -94,7 +96,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
       setStatus(st)
       return st
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Status nicht lesbar')
+      setError(e instanceof Error ? e.message : t('srv.status_read_failed'))
       return null
     }
   }, [])
@@ -111,8 +113,8 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
     loadStatus()
     loadTrash()
     loadDetails()
-    const t = window.setInterval(loadDetails, 30000)
-    return () => window.clearInterval(t)
+    const timer = window.setInterval(loadDetails, 30000)
+    return () => window.clearInterval(timer)
   }, [loadStatus, loadTrash, loadDetails])
 
   async function toggleDetailPause() {
@@ -121,7 +123,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
       await api.setDetailPause(!details.paused)
       loadDetails()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Pause nicht geändert')
+      setError(e instanceof Error ? e.message : t('sync.err.pause'))
     }
   }
 
@@ -131,14 +133,14 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
   // Während ein Lauf arbeitet, Status abfragen
   useEffect(() => {
     if (!running) return
-    const t = window.setInterval(async () => {
+    const timer = window.setInterval(async () => {
       const st = await loadStatus()
       if (st?.job && (st.job.phase === 'fertig' || st.job.phase === 'fehler')) {
         loadTrash()
         onChanged?.()
       }
     }, 2000)
-    return () => window.clearInterval(t)
+    return () => window.clearInterval(timer)
   }, [running, loadStatus, loadTrash, onChanged])
 
   // Vorschau laden, sobald sie bereitsteht
@@ -153,7 +155,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
         setConfirmPending(false)
         setConfirmWord('')
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Vorschau nicht lesbar'))
+      .catch((e) => setError(e instanceof Error ? e.message : t('sync.err.planRead')))
   }, [job?.phase, job?.id, planJob])
 
   useEffect(() => {
@@ -169,7 +171,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
       await api.syncPreview(mode)
       await loadStatus()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Vorschau konnte nicht gestartet werden')
+      setError(e instanceof Error ? e.message : t('sync.err.previewStart'))
     }
   }
 
@@ -180,14 +182,14 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
       await api.syncRun()
       await loadStatus()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Abgleich konnte nicht gestartet werden')
+      setError(e instanceof Error ? e.message : t('sync.err.runStart'))
     }
   }
 
   async function applyPlan() {
     if (!plan || !planJob) return
-    const label = modeLabels[plan.mode]
-    if (plan.mode !== 'sync' && !window.confirm(`${label.title}: Vorher wird automatisch eine Sicherung angelegt. Fortfahren?`)) return
+    const title = modeTitle(plan.mode)
+    if (plan.mode !== 'sync' && !window.confirm(t('sync.confirmBackup', { mode: title }))) return
     setBusy(true)
     setError('')
     try {
@@ -198,13 +200,13 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
         confirm_pending: confirmPending,
         confirm_word: plan.mode === 'discard' ? confirmWord : undefined,
       })
-      setMessage(`${label.title} abgeschlossen. Sicherung vorher: ${r.backup}`)
+      setMessage(t('sync.applied', { mode: title, backup: r.backup }))
       setPlan(null)
       await loadStatus()
       loadTrash()
       onChanged?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Einspielen fehlgeschlagen')
+      setError(e instanceof Error ? e.message : t('sync.err.apply'))
     } finally {
       setBusy(false)
     }
@@ -215,37 +217,37 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
     if (target === undefined) return
     try {
       await api.syncDecision(instanceId, target === '__new__' ? '' : target)
-      setMessage('Zuordnung gespeichert. Sie wird beim nächsten Abgleich übernommen. Für eine aktuelle Übersicht neue Vorschau erstellen.')
+      setMessage(t('sync.decisionSaved'))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Zuordnung nicht gespeichert')
+      setError(e instanceof Error ? e.message : t('srv.match_save_failed'))
     }
   }
 
   async function saveFieldMap() {
     try {
       await api.setFieldMap(fieldMapDraft)
-      setMessage('Feldzuordnung gespeichert. Wirkt ab der nächsten Vorschau.')
+      setMessage(t('sync.fieldMapSaved'))
       await loadStatus()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Feldzuordnung nicht gespeichert')
+      setError(e instanceof Error ? e.message : t('sync.err.fieldMap'))
     }
   }
 
   async function restoreFromTrash(id: string) {
     try {
       await api.restoreTrash(id)
-      setMessage('Wiederhergestellt. Das Exemplar gilt jetzt als „nicht bei Discogs“.')
+      setMessage(t('sync.restored'))
       loadTrash()
       onChanged?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Wiederherstellen fehlgeschlagen')
+      setError(e instanceof Error ? e.message : t('sync.err.restore'))
     }
   }
 
   if (!status) {
     return (
       <div className="card">
-        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Discogs-Abgleich</h3>
+        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('sync.title')}</h3>
         {error && <Notice tone="error">{error}</Notice>}
       </div>
     )
@@ -258,171 +260,179 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div>
         <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <RefreshCw size={18} color="var(--accent)" /> Discogs-Abgleich
+          <RefreshCw size={18} color="var(--accent)" /> {t('sync.title')}
         </h3>
         <p style={{ ...muted, marginTop: 2 }}>
-          Liest deine Sammlung und Wantlist von Discogs. Es wird nichts zu Discogs gesendet
-          {status.write_mode === 'off' ? ' (Schreiben ist abgeschaltet)' : status.write_mode === 'dry-run' ? ' (Probelauf: Schreibzugriffe werden nur protokolliert)' : ''}.
+          {t(`sync.intro.${status.write_mode}` as MessageKey)}
         </p>
       </div>
 
-      {!status.connected && <Notice tone="warn">Bitte zuerst oben Discogs verbinden.</Notice>}
+      {!status.connected && <Notice tone="warn">{t('sync.connectFirst')}</Notice>}
 
       {status.connected && (
         <>
           {/* Status */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: '0.9rem' }}>
-              Letzter erfolgreicher Abgleich: <strong>{status.last_success_at ? formatDate(status.last_success_at) : 'noch nie'}</strong>
+              {t('sync.lastSuccess')} <strong>{status.last_success_at ? formatDate(status.last_success_at) : t('sync.never')}</strong>
             </div>
             <div style={muted}>
               {status.auto_enabled
-                ? `Automatisch alle ${status.interval_h} Stunden${status.next_auto_at ? `, nächster ab ${formatDate(status.next_auto_at)}` : ''}.`
-                : 'Der automatische Abgleich startet erst, nachdem du eine Vorschau bestätigt hast.'}
+                ? status.next_auto_at
+                  ? t('sync.autoNext', { h: status.interval_h, next: formatDate(status.next_auto_at) })
+                  : t('sync.auto', { h: status.interval_h })
+                : t('sync.autoAfterConfirm')}
             </div>
             {status.stale && status.last_success_at && (
-              <Notice tone="warn">Die Discogs-Daten sind älter als 6 Stunden. Bitte abgleichen.</Notice>
+              <Notice tone="warn">{t('sync.stale')}</Notice>
             )}
-            {status.last_error && <Notice tone="error">{status.last_error}</Notice>}
+            {status.last_error && <Notice tone="error">{tm(status.last_error)}</Notice>}
             {lr?.status === 'ok' && lr.counts && (
               <div style={muted}>
-                Letzter Lauf ({lr.trigger === 'auto' ? 'automatisch' : 'manuell'}, {formatDate(lr.finished_at)}): {lr.counts.discogs_total} bei Discogs,{' '}
-                {lr.counts.creates} neu, {lr.counts.updates} geändert, {lr.counts.deletes} entfallen, {lr.counts.issues} unklar,{' '}
-                {lr.counts.local_only} nicht bei Discogs.
+                {t('sync.lastRun', {
+                  trigger: t(lr.trigger === 'auto' ? 'sync.trigger.auto' : 'sync.trigger.manual'),
+                  date: formatDate(lr.finished_at),
+                  total: lr.counts.discogs_total,
+                  creates: lr.counts.creates,
+                  updates: lr.counts.updates,
+                  deletes: lr.counts.deletes,
+                  issues: lr.counts.issues,
+                  localOnly: lr.counts.local_only,
+                })}
               </div>
             )}
-            {lr?.delete_blocked && <Notice tone="warn">{lr.delete_blocked} Bitte Vorschau öffnen und bestätigen.</Notice>}
-            {lr?.wants_delete_blocked && <Notice tone="warn">{lr.wants_delete_blocked}</Notice>}
+            {lr?.delete_blocked && <Notice tone="warn">{tm(lr.delete_blocked)} {t('sync.openPreviewConfirm')}</Notice>}
+            {lr?.wants_delete_blocked && <Notice tone="warn">{tm(lr.wants_delete_blocked)}</Notice>}
             {lr?.counts && (lr.counts.pending_confirm || 0) > 0 && (
-              <Notice tone="warn">{lr.counts.pending_confirm} wartende(s) Exemplar(e) lassen sich zuordnen. In der Vorschau bestätigen.</Notice>
+              <Notice tone="warn">{tp('sync.pendingConfirmHint', lr.counts.pending_confirm || 0)}</Notice>
             )}
             {lr?.counts && lr.counts.issues > 0 && (
-              <Notice tone="warn">{lr.counts.issues} unklare Zuordnung(en). In der Vorschau entscheiden.</Notice>
+              <Notice tone="warn">{tp('sync.issuesHint', lr.counts.issues)}</Notice>
             )}
           </div>
 
           {/* Aktionen */}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-primary" style={bigBtn} disabled={running || busy} onClick={() => startPreview('sync')}>
-              Vorschau erstellen
+              {t('sync.createPreview')}
             </button>
             {status.auto_enabled && (
               <button type="button" className="btn btn-secondary" style={bigBtn} disabled={running || busy} onClick={runNow}>
-                Jetzt abgleichen
+                {t('sync.runNow')}
               </button>
             )}
           </div>
           {running && (
             <Notice tone="info">
-              {job?.phase === 'laden' ? 'Lade alle Seiten von Discogs … (höchstens 60 Anfragen pro Minute)' : 'Spiele Änderungen ein …'}
+              {job?.phase === 'laden' ? t('sync.loading') : t('sync.applying')}
             </Notice>
           )}
-          {job?.phase === 'fehler' && <Notice tone="error">{job.error}</Notice>}
+          {job?.phase === 'fehler' && <Notice tone="error">{tm(job.error)}</Notice>}
           {message && <Notice tone="info">{message}</Notice>}
           {error && <Notice tone="error">{error}</Notice>}
 
           {/* Vorschau */}
           {plan && job?.phase === 'vorschau' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 12, borderRadius: 12, border: '1px solid var(--border-strong)' }}>
-              <div style={{ fontWeight: 700 }}>Vorschau: {modeLabels[plan.mode].title}</div>
+              <div style={{ fontWeight: 700 }}>{t('sync.previewOf', { mode: modeTitle(plan.mode) })}</div>
               <div style={{ fontSize: '0.84rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4 }}>
-                <span>Bei Discogs: {plan.discogs_total}</span>
-                <span>Lokal: {plan.local_total}</span>
-                <span>Neu: {plan.creates.length}</span>
-                <span>Geändert: {plan.updates.length}</span>
-                <span>Unverändert: {plan.unchanged}</span>
-                <span>Entfällt: {plan.deletes.length}</span>
-                <span>Nicht bei Discogs: {plan.local_only.length}</span>
-                <span>Unklar: {plan.issues.length}</span>
-                <span>Wartet auf Discogs: {(plan.waiting || []).length}</span>
-                <span>Zu bestätigen: {(plan.pending_confirm || []).length}</span>
+                <span>{t('sync.count.discogs', { n: plan.discogs_total })}</span>
+                <span>{t('sync.count.local', { n: plan.local_total })}</span>
+                <span>{t('sync.count.creates', { n: plan.creates.length })}</span>
+                <span>{t('sync.count.updates', { n: plan.updates.length })}</span>
+                <span>{t('sync.count.unchanged', { n: plan.unchanged })}</span>
+                <span>{t('sync.count.deletes', { n: plan.deletes.length })}</span>
+                <span>{t('sync.count.localOnly', { n: plan.local_only.length })}</span>
+                <span>{t('sync.count.issues', { n: plan.issues.length })}</span>
+                <span>{t('sync.count.waiting', { n: (plan.waiting || []).length })}</span>
+                <span>{t('sync.count.confirm', { n: (plan.pending_confirm || []).length })}</span>
               </div>
               {plan.wants && (
                 <div style={muted}>
-                  Wantlist: {plan.wants.discogs_total} bei Discogs, {plan.wants.creates.length} neu, {plan.wants.updates.length} geändert,{' '}
-                  {plan.wants.deletes.length} entfallen, {plan.wants.local_only} nur lokal.
+                  {t('sync.wantsSummary', {
+                    total: plan.wants.discogs_total,
+                    creates: plan.wants.creates.length,
+                    updates: plan.wants.updates.length,
+                    deletes: plan.wants.deletes.length,
+                    localOnly: plan.wants.local_only,
+                  })}
                 </div>
               )}
               {plan.mode === 'discard' && plan.delete_blocked ? (
-                <Notice tone="error">{plan.delete_blocked}</Notice>
+                <Notice tone="error">{tm(plan.delete_blocked)}</Notice>
               ) : plan.mode === 'discard' && (
                 <Notice tone="error">
-                  Alle {plan.local_total} lokalen Exemplare, {plan.discard_playlists ?? 0} Playlists und {plan.discard_photos ?? 0} Foto-Verweise
-                  werden gelöscht und {plan.discogs_total} Exemplare neu von Discogs eingelesen. Fotodateien, Wantlist, Konto, Einstellungen und
-                  Sicherungen bleiben.
+                  {t('sync.discardSummary', {
+                    local: plan.local_total,
+                    playlists: plan.discard_playlists ?? 0,
+                    photos: plan.discard_photos ?? 0,
+                    discogs: plan.discogs_total,
+                  })}
                 </Notice>
               )}
               {plan.field_map.missing.length > 0 && (
                 <Notice tone="warn">
-                  Discogs-Feld nicht gefunden: {plan.field_map.missing.map((r) => roleLabels[r]).join(', ')}. Diese Werte werden nicht übernommen.
-                  Unten unter „Feldzuordnung“ auswählen.
+                  {t('sync.fieldMissing', { list: plan.field_map.missing.map(roleLabel).join(', ') })}
                 </Notice>
               )}
               {plan.delete_blocked && plan.mode !== 'discard' && (
                 <Notice tone="warn">
-                  {plan.delete_blocked}
+                  {tm(plan.delete_blocked)}
                   {plan.discogs_total > 0 && plan.mode === 'sync' && (
                     <label className="checkbox-row" style={{ marginTop: 6 }}>
                       <input type="checkbox" checked={confirmDeletes} onChange={(e) => setConfirmDeletes(e.target.checked)} />
-                      <span>Ja, diese {plan.deletes.length} Exemplare in den Papierkorb legen</span>
+                      <span>{tp('sync.confirmDeletes', plan.deletes.length)}</span>
                     </label>
                   )}
                 </Notice>
               )}
 
-              <Section title="Wartende Exemplare zuordnen (bitte bestätigen)" count={(plan.pending_confirm || []).length} open>
-                <div style={{ ...muted, fontSize: '0.78rem' }}>
-                  Diese lokal angelegten Exemplare lassen sich eindeutig zuordnen. Dabei würden Zustand oder Notizen mit den Werten von Discogs
-                  überschrieben.
-                </div>
+              <Section title={t('sync.sec.pendingConfirm')} count={(plan.pending_confirm || []).length} open>
+                <div style={{ ...muted, fontSize: '0.78rem' }}>{t('sync.pendingConfirmText')}</div>
                 {(plan.pending_confirm || []).map((pm) => (
                   <Line
                     key={pm.local.item_id}
-                    main={`${pm.local.artist} – ${pm.local.title}${pm.local.shelf_location ? ` (Standort: ${pm.local.shelf_location})` : ''}`}
+                    main={`${pm.local.artist} – ${pm.local.title}${pm.local.shelf_location ? ` (${shelfText(pm.local)})` : ''}`}
                     sub={pm.changes.map((c, i) => (
-                      <div key={i}>
-                        {c.field}: „{c.old || '—'}“ → „{c.new || '—'}“
-                      </div>
+                      <div key={i}>{changeText(c)}</div>
                     ))}
                   />
                 ))}
                 <label className="checkbox-row">
                   <input type="checkbox" checked={confirmPending} onChange={(e) => setConfirmPending(e.target.checked)} />
-                  <span>Ja, zuordnen und überschreiben</span>
+                  <span>{t('sync.confirmPending')}</span>
                 </label>
               </Section>
 
-              <Section title="Unklare Fälle" count={plan.issues.length} open>
+              <Section title={t('sync.sec.issues')} count={plan.issues.length} open>
                 {plan.issues.map((iss) => (
                   <div key={iss.release_id} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 8, background: 'var(--bg-input)' }}>
                     <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>
                       {iss.artist} – {iss.title}{' '}
                       <a href={`https://www.discogs.com/release/${iss.release_id}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.76rem' }}>
-                        Release {iss.release_id} <ExternalLink size={11} />
+                        {t('sync.release', { id: iss.release_id })} <ExternalLink size={11} />
                       </a>
                     </div>
-                    <div style={{ ...muted, fontSize: '0.78rem' }}>Grund: {iss.reason}</div>
+                    <div style={{ ...muted, fontSize: '0.78rem' }}>{t('sync.reason', { reason: tm(iss.reason) })}</div>
                     <div style={{ fontSize: '0.78rem' }}>
-                      Lokal:
+                      {t('sync.localLabel')}
                       {iss.local_items.map((l) => (
                         <div key={l.item_id} style={muted}>
-                          • {l.shelf_location ? <strong style={{ color: 'var(--text)' }}>Standort: {l.shelf_location}</strong> : 'ohne Standort'} ·{' '}
+                          • {l.shelf_location ? <strong style={{ color: 'var(--text)' }}>{shelfText(l)}</strong> : t('sync.noShelf')} ·{' '}
                           {cond(l.media_condition, l.sleeve_condition, l.notes)}
-                          {l.local_data.filter((d) => d !== 'Standort').length > 0 &&
-                            ` · weitere eigene Daten: ${l.local_data.filter((d) => d !== 'Standort').join(', ')}`}
+                          {localDataText(l, true) && ` · ${t('sync.moreOwnData', { list: localDataText(l, true) })}`}
                         </div>
                       ))}
                     </div>
                     {iss.local_items.length === 1 && iss.instances.length > 1 && (
                       <div style={{ ...muted, fontSize: '0.78rem' }}>
-                        Es reicht, dem lokalen Exemplar ein Discogs-Exemplar zuzuordnen. Die übrigen werden beim nächsten Abgleich als weitere
-                        Exemplare neu angelegt.
+                        {t('sync.oneLocalHint')}
                       </div>
                     )}
                     {iss.instances.map((inst) => (
                       <div key={inst.instance_id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ fontSize: '0.78rem' }}>
-                          Discogs-Exemplar {inst.instance_id}, hinzugefügt {formatDate(inst.date_added)}: {cond(inst.media_condition, inst.sleeve_condition, inst.notes)}
+                          {t('sync.discogsCopy', { id: inst.instance_id, date: formatDate(inst.date_added), cond: cond(inst.media_condition, inst.sleeve_condition, inst.notes) })}
                         </div>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <select
@@ -431,14 +441,14 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                             value={decisions[inst.instance_id] ?? ''}
                             onChange={(e) => setDecisions((d) => ({ ...d, [inst.instance_id]: e.target.value }))}
                           >
-                            <option value="">Bitte wählen …</option>
+                            <option value="">{t('common.choose')}</option>
                             {iss.local_items.map((l) => (
                               <option key={l.item_id} value={l.item_id}>
-                                Gehört zu lokalem Exemplar{l.shelf_location ? ` (${l.shelf_location})` : ''}: {cond(l.media_condition, l.sleeve_condition, l.notes)}
-                                {l.local_data.length ? ` (${l.local_data.join(', ')})` : ''}
+                                {t('sync.belongsTo', { shelf: l.shelf_location ? ` (${l.shelf_location})` : '', cond: cond(l.media_condition, l.sleeve_condition, l.notes) })}
+                                {l.local_data.length ? ` (${localDataText(l)})` : ''}
                               </option>
                             ))}
-                            <option value="__new__">Als weiteres Exemplar neu anlegen</option>
+                            <option value="__new__">{t('sync.addAsNew')}</option>
                           </select>
                           <button
                             type="button"
@@ -446,7 +456,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                             disabled={decisions[inst.instance_id] === undefined || decisions[inst.instance_id] === ''}
                             onClick={() => saveDecision(inst.instance_id)}
                           >
-                            Speichern
+                            {t('common.save')}
                           </button>
                         </div>
                       </div>
@@ -455,56 +465,54 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                 ))}
               </Section>
 
-              <Section title={plan.mode === 'discard' ? 'Nur lokal, geht verloren' : 'Nicht bei Discogs (bleiben erhalten)'} count={plan.local_only.length} open={plan.mode !== 'sync'}>
+              <Section title={plan.mode === 'discard' ? t('sync.sec.localLost') : t('sync.sec.localOnly')} count={plan.local_only.length} open={plan.mode !== 'sync'}>
                 {plan.local_only.map((lo) => (
                   <Line
                     key={lo.local.item_id}
                     main={`${lo.local.artist} – ${lo.local.title}`}
-                    sub={`${lo.reason}${lo.local.shelf_location ? ` · Standort: ${lo.local.shelf_location}` : ''}${lo.local.local_data.length ? ` · eigene Daten: ${lo.local.local_data.join(', ')}` : ''}`}
+                    sub={localSub(lo.reason, lo.local)}
                   />
                 ))}
               </Section>
 
-              <Section title="Wartet auf Discogs" count={(plan.waiting || []).length}>
+              <Section title={t('sync.sec.waiting')} count={(plan.waiting || []).length}>
                 {(plan.waiting || []).map((w) => (
                   <Line
                     key={w.local.item_id}
                     main={`${w.local.artist} – ${w.local.title}`}
-                    sub={w.local.shelf_location ? `Standort: ${w.local.shelf_location}` : 'ohne Standort'}
+                    sub={shelfText(w.local) || t('sync.noShelf')}
                   />
                 ))}
               </Section>
 
               {plan.mode !== 'discard' && (
-                <Section title="Entfällt (in den Papierkorb)" count={plan.deletes.length} open>
+                <Section title={t('sync.sec.deletes')} count={plan.deletes.length} open>
                   {plan.deletes.map((d) => (
                     <Line
                       key={d.local.item_id}
                       main={`${d.local.artist} – ${d.local.title}`}
-                      sub={`${d.reason}${d.local.shelf_location ? ` · Standort: ${d.local.shelf_location}` : ''}${d.local.local_data.length ? ` · eigene Daten: ${d.local.local_data.join(', ')}` : ''}`}
+                      sub={localSub(d.reason, d.local)}
                     />
                   ))}
                 </Section>
               )}
 
-              <Section title="Neu" count={plan.creates.length}>
+              <Section title={t('sync.sec.creates')} count={plan.creates.length}>
                 {plan.creates.slice(0, 200).map((c) => (
-                  <Line key={c.instance.instance_id} main={`${c.instance.artist} – ${c.instance.title}`} sub={c.reason} />
+                  <Line key={c.instance.instance_id} main={`${c.instance.artist} – ${c.instance.title}`} sub={tm(c.reason)} />
                 ))}
               </Section>
 
-              <Section title="Geändert" count={plan.updates.length}>
+              <Section title={t('sync.sec.updates')} count={plan.updates.length}>
                 {plan.updates.slice(0, 300).map((u) => (
                   <Line
                     key={u.item_id}
                     main={`${u.artist} – ${u.title}`}
                     sub={
                       <>
-                        {u.match && <div>Zuordnung: {u.match}</div>}
+                        {tm(u.match) && <div>{t('sync.match', { reason: tm(u.match) })}</div>}
                         {(u.changes || []).map((c, i) => (
-                          <div key={i}>
-                            {c.field}: „{c.old || '—'}“ → „{c.new || '—'}“
-                          </div>
+                          <div key={i}>{changeText(c)}</div>
                         ))}
                       </>
                     }
@@ -513,22 +521,22 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
               </Section>
 
               {plan.wants && (
-                <Section title="Wantlist" count={plan.wants.creates.length + plan.wants.updates.length + plan.wants.deletes.length}>
+                <Section title={t('sync.sec.wantlist')} count={plan.wants.creates.length + plan.wants.updates.length + plan.wants.deletes.length}>
                   {plan.wants.creates.map((w) => (
-                    <Line key={'c' + w.release_id} main={`${w.artist} – ${w.title}`} sub="neu" />
+                    <Line key={'c' + w.release_id} main={`${w.artist} – ${w.title}`} sub={t('sync.want.new')} />
                   ))}
                   {plan.wants.updates.map((w) => (
-                    <Line key={'u' + w.item_id} main={`${w.artist} – ${w.title}`} sub={(w.changes || []).map((c) => c.field).join(', ') || 'zugeordnet'} />
+                    <Line key={'u' + w.item_id} main={`${w.artist} – ${w.title}`} sub={(w.changes || []).map((c) => fieldLabel(c.field)).join(', ') || t('sync.want.matched')} />
                   ))}
                   {plan.wants.deletes.map((w) => (
-                    <Line key={'d' + w.item_id} main={`${w.artist} – ${w.title}`} sub={plan.wants?.delete_blocked ? 'würde entfallen (zurückgehalten)' : 'entfällt (Papierkorb)'} />
+                    <Line key={'d' + w.item_id} main={`${w.artist} – ${w.title}`} sub={plan.wants?.delete_blocked ? t('sync.want.held') : t('sync.want.deleted')} />
                   ))}
                 </Section>
               )}
 
               {plan.mode === 'discard' && !plan.delete_blocked && (
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
-                  Zum Bestätigen VERWERFEN eintippen
+                  {t('sync.typeToConfirm', { word: t('sync.discardWord') })}
                   <input className="input" value={confirmWord} onChange={(e) => setConfirmWord(e.target.value)} autoCapitalize="characters" autoComplete="off" />
                 </label>
               )}
@@ -538,39 +546,43 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                   type="button"
                   className={plan.mode === 'sync' ? 'btn btn-primary' : 'btn btn-danger'}
                   style={bigBtn}
-                  disabled={busy || (plan.mode === 'discard' && (confirmWord !== 'VERWERFEN' || Boolean(plan.delete_blocked)))}
+                  disabled={busy || (plan.mode === 'discard' && (confirmWord.trim() !== t('sync.discardWord') || Boolean(plan.delete_blocked)))}
                   onClick={applyPlan}
                 >
-                  {busy ? 'Wird eingespielt …' : modeLabels[plan.mode].apply}
+                  {busy ? t('sync.applyingBtn') : modeApply(plan.mode)}
                 </button>
                 <button type="button" className="btn btn-secondary" style={bigBtn} disabled={busy} onClick={() => setPlan(null)}>
-                  Abbrechen
+                  {t('common.cancel')}
                 </button>
               </div>
-              <div style={{ ...muted, fontSize: '0.76rem' }}>Vor dem Einspielen wird automatisch eine Sicherung angelegt.</div>
+              <div style={{ ...muted, fontSize: '0.76rem' }}>{t('sync.backupBefore')}</div>
             </div>
           )}
 
           {/* Release-Details im Hintergrund */}
           {details && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Release-Details</div>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('sync.details.title')}</div>
               <div style={muted}>
-                {details.fresh} von {details.total} aktuell (jünger als 6 Stunden)
-                {details.missing > 0 ? `, ${details.missing} noch nicht geladen` : ''}
-                {details.failing > 0 ? `, ${details.failing} mit Fehler` : ''}.
-                {details.last_fetch_at ? ` Zuletzt geladen ${formatDate(details.last_fetch_at)}.` : ''}
+                {[
+                  t('sync.details.fresh', { fresh: details.fresh, total: details.total }),
+                  details.missing > 0 ? t('sync.details.missing', { n: details.missing }) : '',
+                  details.failing > 0 ? t('sync.details.failing', { n: details.failing }) : '',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+                .{details.last_fetch_at ? ` ${t('sync.details.lastFetch', { date: formatDate(details.last_fetch_at) })}` : ''}
               </div>
-              <div style={{ ...muted, fontSize: '0.76rem' }}>
-                Land, Format, Tracklist und Barcodes werden laufend erneuert, höchstens 20 Anfragen pro Minute. Suche und Scan haben Vorrang.
-              </div>
+              <div style={{ ...muted, fontSize: '0.76rem' }}>{t('sync.details.text')}</div>
               {details.last_error && (
                 <Notice tone="warn">
-                  Letzter Fehler{details.last_error_at ? ` (${formatDate(details.last_error_at)})` : ''}: {details.last_error}
+                  {details.last_error_at
+                    ? t('sync.lastErrorAt', { date: formatDate(details.last_error_at), error: tm(details.last_error) })
+                    : t('sync.lastError', { error: tm(details.last_error) })}
                 </Notice>
               )}
               <button type="button" className="btn btn-secondary" style={{ minHeight: 44 }} onClick={toggleDetailPause}>
-                {details.paused ? 'Laden fortsetzen' : 'Laden pausieren'}
+                {details.paused ? t('sync.details.resume') : t('sync.details.pause')}
               </button>
             </div>
           )}
@@ -579,25 +591,22 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
           {status.fields.length > 0 && (
             <details open={missing.length > 0} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
               <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', minHeight: 32 }}>
-                Feldzuordnung {missing.length > 0 && <span style={{ color: '#fcd34d' }}>({missing.length} fehlt)</span>}
+                {t('sync.fieldMap.title')} {missing.length > 0 && <span style={{ color: '#fcd34d' }}>{t('sync.fieldMap.missingCount', { n: missing.length })}</span>}
               </summary>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                <div style={muted}>
-                  Welches Discogs-Feld enthält Zustand und Notizen? Standard sind „Media Condition“, „Sleeve Condition“ und „Notes“. Alle
-                  übrigen Discogs-Felder werden ebenfalls angezeigt.
-                </div>
+                <div style={muted}>{t('sync.fieldMap.text')}</div>
                 {(['media', 'sleeve', 'notes'] as const).map((role) => {
                   const current = status.field_map?.[role] || 0
                   return (
                     <label key={role} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
-                      {roleLabels[role]}
-                      {current === 0 && <span style={{ color: '#fcd34d', fontSize: '0.76rem' }}>nicht gefunden</span>}
+                      {roleLabel(role)}
+                      {current === 0 && <span style={{ color: '#fcd34d', fontSize: '0.76rem' }}>{t('sync.fieldMap.notFound')}</span>}
                       <select
                         className="select"
                         value={fieldMapDraft[role] ?? current ?? 0}
                         onChange={(e) => setFieldMapDraft((m) => ({ ...m, [role]: Number(e.target.value) }))}
                       >
-                        <option value={0}>Automatisch über den Namen</option>
+                        <option value={0}>{t('sync.fieldMap.auto')}</option>
                         {status.fields.map((f) => (
                           <option key={f.id} value={f.id}>
                             {f.name}
@@ -608,7 +617,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                   )
                 })}
                 <button type="button" className="btn btn-secondary" style={{ minHeight: 44 }} onClick={saveFieldMap}>
-                  Zuordnung speichern
+                  {t('sync.fieldMap.save')}
                 </button>
               </div>
             </details>
@@ -617,23 +626,23 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
           {/* Papierkorb */}
           <details style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
             <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', minHeight: 32 }}>
-              <Trash2 size={14} style={{ verticalAlign: '-2px' }} /> Papierkorb ({trash.length})
+              <Trash2 size={14} style={{ verticalAlign: '-2px' }} /> {t('sync.trash.title', { n: trash.length })}
             </summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-              <div style={muted}>Gelöschte Exemplare und Wantlist-Einträge bleiben 30 Tage hier.</div>
-              {trash.map((t) => (
-                <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
+              <div style={muted}>{t('sync.trash.text')}</div>
+              {trash.map((item) => (
+                <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
                   <div style={{ flex: 1, minWidth: 0, fontSize: '0.82rem' }}>
                     <div style={{ wordBreak: 'break-word' }}>
-                      {t.kind === 'wantlist_item' ? 'Wantlist: ' : ''}
-                      {t.label}
+                      {item.kind === 'wantlist_item' ? t('sync.trash.wantPrefix') : ''}
+                      {item.label}
                     </div>
                     <div style={{ ...muted, fontSize: '0.74rem' }}>
-                      {t.reason} · gelöscht {formatDate(t.deleted_at)} · endgültig ab {formatDate(t.expires_at)}
+                      {[tm(item.reason), t('sync.trash.dates', { deleted: formatDate(item.deleted_at), expires: formatDate(item.expires_at) })].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-                  <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 36 }} onClick={() => restoreFromTrash(t.id)}>
-                    <RotateCcw size={14} /> Zurück
+                  <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 36 }} onClick={() => restoreFromTrash(item.id)}>
+                    <RotateCcw size={14} /> {t('sync.trash.restore')}
                   </button>
                 </div>
               ))}
@@ -642,23 +651,21 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
 
           {/* Komplett neu einlesen */}
           <details style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', minHeight: 32 }}>Komplett neu aus Discogs einlesen</summary>
+            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', minHeight: 32 }}>{t('sync.reimport.title')}</summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
               <div style={muted}>
-                <strong>Neu einlesen</strong> ersetzt alle Discogs-Daten. Standort, Fotos, Playlists, Abspielzähler und Kaufdaten bleiben, die internen
-                IDs ebenfalls.
+                <strong>{t('sync.mode.reimport')}</strong> {t('sync.reimport.text')}
               </div>
               <button type="button" className="btn btn-secondary" style={{ minHeight: 44 }} disabled={running || busy} onClick={() => startPreview('reimport')}>
-                Neu einlesen (Vorschau)
+                {t('sync.reimport.btn')}
               </button>
               <div style={muted}>
-                <strong>Alles verwerfen</strong> löscht zusätzlich alle lokalen Daten der Sammlung, auch Playlists. Konto, Einstellungen, Discogs-Zugang,
-                Wantlist, Fotodateien und Sicherungen bleiben.
+                <strong>{t('sync.mode.discard')}</strong> {t('sync.discard.text')}
               </div>
               <button type="button" className="btn btn-danger" style={{ minHeight: 44 }} disabled={running || busy} onClick={() => startPreview('discard')}>
-                Alles verwerfen (Vorschau)
+                {t('sync.discard.btn')}
               </button>
-              <div style={{ ...muted, fontSize: '0.76rem' }}>Vor beiden Varianten wird automatisch eine Sicherung angelegt.</div>
+              <div style={{ ...muted, fontSize: '0.76rem' }}>{t('sync.backupBeforeBoth')}</div>
             </div>
           </details>
         </>

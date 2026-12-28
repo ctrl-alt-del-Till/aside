@@ -169,7 +169,7 @@ func (a *App) verifyDiscogsPersonalToken(ctx context.Context, token string) (str
 
 func (a *App) handleDiscogsConnect(w http.ResponseWriter, r *http.Request) {
 	if a.cfg.DiscogsConsumerKey == "" || a.cfg.DiscogsConsumerSecret == "" {
-		writeError(w, http.StatusServiceUnavailable, "Discogs OAuth consumer keys are not configured on the server yet. You can add DISCOGS_CONSUMER_KEY and DISCOGS_CONSUMER_SECRET to .env, or paste a personal Discogs token in Settings.")
+		writeError(w, http.StatusServiceUnavailable, "oauth_not_configured", "Auf dem Server sind keine Discogs-OAuth-Schlüssel eingerichtet (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET). Alternativ ein persönliches Token verwenden.")
 		return
 	}
 	uid := getUserID(r)
@@ -184,7 +184,7 @@ func (a *App) handleDiscogsConnect(w http.ResponseWriter, r *http.Request) {
 
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://api.discogs.com/oauth/request_token", nil)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to build OAuth request")
+		writeError(w, http.StatusInternalServerError, "oauth_failed", "Failed to build OAuth request")
 		return
 	}
 	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
@@ -192,26 +192,27 @@ func (a *App) handleDiscogsConnect(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "Could not reach Discogs: "+err.Error())
+		writeErrorErr(w, http.StatusBadGateway, "discogs_error", err)
 		return
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("Discogs request_token failed (%d): %s", resp.StatusCode, string(body)))
+		log.Printf("Discogs request_token: HTTP %d", resp.StatusCode)
+		writeErrorMsg(w, http.StatusBadGateway, newMsg("discogs_http", fmt.Sprintf("Discogs antwortet mit HTTP %d", resp.StatusCode), "status", resp.StatusCode))
 		return
 	}
 
 	vals, err := url.ParseQuery(string(body))
 	if err != nil || vals.Get("oauth_token") == "" || vals.Get("oauth_token_secret") == "" {
-		writeError(w, http.StatusBadGateway, "Invalid OAuth response from Discogs")
+		writeError(w, http.StatusBadGateway, "oauth_failed", "Invalid OAuth response from Discogs")
 		return
 	}
 
 	reqToken := vals.Get("oauth_token")
 	reqSecretEnc, err := a.cfg.EncryptString(vals.Get("oauth_token_secret"))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Encryption error")
+		writeError(w, http.StatusInternalServerError, "token_encrypt_failed", "Encryption error")
 		return
 	}
 
@@ -223,7 +224,7 @@ func (a *App) handleDiscogsConnect(w http.ResponseWriter, r *http.Request) {
 		ON CONFLICT (request_token) DO UPDATE SET request_secret_enc = EXCLUDED.request_secret_enc, user_id = EXCLUDED.user_id, created_at = NOW()
 	`, reqToken, reqSecretEnc, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to save OAuth state")
+		writeError(w, http.StatusInternalServerError, "oauth_failed", "Failed to save OAuth state")
 		return
 	}
 
@@ -324,7 +325,7 @@ func (a *App) handleDiscogsDisconnect(w http.ResponseWriter, r *http.Request) {
 		WHERE id = $1
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to disconnect Discogs")
+		writeError(w, http.StatusInternalServerError, "discogs_disconnect_failed", "Failed to disconnect Discogs")
 		return
 	}
 	user, _ := a.loadUser(r.Context(), uid)
@@ -508,7 +509,7 @@ func (a *App) handleLookupSearch(w http.ResponseWriter, r *http.Request) {
 	mediaFilter := strings.TrimSpace(r.URL.Query().Get("media_type"))
 
 	if barcode == "" && catno == "" && q == "" {
-		writeError(w, http.StatusBadRequest, "Provide a barcode, catalog/matrix code, or search query")
+		writeError(w, http.StatusBadRequest, "lookup_query_required", "Provide a barcode, catalog/matrix code, or search query")
 		return
 	}
 
@@ -712,7 +713,7 @@ func (a *App) handleLookupSearch(w http.ResponseWriter, r *http.Request) {
 	// Fallback: MusicBrainz public search (works with zero API keys!)
 	results, err := a.searchMusicBrainz(r.Context(), barcode, catno, q)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "Lookup failed: "+err.Error())
+		writeErrorErr(w, http.StatusBadGateway, "lookup_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1127,13 +1128,13 @@ func (a *App) handleLookupDiscogsRelease(w http.ResponseWriter, r *http.Request)
 	uid := getUserID(r)
 	rid, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || rid <= 0 {
-		writeError(w, http.StatusBadRequest, "Invalid Discogs release ID")
+		writeError(w, http.StatusBadRequest, "release_id_invalid", "Invalid Discogs release ID")
 		return
 	}
 	da := a.getDiscogsAuth(r.Context(), uid)
 	detail, err := a.fetchDiscogsReleaseDetail(r.Context(), rid, da)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorErr(w, http.StatusBadGateway, "discogs_error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -1142,26 +1143,26 @@ func (a *App) handleLookupDiscogsRelease(w http.ResponseWriter, r *http.Request)
 func (a *App) handleLookupMusicBrainzRelease(w http.ResponseWriter, r *http.Request) {
 	mbid := strings.TrimSpace(r.PathValue("mbid"))
 	if mbid == "" {
-		writeError(w, http.StatusBadRequest, "Invalid MusicBrainz ID")
+		writeError(w, http.StatusBadRequest, "mb_id_invalid", "Invalid MusicBrainz ID")
 		return
 	}
 	endpoint := fmt.Sprintf("https://musicbrainz.org/ws/2/release/%s?fmt=json&inc=artists+labels+recordings", url.PathEscape(mbid))
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint, nil)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Request error")
+		writeError(w, http.StatusInternalServerError, "request_failed", "Request error")
 		return
 	}
 	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
 	req.Header.Set("Accept", "application/json")
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "MusicBrainz unreachable")
+		writeError(w, http.StatusBadGateway, "mb_failed", "MusicBrainz unreachable")
 		return
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
 	if resp.StatusCode != http.StatusOK {
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("MusicBrainz returned HTTP %d", resp.StatusCode))
+		writeError(w, http.StatusBadGateway, "mb_failed", fmt.Sprintf("MusicBrainz antwortet mit HTTP %d", resp.StatusCode))
 		return
 	}
 
@@ -1191,7 +1192,7 @@ func (a *App) handleLookupMusicBrainzRelease(w http.ResponseWriter, r *http.Requ
 		} `json:"media"`
 	}
 	if err := json.Unmarshal(body, &rel); err != nil {
-		writeError(w, http.StatusBadGateway, "Failed to parse MusicBrainz release")
+		writeError(w, http.StatusBadGateway, "mb_failed", "Failed to parse MusicBrainz release")
 		return
 	}
 
@@ -1337,23 +1338,23 @@ func (a *App) handleRefreshItemValue(w http.ResponseWriter, r *http.Request) {
 	row := a.db.QueryRow(r.Context(), `SELECT `+selectItemCols+` FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid)
 	item, err := scanCollectionRow(row)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Record not found")
+		writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 		return
 	}
 	if item.DiscogsReleaseID == nil || *item.DiscogsReleaseID <= 0 {
-		writeError(w, http.StatusBadRequest, "This record is not linked to a Discogs release ID")
+		writeError(w, http.StatusBadRequest, "record_not_linked", "This record is not linked to a Discogs release ID")
 		return
 	}
 
 	da := a.getDiscogsAuth(r.Context(), uid)
 	if da.Mode == "none" {
-		writeError(w, http.StatusBadRequest, "Connect your Discogs account in Settings to refresh live valuations")
+		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Connect your Discogs account in Settings to refresh live valuations")
 		return
 	}
 
 	detail, err := a.fetchDiscogsReleaseDetail(r.Context(), *item.DiscogsReleaseID, da)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorErr(w, http.StatusBadGateway, "discogs_error", err)
 		return
 	}
 
@@ -1400,7 +1401,7 @@ func (a *App) handleRefreshItemValue(w http.ResponseWriter, r *http.Request) {
 	)
 	updated, err := scanCollectionRow(uRow)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update record from Discogs")
+		writeError(w, http.StatusInternalServerError, "record_discogs_update_failed", "Failed to update record from Discogs")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -1414,25 +1415,25 @@ func (a *App) handleRelinkItem(w http.ResponseWriter, r *http.Request) {
 		DiscogsReleaseID int64 `json:"discogs_release_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.DiscogsReleaseID <= 0 {
-		writeError(w, http.StatusBadRequest, "Valid discogs_release_id is required")
+		writeError(w, http.StatusBadRequest, "release_id_invalid", "Valid discogs_release_id is required")
 		return
 	}
 
 	row := a.db.QueryRow(r.Context(), `SELECT `+selectItemCols+` FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid)
 	item, err := scanCollectionRow(row)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Record not found")
+		writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 		return
 	}
 	if item.DiscogsInstanceID != nil {
-		writeError(w, http.StatusConflict, "Dieses Exemplar ist mit Discogs verknüpft; das Release kommt von Discogs.")
+		writeError(w, http.StatusConflict, "release_from_discogs", "Dieses Exemplar ist mit Discogs verknüpft; das Release kommt von Discogs.")
 		return
 	}
 
 	da := a.getDiscogsAuth(r.Context(), uid)
 	detail, err := a.fetchDiscogsReleaseDetail(r.Context(), req.DiscogsReleaseID, da)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeErrorErr(w, http.StatusBadGateway, "discogs_error", err)
 		return
 	}
 
@@ -1521,7 +1522,7 @@ func (a *App) handleRelinkItem(w http.ResponseWriter, r *http.Request) {
 	updated, err := scanCollectionRow(uRow)
 	if err != nil {
 		log.Printf("handleRelinkItem(%s -> %d) DB error: %v", id, req.DiscogsReleaseID, err)
-		writeError(w, http.StatusInternalServerError, "Failed to switch pressing")
+		writeError(w, http.StatusInternalServerError, "pressing_switch_failed", "Failed to switch pressing")
 		return
 	}
 	a.kickReleaseQueue(r.Context())
@@ -1592,13 +1593,13 @@ func (a *App) handleDiscogsPushPreview(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	da := a.getDiscogsAuth(r.Context(), uid)
 	if (da.Mode != "oauth" && da.Mode != "user_token") || da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "Connect your Discogs account first")
+		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Connect your Discogs account first")
 		return
 	}
 
 	existingReleases, existingMasters, err := a.fetchDiscogsCollectionIDs(r.Context(), da)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "Could not read your Discogs collection: "+err.Error())
+		writeErrorErr(w, http.StatusBadGateway, "discogs_collection_read_failed", err)
 		return
 	}
 
@@ -1609,7 +1610,7 @@ func (a *App) handleDiscogsPushPreview(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at DESC
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to query vault")
+		writeError(w, http.StatusInternalServerError, "collection_query_failed", "Failed to query vault")
 		return
 	}
 	defer rows.Close()
@@ -1806,7 +1807,7 @@ func (a *App) handleDiscogsAudit(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	da := a.getDiscogsAuth(r.Context(), uid)
 	if (da.Mode != "oauth" && da.Mode != "user_token") || da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "Connect your Discogs account first")
+		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Connect your Discogs account first")
 		return
 	}
 
@@ -1831,7 +1832,7 @@ func (a *App) handleDiscogsAudit(w http.ResponseWriter, r *http.Request) {
 		body, code, err := a.discogsRequest(r.Context(), http.MethodGet, endpoint, da)
 		if err != nil || code != http.StatusOK {
 			if page == 1 {
-				writeError(w, http.StatusBadGateway, fmt.Sprintf("Could not read Discogs collection (HTTP %d)", code))
+				writeErrorMsg(w, http.StatusBadGateway, newMsg("discogs_http", fmt.Sprintf("Discogs antwortet mit HTTP %d", code), "status", code))
 				return
 			}
 			break
@@ -1855,7 +1856,7 @@ func (a *App) handleDiscogsAudit(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.Unmarshal(body, &resp); err != nil {
 			if page == 1 {
-				writeError(w, http.StatusBadGateway, "Failed to parse Discogs response")
+				writeError(w, http.StatusBadGateway, "discogs_collection_read_failed", "Failed to parse Discogs response")
 				return
 			}
 			break
@@ -1996,7 +1997,7 @@ func (a *App) handleListArtists(w http.ResponseWriter, r *http.Request) {
 		ORDER BY COALESCE(NULLIF(LOWER(MAX(NULLIF(artist_sort, ''))), ''), REGEXP_REPLACE(LOWER(artist), '^(the|a|an)\s+', '')) ASC
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load artists")
+		writeError(w, http.StatusInternalServerError, "artists_load_failed", "Failed to load artists")
 		return
 	}
 	defer rows.Close()
@@ -2018,7 +2019,7 @@ func (a *App) handleSetArtistSort(w http.ResponseWriter, r *http.Request) {
 		ArtistSort string `json:"artist_sort"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Artist) == "" {
-		writeError(w, http.StatusBadRequest, "Artist is required")
+		writeError(w, http.StatusBadRequest, "artist_required", "Artist is required")
 		return
 	}
 	artist := strings.TrimSpace(req.Artist)
@@ -2029,7 +2030,7 @@ func (a *App) handleSetArtistSort(w http.ResponseWriter, r *http.Request) {
 		WHERE user_id = $2 AND LOWER(artist) = LOWER($3)
 	`, sortVal, uid, artist)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update artist sort")
+		writeError(w, http.StatusInternalServerError, "artist_sort_failed", "Failed to update artist sort")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -2111,7 +2112,7 @@ func (a *App) handleAutoDetectSurnames(w http.ResponseWriter, r *http.Request) {
 		ORDER BY artist ASC
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to query artists")
+		writeError(w, http.StatusInternalServerError, "artists_load_failed", "Failed to query artists")
 		return
 	}
 	var candidates []string

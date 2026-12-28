@@ -341,36 +341,36 @@ func diffOwned(o, n ownedFields) []fieldChange {
 			ch = append(ch, fieldChange{field, a, b})
 		}
 	}
-	add("Künstler", o.Artist, n.Artist)
-	add("Titel", o.Title, n.Title)
-	add("Jahr", fmtIntPtr(o.ReleaseYear), fmtIntPtr(n.ReleaseYear))
-	add("Label", o.Label, n.Label)
-	add("Katalognummer", o.CatalogNumber, n.CatalogNumber)
-	add("Medium", o.MediaType, n.MediaType)
-	add("Anzahl Tonträger", strconv.Itoa(o.DiscCount), strconv.Itoa(n.DiscCount))
-	add("Größe", o.VinylSize, n.VinylSize)
-	add("Format", o.ReleaseFormat, n.ReleaseFormat)
-	add("Drehzahl", o.RPM, n.RPM)
-	add("Formatdetails", o.FormatDetails, n.FormatDetails)
+	add("artist", o.Artist, n.Artist)
+	add("title", o.Title, n.Title)
+	add("year", fmtIntPtr(o.ReleaseYear), fmtIntPtr(n.ReleaseYear))
+	add("label", o.Label, n.Label)
+	add("catalog_number", o.CatalogNumber, n.CatalogNumber)
+	add("media_type", o.MediaType, n.MediaType)
+	add("disc_count", strconv.Itoa(o.DiscCount), strconv.Itoa(n.DiscCount))
+	add("vinyl_size", o.VinylSize, n.VinylSize)
+	add("release_format", o.ReleaseFormat, n.ReleaseFormat)
+	add("rpm", o.RPM, n.RPM)
+	add("format_details", o.FormatDetails, n.FormatDetails)
 	if !listEq(o.Genres, n.Genres) {
-		ch = append(ch, fieldChange{"Genres", fmtList(o.Genres), fmtList(n.Genres)})
+		ch = append(ch, fieldChange{"genres", fmtList(o.Genres), fmtList(n.Genres)})
 	}
 	if !listEq(o.Styles, n.Styles) {
-		ch = append(ch, fieldChange{"Stile", fmtList(o.Styles), fmtList(n.Styles)})
+		ch = append(ch, fieldChange{"styles", fmtList(o.Styles), fmtList(n.Styles)})
 	}
-	add("Cover", o.CoverURL, n.CoverURL)
-	add("Vorschaubild", o.ThumbURL, n.ThumbURL)
-	add("Discogs-Release-ID", fmtInt64Ptr(o.ReleaseID), fmtInt64Ptr(n.ReleaseID))
-	add("Discogs-Master-ID", fmtInt64Ptr(o.MasterID), fmtInt64Ptr(n.MasterID))
-	add("Discogs-URL", o.DiscogsURL, n.DiscogsURL)
-	add("Discogs-Instanz-ID", fmtInt64Ptr(o.InstanceID), fmtInt64Ptr(n.InstanceID))
-	add("Discogs-Ordner", fmtIntPtr(o.FolderID), fmtIntPtr(n.FolderID))
-	add("Bewertung", fmtIntPtr(o.Rating), fmtIntPtr(n.Rating))
-	add("Bei Discogs hinzugefügt", fmtTimePtr(o.DateAdded), fmtTimePtr(n.DateAdded))
-	add("Discogs-Felder", fmtMap(o.Fields), fmtMap(n.Fields))
-	add("Zustand Tonträger", o.MediaCondition, n.MediaCondition)
-	add("Zustand Hülle", o.SleeveCondition, n.SleeveCondition)
-	add("Notizen", o.Notes, n.Notes)
+	add("cover", o.CoverURL, n.CoverURL)
+	add("thumb", o.ThumbURL, n.ThumbURL)
+	add("discogs_release_id", fmtInt64Ptr(o.ReleaseID), fmtInt64Ptr(n.ReleaseID))
+	add("discogs_master_id", fmtInt64Ptr(o.MasterID), fmtInt64Ptr(n.MasterID))
+	add("discogs_url", o.DiscogsURL, n.DiscogsURL)
+	add("discogs_instance_id", fmtInt64Ptr(o.InstanceID), fmtInt64Ptr(n.InstanceID))
+	add("discogs_folder", fmtIntPtr(o.FolderID), fmtIntPtr(n.FolderID))
+	add("rating", fmtIntPtr(o.Rating), fmtIntPtr(n.Rating))
+	add("discogs_date_added", fmtTimePtr(o.DateAdded), fmtTimePtr(n.DateAdded))
+	add("discogs_fields", fmtMap(o.Fields), fmtMap(n.Fields))
+	add("media_condition", o.MediaCondition, n.MediaCondition)
+	add("sleeve_condition", o.SleeveCondition, n.SleeveCondition)
+	add("notes", o.Notes, n.Notes)
 	return ch
 }
 
@@ -381,20 +381,20 @@ func diffWant(o, n wantOwned) []fieldChange {
 			ch = append(ch, fieldChange{field, a, b})
 		}
 	}
-	add("Künstler", o.Artist, n.Artist)
-	add("Titel", o.Title, n.Title)
-	add("Jahr", fmtIntPtr(o.ReleaseYear), fmtIntPtr(n.ReleaseYear))
-	add("Label", o.Label, n.Label)
-	add("Katalognummer", o.CatalogNumber, n.CatalogNumber)
-	add("Formatdetails", o.FormatDetails, n.FormatDetails)
-	add("Medium", o.MediaType, n.MediaType)
-	add("Cover", o.CoverURL, n.CoverURL)
-	add("Vorschaubild", o.ThumbURL, n.ThumbURL)
-	add("Discogs-Master-ID", fmtInt64Ptr(o.MasterID), fmtInt64Ptr(n.MasterID))
-	add("Discogs-URL", o.DiscogsURL, n.DiscogsURL)
-	add("Discogs-Notizen", o.Notes, n.Notes)
-	add("Bewertung", fmtIntPtr(o.Rating), fmtIntPtr(n.Rating))
-	add("Bei Discogs hinzugefügt", fmtTimePtr(o.DateAdded), fmtTimePtr(n.DateAdded))
+	add("artist", o.Artist, n.Artist)
+	add("title", o.Title, n.Title)
+	add("year", fmtIntPtr(o.ReleaseYear), fmtIntPtr(n.ReleaseYear))
+	add("label", o.Label, n.Label)
+	add("catalog_number", o.CatalogNumber, n.CatalogNumber)
+	add("format_details", o.FormatDetails, n.FormatDetails)
+	add("media_type", o.MediaType, n.MediaType)
+	add("cover", o.CoverURL, n.CoverURL)
+	add("thumb", o.ThumbURL, n.ThumbURL)
+	add("discogs_master_id", fmtInt64Ptr(o.MasterID), fmtInt64Ptr(n.MasterID))
+	add("discogs_url", o.DiscogsURL, n.DiscogsURL)
+	add("discogs_notes", o.Notes, n.Notes)
+	add("rating", fmtIntPtr(o.Rating), fmtIntPtr(n.Rating))
+	add("discogs_date_added", fmtTimePtr(o.DateAdded), fmtTimePtr(n.DateAdded))
 	return ch
 }
 
@@ -425,7 +425,7 @@ type localSummary struct {
 
 type planCreate struct {
 	Instance instanceSummary `json:"instance"`
-	Reason   string          `json:"reason"`
+	Reason   msg             `json:"reason"`
 	idx      int
 }
 
@@ -434,19 +434,19 @@ type planUpdate struct {
 	InstanceID int64         `json:"instance_id"`
 	Artist     string        `json:"artist"`
 	Title      string        `json:"title"`
-	Match      string        `json:"match"` // Grund der Zuordnung, leer bei bekannter instance_id
+	Match      msg           `json:"match"` // Grund der Zuordnung, leer bei bekannter instance_id
 	Changes    []fieldChange `json:"changes"`
 	newOwned   ownedFields
 }
 
 type planDelete struct {
 	Local  localSummary `json:"local"`
-	Reason string       `json:"reason"`
+	Reason msg          `json:"reason"`
 }
 
 type planLocalOnly struct {
 	Local  localSummary `json:"local"`
-	Reason string       `json:"reason"`
+	Reason msg          `json:"reason"`
 	New    bool         `json:"new"` // wird in diesem Lauf neu als „nicht bei Discogs“ markiert
 }
 
@@ -463,7 +463,7 @@ type planIssue struct {
 	ReleaseID  int64             `json:"release_id"`
 	Artist     string            `json:"artist"`
 	Title      string            `json:"title"`
-	Reason     string            `json:"reason"`
+	Reason     msg               `json:"reason"`
 	Instances  []instanceSummary `json:"instances"`
 	LocalItems []localSummary    `json:"local_items"`
 }
@@ -497,7 +497,7 @@ type wantPlan struct {
 	Deletes       []planWantDelete `json:"deletes"`
 	LocalOnly     int              `json:"local_only"`
 	Unchanged     int              `json:"unchanged"`
-	DeleteBlocked string           `json:"delete_blocked"`
+	DeleteBlocked *msg             `json:"delete_blocked"`
 	DiscogsTotal  int              `json:"discogs_total"`
 }
 
@@ -517,7 +517,7 @@ type syncPlan struct {
 	// PendingConfirm: eindeutige Zuordnungen wartender Exemplare, die Zustand
 	// oder Notizen überschreiben würden; zurückgehalten bis zur Bestätigung
 	PendingConfirm []planPendingMatch `json:"pending_confirm"`
-	DeleteBlocked  string             `json:"delete_blocked"` // Grund, warum Löschungen zurückgehalten werden
+	DeleteBlocked  *msg               `json:"delete_blocked"` // Grund, warum Löschungen zurückgehalten werden
 	FieldMap       resolvedFieldMap   `json:"field_map"`
 	Wants          *wantPlan          `json:"wants,omitempty"`
 	// Nur für „Alles verwerfen“
@@ -589,19 +589,19 @@ func computePlan(in planInput) *syncPlan {
 
 	if in.Mode == syncModeDiscard {
 		for i := range insts {
-			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[i], fm), Reason: "neu eingelesen", idx: i})
+			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[i], fm), Reason: newMsg("reason_reimported", "neu eingelesen"), idx: i})
 		}
 		for i := range in.Local {
 			l := &in.Local[i]
-			p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: "alles verwerfen"})
+			p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: newMsg("reason_discard_all", "alles verwerfen")})
 			if l.Owned.InstanceID == nil {
-				p.LocalOnly = append(p.LocalOnly, planLocalOnly{Local: summarizeLocal(l), Reason: "nur lokal, geht verloren"})
+				p.LocalOnly = append(p.LocalOnly, planLocalOnly{Local: summarizeLocal(l), Reason: newMsg("reason_local_lost", "nur lokal, geht verloren")})
 			}
 		}
 		p.DiscardPlaylists = in.Playlists
 		p.DiscardPhotos = in.Photos
 		if len(insts) == 0 && len(in.Local) > 0 {
-			p.DeleteBlocked = discardEmptyMessage
+			p.DeleteBlocked = &msg{Code: "discard_empty", Text: discardEmptyMessage}
 		}
 		p.Fingerprint = fingerprintPlan(p)
 		return p
@@ -619,13 +619,13 @@ func computePlan(in planInput) *syncPlan {
 	pairedLocal := map[string]bool{}
 	forcedCreate := map[int]bool{}
 
-	pair := func(l *localItem, idx int, reason string) {
+	pair := func(l *localItem, idx int, reason msg) {
 		usedInst[idx] = true
 		pairedLocal[l.ID] = true
 		cur := l.Owned
 		n := ownedFromInstance(insts[idx], fm, &cur)
 		ch := diffOwned(l.Owned, n)
-		if len(ch) == 0 && reason == "" {
+		if len(ch) == 0 && reason.IsZero() {
 			p.Unchanged++
 			return
 		}
@@ -642,7 +642,7 @@ func computePlan(in planInput) *syncPlan {
 			continue
 		}
 		if idx, ok := instIdx[*l.Owned.InstanceID]; ok && !usedInst[idx] {
-			pair(l, idx, "")
+			pair(l, idx, msg{})
 		}
 	}
 
@@ -667,7 +667,7 @@ func computePlan(in planInput) *syncPlan {
 		if l == nil || pairedLocal[l.ID] {
 			continue
 		}
-		pair(l, idx, "manuell zugeordnet")
+		pair(l, idx, newMsg("match_manual", "manuell zugeordnet"))
 	}
 
 	// 3. Übrige nach Release gruppieren
@@ -677,7 +677,7 @@ func computePlan(in planInput) *syncPlan {
 			continue
 		}
 		if forcedCreate[i] {
-			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(x, fm), Reason: "manuell als neues Exemplar bestätigt", idx: i})
+			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(x, fm), Reason: newMsg("reason_manual_new", "manuell als neues Exemplar bestätigt"), idx: i})
 			usedInst[i] = true
 			continue
 		}
@@ -690,11 +690,11 @@ func computePlan(in planInput) *syncPlan {
 			continue
 		}
 		if l.KeepLocal && l.Owned.InstanceID == nil {
-			p.addLocalOnly(l, "dauerhaft nur lokal")
+			p.addLocalOnly(l, newMsg("reason_keep_local", "dauerhaft nur lokal"))
 			continue
 		}
 		if l.Owned.ReleaseID == nil || *l.Owned.ReleaseID <= 0 {
-			p.addLocalOnly(l, "ohne Discogs-Release-ID")
+			p.addLocalOnly(l, newMsg("reason_no_release", "ohne Discogs-Release-ID"))
 			continue
 		}
 		remLocal[*l.Owned.ReleaseID] = append(remLocal[*l.Owned.ReleaseID], l)
@@ -733,7 +733,7 @@ func computePlan(in planInput) *syncPlan {
 
 		if len(L) == 0 {
 			for _, idx := range D {
-				p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[idx], fm), Reason: "neu bei Discogs", idx: idx})
+				p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[idx], fm), Reason: newMsg("reason_new_at_discogs", "neu bei Discogs"), idx: idx})
 			}
 			continue
 		}
@@ -797,7 +797,7 @@ func computePlan(in planInput) *syncPlan {
 					if others != 1 {
 						continue
 					}
-					pair(l, cands[0], "Zustand und Notizen stimmen überein")
+					pair(l, cands[0], newMsg("match_condition_notes", "Zustand und Notizen stimmen überein"))
 					take(cands[0])
 					eligible = append(eligible[:k], eligible[k+1:]...)
 					changed = true
@@ -815,7 +815,7 @@ func computePlan(in planInput) *syncPlan {
 			}
 		}
 
-		issueReason := ""
+		var issueReason msg
 		switch {
 		case len(withData) == 0:
 			// b) Ohne lokale Daten: neuestes Exemplar nehmen (wie der alte Import)
@@ -824,24 +824,25 @@ func computePlan(in planInput) *syncPlan {
 					break
 				}
 				idx := remainD[0]
-				pair(l, idx, "keine eigenen lokalen Daten – neuestes Exemplar bei Discogs")
+				pair(l, idx, newMsg("match_newest", "keine eigenen lokalen Daten – neuestes Exemplar bei Discogs"))
 				take(idx)
 				noData = noData[1:]
 			}
 		case len(withData) == 1 && len(noData) == 0 && len(remainD) == 1:
-			pair(withData[0], remainD[0], "einziges Exemplar dieses Release")
+			pair(withData[0], remainD[0], newMsg("match_only_copy", "einziges Exemplar dieses Release"))
 			remainD = nil
 			withData = nil
 		default:
 			if len(remainD) > 0 {
-				issueReason = fmt.Sprintf("%d Exemplar(e) bei Discogs, %d lokal, davon %d mit eigenen Daten; Zustand und Notizen passen nicht eindeutig", len(remainD), len(withData)+len(noData), len(withData))
+				issueReason = newMsg("issue_ambiguous", fmt.Sprintf("%d Exemplar(e) bei Discogs, %d lokal, davon %d mit eigenen Daten; Zustand und Notizen passen nicht eindeutig", len(remainD), len(withData)+len(noData), len(withData)),
+					"discogs", len(remainD), "local", len(withData)+len(noData), "with_data", len(withData))
 			}
 		}
 
 		// Wartende lokale Exemplare: nur eindeutig automatisch zuordnen
 		// (gleich viele wartende wie neue Discogs-Exemplare, alle Discogs-
 		// Exemplare nach den lokalen angelegt). Sonst vorschlagen.
-		if issueReason == "" && len(pending) > 0 && len(remainD) > 0 {
+		if issueReason.IsZero() && len(pending) > 0 && len(remainD) > 0 {
 			if ok, pairs := pendingPairs(pending, remainD, insts); ok {
 				var held []planPendingMatch
 				for _, pr := range pairs {
@@ -856,19 +857,20 @@ func computePlan(in planInput) *syncPlan {
 					continue
 				}
 				for _, pr := range pairs {
-					pair(pr.l, pr.idx, "wartete auf Discogs, eindeutig zugeordnet")
+					pair(pr.l, pr.idx, newMsg("match_pending", "wartete auf Discogs, eindeutig zugeordnet"))
 				}
 				remainD, pending = nil, nil
 			} else {
-				issueReason = fmt.Sprintf("%d lokale(s) Exemplar(e) warten auf Discogs, %d neue bei Discogs. Anzahl oder Reihenfolge passt nicht eindeutig.", len(pending), len(remainD))
+				issueReason = newMsg("issue_pending_ambiguous", fmt.Sprintf("%d lokale(s) Exemplar(e) warten auf Discogs, %d neue bei Discogs. Anzahl oder Reihenfolge passt nicht eindeutig.", len(pending), len(remainD)),
+					"pending", len(pending), "discogs", len(remainD))
 			}
 		}
 
-		if issueReason == "" && len(flagged) > 0 && len(remainD) > 0 {
-			issueReason = "Lokales Exemplar ist als „nicht bei Discogs“ markiert, dieses Release gibt es jetzt bei Discogs. Zuordnen oder als neues Exemplar anlegen?"
+		if issueReason.IsZero() && len(flagged) > 0 && len(remainD) > 0 {
+			issueReason = newMsg("issue_flagged", "Lokales Exemplar ist als „nicht bei Discogs“ markiert, dieses Release gibt es jetzt bei Discogs. Zuordnen oder als neues Exemplar anlegen?")
 		}
 
-		if issueReason != "" {
+		if !issueReason.IsZero() {
 			iss := planIssue{ReleaseID: rel, Reason: issueReason, Instances: []instanceSummary{}, LocalItems: []localSummary{}}
 			for _, idx := range remainD {
 				s := summarizeInstance(insts[idx], fm)
@@ -886,7 +888,7 @@ func computePlan(in planInput) *syncPlan {
 
 		// Übrige Discogs-Exemplare neu anlegen, übrige lokale behandeln
 		for _, idx := range remainD {
-			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[idx], fm), Reason: "weiteres Exemplar bei Discogs", idx: idx})
+			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[idx], fm), Reason: newMsg("reason_another_copy", "weiteres Exemplar bei Discogs"), idx: idx})
 		}
 		for _, group := range [][]*localItem{withData, noData, flagged, pending} {
 			for _, l := range group {
@@ -899,9 +901,10 @@ func computePlan(in planInput) *syncPlan {
 	if len(p.Deletes) > 0 {
 		switch {
 		case len(insts) == 0:
-			p.DeleteBlocked = "Discogs meldet 0 Exemplare. Es wird nichts automatisch gelöscht."
+			p.DeleteBlocked = &msg{Code: "delete_blocked_empty", Text: "Discogs meldet 0 Exemplare. Es wird nichts automatisch gelöscht."}
 		case in.Mode == syncModeSync && len(p.Deletes) > maxAutoDeletes && !in.ConfirmDeletes:
-			p.DeleteBlocked = fmt.Sprintf("%d Exemplare würden gelöscht. Mehr als %d auf einmal nur nach Bestätigung.", len(p.Deletes), maxAutoDeletes)
+			m := newMsg("delete_blocked_many", fmt.Sprintf("%d Exemplare würden gelöscht. Mehr als %d auf einmal nur nach Bestätigung.", len(p.Deletes), maxAutoDeletes), "count", len(p.Deletes), "max", maxAutoDeletes)
+			p.DeleteBlocked = &m
 		}
 	}
 
@@ -914,11 +917,11 @@ func computePlan(in planInput) *syncPlan {
 func (p *syncPlan) leaveLocal(l *localItem) {
 	switch {
 	case l.Owned.InstanceID != nil:
-		p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: "bei Discogs nicht mehr vorhanden"})
+		p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: newMsg("reason_gone_at_discogs", "bei Discogs nicht mehr vorhanden")})
 	case l.PendingSince != nil:
-		p.Waiting = append(p.Waiting, planLocalOnly{Local: summarizeLocal(l), Reason: "wartet auf Discogs"})
+		p.Waiting = append(p.Waiting, planLocalOnly{Local: summarizeLocal(l), Reason: newMsg("reason_pending", "wartet auf Discogs")})
 	default:
-		p.addLocalOnly(l, "nicht bei Discogs")
+		p.addLocalOnly(l, newMsg("reason_not_at_discogs", "nicht bei Discogs"))
 	}
 }
 
@@ -979,13 +982,13 @@ func pendingOverwrites(l *localItem, in dcInstance, fm resolvedFieldMap) []field
 			ch = append(ch, fieldChange{field, old, nw})
 		}
 	}
-	add("Zustand Tonträger", l.Owned.MediaCondition, n.MediaCondition)
-	add("Zustand Hülle", l.Owned.SleeveCondition, n.SleeveCondition)
-	add("Notizen", l.Owned.Notes, n.Notes)
+	add("media_condition", l.Owned.MediaCondition, n.MediaCondition)
+	add("sleeve_condition", l.Owned.SleeveCondition, n.SleeveCondition)
+	add("notes", l.Owned.Notes, n.Notes)
 	return ch
 }
 
-func (p *syncPlan) addLocalOnly(l *localItem, reason string) {
+func (p *syncPlan) addLocalOnly(l *localItem, reason msg) {
 	p.LocalOnly = append(p.LocalOnly, planLocalOnly{Local: summarizeLocal(l), Reason: reason, New: l.LocalOnlySince == nil})
 }
 
@@ -1036,9 +1039,10 @@ func computeWantPlan(in planInput) *wantPlan {
 	if len(wp.Deletes) > 0 {
 		switch {
 		case len(in.Snap.Wants) == 0:
-			wp.DeleteBlocked = "Discogs meldet eine leere Wantlist. Es wird nichts automatisch gelöscht."
+			wp.DeleteBlocked = &msg{Code: "want_delete_blocked_empty", Text: "Discogs meldet eine leere Wantlist. Es wird nichts automatisch gelöscht."}
 		case in.Mode == syncModeSync && len(wp.Deletes) > maxAutoDeletes && !in.ConfirmDeletes:
-			wp.DeleteBlocked = fmt.Sprintf("%d Wantlist-Einträge würden gelöscht. Mehr als %d auf einmal nur nach Bestätigung.", len(wp.Deletes), maxAutoDeletes)
+			m := newMsg("want_delete_blocked_many", fmt.Sprintf("%d Wantlist-Einträge würden gelöscht. Mehr als %d auf einmal nur nach Bestätigung.", len(wp.Deletes), maxAutoDeletes), "count", len(wp.Deletes), "max", maxAutoDeletes)
+			wp.DeleteBlocked = &m
 		}
 	}
 	return wp
@@ -1063,7 +1067,7 @@ func fingerprintPlan(p *syncPlan) string {
 // hasChanges: Würde das Einspielen etwas ändern?
 func (p *syncPlan) changeCount() int {
 	n := len(p.Creates) + len(p.Updates)
-	if p.DeleteBlocked == "" {
+	if p.DeleteBlocked == nil {
 		n += len(p.Deletes)
 	}
 	for _, lo := range p.LocalOnly {
@@ -1073,7 +1077,7 @@ func (p *syncPlan) changeCount() int {
 	}
 	if p.Wants != nil {
 		n += len(p.Wants.Creates) + len(p.Wants.Updates)
-		if p.Wants.DeleteBlocked == "" {
+		if p.Wants.DeleteBlocked == nil {
 			n += len(p.Wants.Deletes)
 		}
 	}

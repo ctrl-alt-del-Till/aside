@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -102,12 +101,12 @@ func (a *App) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := a.extractToken(r)
 		if token == "" {
-			writeError(w, http.StatusUnauthorized, "Authentication required")
+			writeError(w, http.StatusUnauthorized, "auth_required", "Authentication required")
 			return
 		}
 		uid, err := a.parseJWT(token)
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "Session expired or invalid")
+			writeError(w, http.StatusUnauthorized, "session_invalid", "Session expired or invalid")
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxUserID, uid)
@@ -125,14 +124,14 @@ func (a *App) loadUser(ctx context.Context, userID string) (*User, error) {
 	var oauthTokenEnc, personalTokenEnc string
 	var foldersJSON, locationsJSON []byte
 	err := a.db.QueryRow(ctx, `
-		SELECT id, email, COALESCE(email_verified, TRUE), username, currency, COALESCE(is_admin, FALSE), COALESCE(discogs_username, ''),
+		SELECT id, email, COALESCE(email_verified, TRUE), username, currency, locale, COALESCE(is_admin, FALSE), COALESCE(discogs_username, ''),
 		       COALESCE(discogs_oauth_token_enc, ''), COALESCE(discogs_personal_token_enc, ''),
 		       discogs_connected_at, COALESCE(public_share_enabled, FALSE), COALESCE(public_for_sale_enabled, FALSE), COALESCE(public_share_slug, ''),
 		       COALESCE(custom_folders, '[]'::jsonb), COALESCE(custom_locations, '[]'::jsonb), COALESCE(default_folder, ''),
 		       created_at
 		FROM users WHERE id = $1
 	`, userID).Scan(
-		&u.ID, &u.Email, &u.EmailVerified, &u.Username, &u.Currency, &u.IsAdmin, &u.DiscogsUsername,
+		&u.ID, &u.Email, &u.EmailVerified, &u.Username, &u.Currency, &u.Locale, &u.IsAdmin, &u.DiscogsUsername,
 		&oauthTokenEnc, &personalTokenEnc, &u.DiscogsConnectedAt,
 		&u.PublicShareEnabled, &u.PublicForSaleEnabled, &u.PublicShareSlug, &foldersJSON, &locationsJSON, &u.DefaultFolder, &u.CreatedAt,
 	)
@@ -169,53 +168,58 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 		Currency string `json:"currency"`
+		Locale   string `json:"locale"` // Sprache der Anmeldeseite, gilt danach im Konto
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
+	}
+	locale := ""
+	if req.Locale == "de" || req.Locale == "en" {
+		locale = req.Locale
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	username := strings.TrimSpace(req.Username)
 	if email == "" || !strings.Contains(email, "@") {
-		writeError(w, http.StatusBadRequest, "Valid email address is required")
+		writeError(w, http.StatusBadRequest, "email_invalid", "Valid email address is required")
 		return
 	}
 	if username == "" {
 		username = strings.Split(email, "@")[0]
 	}
 	if len(req.Password) < 8 {
-		writeError(w, http.StatusBadRequest, "Password must be at least 8 characters")
+		writeError(w, http.StatusBadRequest, "password_too_short", "Password must be at least 8 characters")
 		return
 	}
 	currency := normalizeCurrency(req.Currency)
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to secure password")
+		writeError(w, http.StatusInternalServerError, "password_hash_failed", "Failed to secure password")
 		return
 	}
 
 	var userID string
 	err = a.db.QueryRow(r.Context(), `
-		INSERT INTO users (email, email_verified, username, password_hash, currency)
-		VALUES ($1, FALSE, $2, $3, $4)
+		INSERT INTO users (email, email_verified, username, password_hash, currency, locale)
+		VALUES ($1, FALSE, $2, $3, $4, $5)
 		RETURNING id
-	`, email, username, string(hash), currency).Scan(&userID)
+	`, email, username, string(hash), currency, locale).Scan(&userID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			writeError(w, http.StatusConflict, "An account with that email already exists")
+			writeError(w, http.StatusConflict, "email_taken", "An account with that email already exists")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Could not create account")
+		writeError(w, http.StatusInternalServerError, "account_create_failed", "Could not create account")
 		return
 	}
 
-	a.sendWelcomeEmailAsync(userID, email, username)
+	a.sendWelcomeEmailAsync(userID, email, username, normalizeLocale(locale))
 
 	token, err := a.generateJWT(userID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to issue session token")
+		writeError(w, http.StatusInternalServerError, "session_issue_failed", "Failed to issue session token")
 		return
 	}
 	a.setAuthCookie(w, r, token)
@@ -232,12 +236,12 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if email == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "Email and password are required")
+		writeError(w, http.StatusBadRequest, "login_missing", "Email and password are required")
 		return
 	}
 
@@ -245,21 +249,21 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	err := a.db.QueryRow(r.Context(), `SELECT id, password_hash FROM users WHERE email = $1`, email).Scan(&userID, &hash)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusUnauthorized, "Invalid email or password")
+			writeError(w, http.StatusUnauthorized, "login_invalid", "Invalid email or password")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Login failed")
+		writeError(w, http.StatusInternalServerError, "login_failed", "Login failed")
 		return
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
-		writeError(w, http.StatusUnauthorized, "Invalid email or password")
+		writeError(w, http.StatusUnauthorized, "login_invalid", "Invalid email or password")
 		return
 	}
 
 	token, err := a.generateJWT(userID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to issue session token")
+		writeError(w, http.StatusInternalServerError, "session_issue_failed", "Failed to issue session token")
 		return
 	}
 	a.setAuthCookie(w, r, token)
@@ -278,7 +282,7 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 	user, err := a.loadUser(r.Context(), getUserID(r))
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "User not found")
+		writeError(w, http.StatusUnauthorized, "user_not_found", "User not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -292,25 +296,26 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username                  *string   `json:"username"`
 		Currency                  *string   `json:"currency"`
+		Locale                    *string   `json:"locale"`
 		DiscogsPersonalToken      *string   `json:"discogs_personal_token"`
 		CustomFolders             *[]string `json:"custom_folders"`
 		DefaultFolder             *string   `json:"default_folder"`
 		AssignUnassignedToDefault *bool     `json:"assign_unassigned_to_default"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 
 	if req.Username != nil {
 		name := strings.TrimSpace(*req.Username)
 		if name == "" {
-			writeError(w, http.StatusBadRequest, "Username cannot be empty")
+			writeError(w, http.StatusBadRequest, "username_empty", "Username cannot be empty")
 			return
 		}
 		_, err := a.db.Exec(r.Context(), `UPDATE users SET username = $1, updated_at = NOW() WHERE id = $2`, name, uid)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to update username")
+			writeError(w, http.StatusInternalServerError, "username_save_failed", "Failed to update username")
 			return
 		}
 	}
@@ -319,7 +324,19 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		cur := normalizeCurrency(*req.Currency)
 		_, err := a.db.Exec(r.Context(), `UPDATE users SET currency = $1, updated_at = NOW() WHERE id = $2`, cur, uid)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to update currency")
+			writeError(w, http.StatusInternalServerError, "currency_save_failed", "Failed to update currency")
+			return
+		}
+	}
+
+	if req.Locale != nil {
+		loc := *req.Locale
+		if loc != "de" && loc != "en" {
+			writeError(w, http.StatusBadRequest, "locale_invalid", "Sprache muss de oder en sein")
+			return
+		}
+		if _, err := a.db.Exec(r.Context(), `UPDATE users SET locale = $1, updated_at = NOW() WHERE id = $2`, loc, uid); err != nil {
+			writeError(w, http.StatusInternalServerError, "locale_save_failed", "Sprache konnte nicht gespeichert werden")
 			return
 		}
 	}
@@ -332,12 +349,12 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 			// Verify personal token against Discogs /oauth/identity
 			username, err := a.verifyDiscogsPersonalToken(r.Context(), tok)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "Discogs token could not be verified: "+err.Error())
+				writeErrorMsg(w, http.StatusBadRequest, newMsg("discogs_token_invalid", "Discogs-Token konnte nicht geprüft werden: "+err.Error(), "detail", msgOf(err)))
 				return
 			}
 			enc, err := a.cfg.EncryptString(tok)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, "Failed to encrypt token")
+				writeError(w, http.StatusInternalServerError, "token_encrypt_failed", "Failed to encrypt token")
 				return
 			}
 			_, err = a.db.Exec(r.Context(), `
@@ -349,7 +366,7 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 				WHERE id = $3
 			`, enc, username, uid)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, "Failed to save Discogs token")
+				writeError(w, http.StatusInternalServerError, "discogs_token_save_failed", "Failed to save Discogs token")
 				return
 			}
 		}
@@ -375,7 +392,7 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		fJSON, _ := json.Marshal(cleaned)
 		if _, err := a.db.Exec(r.Context(), `UPDATE users SET custom_folders = $1::jsonb, updated_at = NOW() WHERE id = $2`, fJSON, uid); err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to save categories")
+			writeError(w, http.StatusInternalServerError, "categories_save_failed", "Failed to save categories")
 			return
 		}
 	}
@@ -386,7 +403,7 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 			def = def[:40]
 		}
 		if _, err := a.db.Exec(r.Context(), `UPDATE users SET default_folder = $1, updated_at = NOW() WHERE id = $2`, def, uid); err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to save default category")
+			writeError(w, http.StatusInternalServerError, "categories_save_failed", "Failed to save default category")
 			return
 		}
 	}
@@ -401,7 +418,7 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 	user, err := a.loadUser(r.Context(), uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to reload profile")
+		writeError(w, http.StatusInternalServerError, "profile_load_failed", "Failed to reload profile")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
@@ -414,32 +431,32 @@ func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		NewPassword     string `json:"new_password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 	if len(req.NewPassword) < 8 {
-		writeError(w, http.StatusBadRequest, "New password must be at least 8 characters")
+		writeError(w, http.StatusBadRequest, "password_too_short", "New password must be at least 8 characters")
 		return
 	}
 
 	var hash string
 	if err := a.db.QueryRow(r.Context(), `SELECT password_hash FROM users WHERE id = $1`, uid).Scan(&hash); err != nil {
-		writeError(w, http.StatusNotFound, "Account not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "Account not found")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.CurrentPassword)); err != nil {
-		writeError(w, http.StatusUnauthorized, "Current password is incorrect")
+		writeError(w, http.StatusUnauthorized, "password_wrong", "Current password is incorrect")
 		return
 	}
 
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to hash new password")
+		writeError(w, http.StatusInternalServerError, "password_hash_failed", "Failed to hash new password")
 		return
 	}
 	_, err = a.db.Exec(r.Context(), `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, string(newHash), uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update password")
+		writeError(w, http.StatusInternalServerError, "password_save_failed", "Failed to update password")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -451,22 +468,22 @@ func (a *App) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Password confirmation required")
+		writeError(w, http.StatusBadRequest, "password_confirm_required", "Password confirmation required")
 		return
 	}
 
 	var hash string
 	if err := a.db.QueryRow(r.Context(), `SELECT password_hash FROM users WHERE id = $1`, uid).Scan(&hash); err != nil {
-		writeError(w, http.StatusNotFound, "Account not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "Account not found")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
-		writeError(w, http.StatusUnauthorized, "Password is incorrect")
+		writeError(w, http.StatusUnauthorized, "password_wrong", "Password is incorrect")
 		return
 	}
 
 	if _, err := a.db.Exec(r.Context(), `DELETE FROM users WHERE id = $1`, uid); err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to delete account")
+		writeError(w, http.StatusInternalServerError, "account_delete_failed", "Failed to delete account")
 		return
 	}
 	a.clearAuthCookie(w, r)
@@ -475,19 +492,19 @@ func (a *App) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	if !a.mailConfigured() {
-		writeError(w, http.StatusServiceUnavailable, "Email service is not configured on this server")
+		writeError(w, http.StatusServiceUnavailable, "email_not_configured", "Email service is not configured on this server")
 		return
 	}
 	var req struct {
 		Email string `json:"email"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if email == "" || !strings.Contains(email, "@") {
-		writeError(w, http.StatusBadRequest, "Enter a valid email address")
+		writeError(w, http.StatusBadRequest, "email_invalid", "Enter a valid email address")
 		return
 	}
 
@@ -497,16 +514,9 @@ func (a *App) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 		tok, tokErr := a.createEmailToken(r.Context(), userID, "password_reset", email, 1*time.Hour)
 		if tokErr == nil {
 			resetURL := a.cfg.AppBaseURL + "/?reset_token=" + tok
-			text := fmt.Sprintf("Hi %s,\n\nWe received a request to reset your VinylVault password. Open this link within 1 hour:\n%s\n\nIf you did not request this, you can safely ignore this email.\n", username, resetURL)
-			htmlBody := renderBrandedEmail(
-				"Reset your VinylVault password",
-				fmt.Sprintf("Hi %s, tap the button below to choose a new password for your VinylVault account.", username),
-				"Reset Password",
-				resetURL,
-				"This link expires in 1 hour. If you didn't request a password reset, you can safely ignore this email.",
-			)
+			m := resetMail(a.mailLocale(r.Context(), userID), username, resetURL)
 			go func() {
-				if sendErr := a.sendEmail(email, "VinylVault — Password Reset", text, htmlBody); sendErr != nil {
+				if sendErr := a.sendEmail(email, m.Subject, m.Plain, m.html(resetURL)); sendErr != nil {
 					log.Printf("Password reset email failed for %s: %v", email, sendErr)
 				}
 			}()
@@ -526,16 +536,16 @@ func (a *App) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		NewPassword string `json:"new_password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 	tok := strings.TrimSpace(req.Token)
 	if tok == "" {
-		writeError(w, http.StatusBadRequest, "Reset token is required")
+		writeError(w, http.StatusBadRequest, "reset_token_required", "Reset token is required")
 		return
 	}
 	if len(req.NewPassword) < 8 {
-		writeError(w, http.StatusBadRequest, "Password must be at least 8 characters")
+		writeError(w, http.StatusBadRequest, "password_too_short", "Password must be at least 8 characters")
 		return
 	}
 
@@ -548,18 +558,18 @@ func (a *App) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		WHERE token_hash = $1 AND purpose = 'password_reset'
 	`, h).Scan(&userID, &expiresAt)
 	if err != nil || time.Now().After(expiresAt) {
-		writeError(w, http.StatusBadRequest, "This password reset link is invalid or has expired")
+		writeError(w, http.StatusBadRequest, "reset_link_invalid", "This password reset link is invalid or has expired")
 		return
 	}
 
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to secure new password")
+		writeError(w, http.StatusInternalServerError, "password_hash_failed", "Failed to secure new password")
 		return
 	}
 	_, err = a.db.Exec(r.Context(), `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, string(newHash), userID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update password")
+		writeError(w, http.StatusInternalServerError, "password_save_failed", "Failed to update password")
 		return
 	}
 	_, _ = a.db.Exec(r.Context(), `DELETE FROM email_tokens WHERE user_id = $1 AND purpose = 'password_reset'`, userID)
@@ -591,21 +601,21 @@ func (a *App) handleVerifyEmail(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleResendVerification(w http.ResponseWriter, r *http.Request) {
 	if !a.mailConfigured() {
-		writeError(w, http.StatusServiceUnavailable, "Email service is not configured")
+		writeError(w, http.StatusServiceUnavailable, "email_not_configured", "Email service is not configured")
 		return
 	}
 	user, err := a.loadUser(r.Context(), getUserID(r))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Account not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "Account not found")
 		return
 	}
-	a.sendWelcomeEmailAsync(user.ID, user.Email, user.Username)
+	a.sendWelcomeEmailAsync(user.ID, user.Email, user.Username, normalizeLocale(user.Locale))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) handleRequestEmailChange(w http.ResponseWriter, r *http.Request) {
 	if !a.mailConfigured() {
-		writeError(w, http.StatusServiceUnavailable, "Email service is not configured")
+		writeError(w, http.StatusServiceUnavailable, "email_not_configured", "Email service is not configured")
 		return
 	}
 	uid := getUserID(r)
@@ -614,55 +624,47 @@ func (a *App) handleRequestEmailChange(w http.ResponseWriter, r *http.Request) {
 		NewEmail        string `json:"new_email"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 	newEmail := strings.ToLower(strings.TrimSpace(req.NewEmail))
 	if newEmail == "" || !strings.Contains(newEmail, "@") {
-		writeError(w, http.StatusBadRequest, "Enter a valid new email address")
+		writeError(w, http.StatusBadRequest, "email_invalid", "Enter a valid new email address")
 		return
 	}
 
 	var hash, username, curEmail string
 	if err := a.db.QueryRow(r.Context(), `SELECT password_hash, username, email FROM users WHERE id = $1`, uid).Scan(&hash, &username, &curEmail); err != nil {
-		writeError(w, http.StatusNotFound, "Account not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "Account not found")
 		return
 	}
 	if strings.EqualFold(curEmail, newEmail) {
-		writeError(w, http.StatusBadRequest, "That is already your current email address")
+		writeError(w, http.StatusBadRequest, "email_same", "That is already your current email address")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.CurrentPassword)); err != nil {
-		writeError(w, http.StatusUnauthorized, "Current password is incorrect")
+		writeError(w, http.StatusUnauthorized, "password_wrong", "Current password is incorrect")
 		return
 	}
 
 	var exists bool
 	_ = a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE LOWER(email) = $1)`, newEmail).Scan(&exists)
 	if exists {
-		writeError(w, http.StatusConflict, "That email address is already registered to another account")
+		writeError(w, http.StatusConflict, "email_taken", "That email address is already registered to another account")
 		return
 	}
 
 	tok, err := a.createEmailToken(r.Context(), uid, "email_change", newEmail, 1*time.Hour)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Could not create confirmation token")
+		writeError(w, http.StatusInternalServerError, "email_token_failed", "Could not create confirmation token")
 		return
 	}
 
 	confirmURL := a.cfg.AppBaseURL + "/api/auth/confirm-email-change?token=" + tok
-	text := fmt.Sprintf("Hi %s,\n\nPlease confirm changing your VinylVault email address to %s by visiting:\n%s\n\nThis link expires in 1 hour.\n", username, newEmail, confirmURL)
-	htmlBody := renderBrandedEmail(
-		"Confirm your new email address",
-		fmt.Sprintf("Hi %s, tap the button below to confirm switching your VinylVault email address to %s.", username, newEmail),
-		"Confirm New Email",
-		confirmURL,
-		"This link expires in 1 hour. If you didn't request this change, ignore this email and your account won't change.",
-	)
-
-	if err := a.sendEmail(newEmail, "VinylVault — Confirm Your New Email Address", text, htmlBody); err != nil {
+	m := emailChangeMail(a.mailLocale(r.Context(), uid), username, newEmail, confirmURL)
+	if err := a.sendEmail(newEmail, m.Subject, m.Plain, m.html(confirmURL)); err != nil {
 		log.Printf("Email change confirmation failed to %s: %v", newEmail, err)
-		writeError(w, http.StatusBadGateway, "Could not send confirmation email: "+err.Error())
+		writeErrorMsg(w, http.StatusBadGateway, newMsg("email_send_failed", "Bestätigungsmail konnte nicht gesendet werden: "+err.Error(), "detail", msgOf(err)))
 		return
 	}
 

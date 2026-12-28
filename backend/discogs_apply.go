@@ -13,8 +13,8 @@ import (
 // Lokalen Stand laden und einen Abgleich-Plan in einer Transaktion einspielen.
 
 var (
-	errPlanChanged  = errors.New("Der Stand hat sich seit der Vorschau geändert. Bitte eine neue Vorschau erstellen.")
-	errDiscardEmpty = errors.New(discardEmptyMessage)
+	errPlanChanged  = errCode("sync_plan_changed", "Der Stand hat sich seit der Vorschau geändert. Bitte eine neue Vorschau erstellen.")
+	errDiscardEmpty = errCode("discard_empty", discardEmptyMessage)
 )
 
 func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) ([]localItem, error) {
@@ -71,16 +71,16 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 			o.DateAdded = &t
 		}
 		if l.ShelfLocation != "" {
-			l.LocalData = append(l.LocalData, "Standort")
+			l.LocalData = append(l.LocalData, "shelf_location")
 		}
 		if hasPhotos {
-			l.LocalData = append(l.LocalData, "Fotos")
+			l.LocalData = append(l.LocalData, "photos")
 		}
 		if hasPurchase {
-			l.LocalData = append(l.LocalData, "Kaufdaten")
+			l.LocalData = append(l.LocalData, "purchase")
 		}
 		if inPlaylist {
-			l.LocalData = append(l.LocalData, "Playlists")
+			l.LocalData = append(l.LocalData, "playlists")
 		}
 		out = append(out, l)
 	}
@@ -223,7 +223,7 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 
 	if opts.Mode == syncModeDiscard {
 		// Nie die ganze Sammlung löschen, wenn Discogs 0 Exemplare meldet.
-		if plan.DeleteBlocked != "" {
+		if plan.DeleteBlocked != nil {
 			return nil, errDiscardEmpty
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM playlists WHERE user_id = $1`, uid); err != nil {
@@ -248,7 +248,7 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 			return nil, fmt.Errorf("Exemplar %s aktualisieren: %w", u.ItemID, err)
 		}
 	}
-	if opts.Mode != syncModeDiscard && plan.DeleteBlocked == "" {
+	if opts.Mode != syncModeDiscard && plan.DeleteBlocked == nil {
 		for _, d := range plan.Deletes {
 			if err := trashCollectionItem(ctx, tx, uid, d.Local.ItemID, d.Reason); err != nil {
 				return nil, err
@@ -292,11 +292,11 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 		ON CONFLICT (user_id) DO UPDATE SET
 			auto_enabled = discogs_sync_state.auto_enabled OR $2,
 			confirmed_at = CASE WHEN $2 THEN $3::timestamptz ELSE discogs_sync_state.confirmed_at END,
-			last_run_at = $3, last_success_at = $3, last_error = '', updated_at = $3`,
+			last_run_at = $3, last_success_at = $3, last_error = '', last_error_msg = NULL, updated_at = $3`,
 		uid, opts.EnableAuto, now); err != nil {
 		return nil, err
 	}
-	if err := recordSyncRun(ctx, tx, uid, opts.Mode, opts.Trigger, "ok", plan, ""); err != nil {
+	if err := recordSyncRun(ctx, tx, uid, opts.Mode, opts.Trigger, "ok", plan, msg{}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -350,19 +350,19 @@ func updateOwnedItem(ctx context.Context, tx pgx.Tx, uid, id string, o ownedFiel
 		return err
 	}
 	if tag.RowsAffected() != 1 {
-		return errors.New("Exemplar nicht gefunden")
+		return errCode("record_not_found", "Exemplar nicht gefunden")
 	}
 	return nil
 }
 
 // trashCollectionItem legt Exemplar samt Foto-Zeilen in den Papierkorb und löscht es.
-func trashCollectionItem(ctx context.Context, tx pgx.Tx, uid, id, reason string) error {
+func trashCollectionItem(ctx context.Context, tx pgx.Tx, uid, id string, reason msg) error {
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO trash_items (user_id, kind, item_id, label, reason, data)
-		SELECT ci.user_id, 'collection_item', ci.id, ci.artist || ' – ' || ci.title, $3,
+		INSERT INTO trash_items (user_id, kind, item_id, label, reason, reason_msg, data)
+		SELECT ci.user_id, 'collection_item', ci.id, ci.artist || ' – ' || ci.title, $3, $4::jsonb,
 			jsonb_build_object('item', to_jsonb(ci), 'photos',
 				COALESCE((SELECT jsonb_agg(to_jsonb(ph) ORDER BY ph.created_at) FROM item_photos ph WHERE ph.item_id = ci.id), '[]'::jsonb))
-		FROM collection_items ci WHERE ci.id::text = $1 AND ci.user_id = $2`, id, uid, reason)
+		FROM collection_items ci WHERE ci.id::text = $1 AND ci.user_id = $2`, id, uid, reason.Text, reason.jsonOrNull())
 	if err != nil {
 		return fmt.Errorf("Papierkorb: %w", err)
 	}
@@ -373,11 +373,11 @@ func trashCollectionItem(ctx context.Context, tx pgx.Tx, uid, id, reason string)
 	return err
 }
 
-func trashWantItem(ctx context.Context, tx pgx.Tx, uid, id, reason string) error {
+func trashWantItem(ctx context.Context, tx pgx.Tx, uid, id string, reason msg) error {
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO trash_items (user_id, kind, item_id, label, reason, data)
-		SELECT w.user_id, 'wantlist_item', w.id, w.artist || ' – ' || w.title, $3, jsonb_build_object('item', to_jsonb(w))
-		FROM wantlist_items w WHERE w.id::text = $1 AND w.user_id = $2`, id, uid, reason)
+		INSERT INTO trash_items (user_id, kind, item_id, label, reason, reason_msg, data)
+		SELECT w.user_id, 'wantlist_item', w.id, w.artist || ' – ' || w.title, $3, $4::jsonb, jsonb_build_object('item', to_jsonb(w))
+		FROM wantlist_items w WHERE w.id::text = $1 AND w.user_id = $2`, id, uid, reason.Text, reason.jsonOrNull())
 	if err != nil {
 		return fmt.Errorf("Papierkorb: %w", err)
 	}
@@ -416,9 +416,9 @@ func applyWantPlan(ctx context.Context, tx pgx.Tx, uid, currency string, wp *wan
 			return fmt.Errorf("Wantlist-Eintrag aktualisieren: %w", err)
 		}
 	}
-	if wp.DeleteBlocked == "" {
+	if wp.DeleteBlocked == nil {
 		for _, d := range wp.Deletes {
-			if err := trashWantItem(ctx, tx, uid, d.ItemID, "nicht mehr auf der Discogs-Wantlist"); err != nil {
+			if err := trashWantItem(ctx, tx, uid, d.ItemID, newMsg("reason_gone_from_wantlist", "nicht mehr auf der Discogs-Wantlist")); err != nil {
 				return err
 			}
 		}
@@ -464,14 +464,14 @@ func syncFolderAndFieldDefs(ctx context.Context, tx pgx.Tx, uid string, snap *di
 	return err
 }
 
-func recordSyncRun(ctx context.Context, db dbConn, uid, mode, trigger, status string, plan *syncPlan, errText string) error {
+func recordSyncRun(ctx context.Context, db dbConn, uid, mode, trigger, status string, plan *syncPlan, errMsg msg) error {
 	summary := "{}"
 	if plan != nil {
 		summary = jsonText(plan)
 	}
 	if _, err := db.Exec(ctx, `
-		INSERT INTO discogs_sync_runs (user_id, mode, trigger, status, summary, error, finished_at)
-		VALUES ($1,$2,$3,$4,$5::jsonb,$6,NOW())`, uid, mode, trigger, status, summary, errText); err != nil {
+		INSERT INTO discogs_sync_runs (user_id, mode, trigger, status, summary, error, error_msg, finished_at)
+		VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb,NOW())`, uid, mode, trigger, status, summary, errMsg.Text, errMsg.jsonOrNull()); err != nil {
 		return err
 	}
 	// Nur die letzten 50 Läufe behalten

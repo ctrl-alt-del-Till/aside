@@ -73,6 +73,7 @@ var backupUserColumnExceptions = map[string]string{
 	"public_share_enabled":       "öffentliche Seiten sind nicht gewünscht und werden ausgeblendet",
 	"public_for_sale_enabled":    "Verkauf ist nicht gewünscht und wird ausgeblendet",
 	"public_share_slug":          "global eindeutig, könnte beim Einspielen mit anderen Konten kollidieren",
+	"locale":                     "Sprache der Oberfläche; eine Wiederherstellung soll die gewählte Sprache nicht umstellen",
 	"created_at":                 "Kontometadaten, kein Sammlungsinhalt",
 	"updated_at":                 "Kontometadaten, kein Sammlungsinhalt",
 }
@@ -150,26 +151,26 @@ type parsedBackup struct {
 func parseBackup(data []byte) (*parsedBackup, error) {
 	var bf BackupFile
 	if err := json.Unmarshal(data, &bf); err != nil {
-		return nil, errors.New("Die Datei ist keine gültige JSON-Sicherung.")
+		return nil, errCode("backup_not_json", "Die Datei ist keine gültige JSON-Sicherung.")
 	}
 	if bf.App != backupAppName {
 		return nil, errors.New("Die Datei ist keine Sicherung von aside.")
 	}
 	if bf.FormatVersion < 1 || bf.FormatVersion > backupFormatVersion {
-		return nil, fmt.Errorf("Sicherungsformat %d wird nicht unterstützt.", bf.FormatVersion)
+		return nil, errCode("backup_format_unsupported", fmt.Sprintf("Sicherungsformat %d wird nicht unterstützt.", bf.FormatVersion), "version", bf.FormatVersion)
 	}
 	pb := &parsedBackup{file: &bf, rows: map[string][]map[string]json.RawMessage{}}
 	for _, t := range backupTables {
 		raw, ok := bf.Tables[t]
 		if !ok {
 			if backupCoreTables[t] {
-				return nil, fmt.Errorf("In der Sicherung fehlt die Tabelle %s.", t)
+				return nil, errCode("backup_table_missing", fmt.Sprintf("In der Sicherung fehlt die Tabelle %s.", t), "table", t)
 			}
 			continue // bleibt bei der Wiederherstellung unverändert
 		}
 		var rows []map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &rows); err != nil {
-			return nil, fmt.Errorf("Tabelle %s ist beschädigt.", t)
+			return nil, errCode("backup_table_corrupt", fmt.Sprintf("Tabelle %s ist beschädigt.", t), "table", t)
 		}
 		seen := make(map[string]bool, len(rows))
 		for i, r := range rows {
@@ -186,7 +187,7 @@ func parseBackup(data []byte) (*parsedBackup, error) {
 	}
 	if len(bf.UserSettings) > 0 && string(bf.UserSettings) != "null" {
 		if err := json.Unmarshal(bf.UserSettings, &pb.settings); err != nil {
-			return nil, errors.New("Die Einstellungen in der Sicherung sind beschädigt.")
+			return nil, errCode("backup_settings_corrupt", "Die Einstellungen in der Sicherung sind beschädigt.")
 		}
 	}
 	return pb, nil
@@ -370,7 +371,7 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 		if err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-				return nil, fmt.Errorf("Tabelle %s: Eine ID aus der Sicherung gehört bereits zu einem anderen Konto.", t)
+				return nil, errCode("backup_id_conflict", fmt.Sprintf("Tabelle %s: Eine ID aus der Sicherung gehört bereits zu einem anderen Konto.", t), "table", t)
 			}
 			return nil, fmt.Errorf("Tabelle %s einspielen: %w", t, err)
 		}

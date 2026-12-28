@@ -582,7 +582,7 @@ func TestDailyBackupAndDownload(t *testing.T) {
 
 	now := time.Date(2026, 12, 28, 3, 30, 0, 0, backupLocation)
 	app.runDailyBackups(ctx, now)
-	if app.backupState.lastRunErrs[a.uid] != "" || app.backupState.lastRunErrs["*"] != "" {
+	if len(app.backupState.lastRunErrs) != 0 {
 		t.Fatalf("Fehler im Lauf: %v", app.backupState.lastRunErrs)
 	}
 	for _, uid := range []string{a.uid, b.uid} {
@@ -676,7 +676,7 @@ func TestBackupDirNotWritable(t *testing.T) {
 	app.handleBackupStatus(rec, authed(httptest.NewRequest("GET", "/api/backup/status", nil), s.uid))
 	var status map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &status)
-	if status["dir_writable"] != false || status["dir_error"] == "" || status["last_run_error"] == "" {
+	if status["dir_writable"] != false || status["dir_error"] == nil || status["last_run_error"] == nil {
 		t.Errorf("Status bei nicht beschreibbarem Ordner: %v", status)
 	}
 }

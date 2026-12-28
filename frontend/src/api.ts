@@ -22,8 +22,26 @@ import type {
   UserPhoto,
   WantlistItem,
 } from './types'
+import { getLocale, t, tm } from './i18n'
 
 const TOKEN_KEY = 'vv_auth_token'
+
+// Fehler vom Server: Text in der gewählten Sprache anhand des Codes,
+// sonst der Text des Servers, sonst „Anfrage fehlgeschlagen (Status)“.
+export class ApiError extends Error {
+  code?: string
+  status: number
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+function apiError(data: { error?: string; code?: string; params?: Record<string, unknown> }, status: number): ApiError {
+  const text = tm({ code: data.code, params: data.params, text: data.error })
+  return new ApiError(text || t('common.requestFailed', { status }), status, data.code)
+}
 
 // When running inside Capacitor Android WebView, point to the live HTTPS backend.
 // When running in browser / Vite dev, use relative /api paths.
@@ -76,7 +94,7 @@ async function fetchFile(path: string, fallbackName: string): Promise<File> {
   const res = await fetch(`${getApiBase()}${path}`, { headers, credentials: 'include' })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new Error(data.error || `Laden fehlgeschlagen (${res.status})`)
+    throw apiError(data, res.status)
   }
   const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')
   const blob = await res.blob()
@@ -113,7 +131,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`)
+    throw apiError(data, res.status)
   }
   return data as T
 }
@@ -360,7 +378,7 @@ export const api = {
       credentials: 'include',
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`)
+    if (!res.ok) throw apiError(data, res.status)
     return data as ItemPhoto
   },
   updatePhoto(photoId: string, patch: { caption?: string; is_signature?: boolean }) {
@@ -431,9 +449,11 @@ export const api = {
   },
   // Export & Sicherung (nur lokal, nichts an Discogs)
   exportCollection(format: 'csv' | 'json', sep: CsvSeparator = 'semicolon') {
-    const q = format === 'csv' ? `format=csv&sep=${sep}` : 'format=json'
+    // CSV-Spaltenköpfe und Dateinamen in der gewählten Sprache; die JSON-Struktur ist sprachunabhängig.
+    const lang = getLocale()
+    const q = format === 'csv' ? `format=csv&sep=${sep}&lang=${lang}` : `format=json&lang=${lang}`
     const date = new Date().toISOString().slice(0, 10)
-    return fetchFile(`/api/collection/export?${q}`, format === 'json' ? `aside-sicherung-${date}.json` : `aside-sammlung-${date}.csv`)
+    return fetchFile(`/api/collection/export?${q}`, t(format === 'json' ? 'backup.fileJson' : 'backup.fileCsv', { date }))
   },
   backupStatus() {
     return request<BackupStatus>('/api/backup/status')

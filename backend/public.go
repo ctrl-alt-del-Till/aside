@@ -63,13 +63,13 @@ func (a *App) handleUpdateShareSettings(w http.ResponseWriter, r *http.Request) 
 		Regenerate     bool  `json:"regenerate"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 
 	user, err := a.loadUser(r.Context(), uid)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "User not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
 
@@ -108,7 +108,7 @@ func (a *App) handleUpdateShareSettings(w http.ResponseWriter, r *http.Request) 
 		WHERE id = $4
 	`, newShareEnabled, newForSaleEnabled, slug, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update sharing settings")
+		writeError(w, http.StatusInternalServerError, "sharing_save_failed", "Failed to update sharing settings")
 		return
 	}
 
@@ -119,7 +119,7 @@ func (a *App) handleUpdateShareSettings(w http.ResponseWriter, r *http.Request) 
 func (a *App) handlePublicCollection(w http.ResponseWriter, r *http.Request) {
 	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
 	if slug == "" {
-		writeError(w, http.StatusNotFound, "Collection not found")
+		writeError(w, http.StatusNotFound, "public_not_found", "Collection not found")
 		return
 	}
 
@@ -131,7 +131,7 @@ func (a *App) handlePublicCollection(w http.ResponseWriter, r *http.Request) {
 		WHERE LOWER(public_share_slug) = $1
 	`, slug).Scan(&ownerID, &ownerName, &enabled)
 	if err != nil || !enabled {
-		writeError(w, http.StatusNotFound, "This collection is private or does not exist")
+		writeError(w, http.StatusNotFound, "public_not_found", "This collection is private or does not exist")
 		return
 	}
 
@@ -247,7 +247,7 @@ func (a *App) handlePublicCollection(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := a.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load public collection")
+		writeError(w, http.StatusInternalServerError, "public_load_failed", "Failed to load public collection")
 		return
 	}
 	defer rows.Close()
@@ -339,7 +339,7 @@ const forSaleWhereSQL = `(
 func (a *App) handlePublicForSale(w http.ResponseWriter, r *http.Request) {
 	slug := strings.ToLower(strings.TrimSpace(r.PathValue("slug")))
 	if slug == "" {
-		writeError(w, http.StatusNotFound, "Storefront not found")
+		writeError(w, http.StatusNotFound, "public_not_found", "Storefront not found")
 		return
 	}
 
@@ -353,7 +353,7 @@ func (a *App) handlePublicForSale(w http.ResponseWriter, r *http.Request) {
 		WHERE LOWER(public_share_slug) = $1
 	`, slug).Scan(&ownerID, &ownerName, &currency, &forSaleEnabled, &collectionEnabled)
 	if err != nil || !forSaleEnabled {
-		writeError(w, http.StatusNotFound, "This For Sale page is private or does not exist")
+		writeError(w, http.StatusNotFound, "public_not_found", "This For Sale page is private or does not exist")
 		return
 	}
 
@@ -380,7 +380,7 @@ func (a *App) handlePublicForSale(w http.ResponseWriter, r *http.Request) {
 		LIMIT 500
 	`, ownerID, currency)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load For Sale items")
+		writeError(w, http.StatusInternalServerError, "public_load_failed", "Failed to load For Sale items")
 		return
 	}
 	defer rows.Close()
@@ -486,7 +486,7 @@ func (a *App) handlePublicForSalePhoto(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to load photo")
+		writeError(w, http.StatusInternalServerError, "photo_load_failed", "Failed to load photo")
 		return
 	}
 	fullPath := filepath.Join(a.cfg.UploadsDir, filepath.Clean(relName))

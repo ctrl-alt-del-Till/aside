@@ -11,6 +11,7 @@ type User struct {
 	EmailVerified        bool       `json:"email_verified"`
 	Username             string     `json:"username"`
 	Currency             string     `json:"currency"`
+	Locale               string     `json:"locale"` // "de", "en" oder "" (noch nicht gewählt)
 	IsAdmin              bool       `json:"is_admin"`
 	DiscogsUsername      string     `json:"discogs_username"`
 	DiscogsConnected     bool       `json:"discogs_connected"`

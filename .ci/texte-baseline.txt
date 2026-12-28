@@ -175,9 +175,6 @@ src/App.tsx: title: Sorting by Pressing / Reissue year — click to flip to Orig
 src/App.tsx: title: Switch between matching ANY selected circle or ALL selected circles
 src/App.tsx: title: Top demand in stack: ${…} (${…}W · ${…}H) — tap to see each edition
 src/App.tsx: title: Zufälliges Album aus der aktuellen Ansicht
-src/api.ts: Error(): Laden fehlgeschlagen (${…})
-src/api.ts: Error(): Request failed (${…})
-src/api.ts: Error(): Upload failed (${…})
 src/components/AddRecordModal.tsx: aria-label: Clear barcode
 src/components/AddRecordModal.tsx: aria-label: Clear catalog number
 src/components/AddRecordModal.tsx: aria-label: Clear search
@@ -348,47 +345,6 @@ src/components/AuthView.tsx: setError(): Passwords do not match
 src/components/AuthView.tsx: setError(): Request failed
 src/components/AuthView.tsx: setInfo(): If an account exists for that email, a reset link has been sent.
 src/components/AuthView.tsx: setInfo(): Password updated! You can now sign in with your new password.
-src/components/BackupSection.tsx: confirm(): Alle lokalen Daten dieses Kontos werden durch die Sicherung ersetzt. Der aktuelle Stand wird vorher automatisch gesichert. Es wird nichts an Discogs gesendet. Jetzt wiederherstellen?
-src/components/BackupSection.tsx: jsx-ausdruck: Laden
-src/components/BackupSection.tsx: jsx-ausdruck: Lädt…
-src/components/BackupSection.tsx: jsx-ausdruck: Nächste: ${…}.
-src/components/BackupSection.tsx: jsx-ausdruck: Sammlung exportieren
-src/components/BackupSection.tsx: jsx-ausdruck: Sicherung auswählen…
-src/components/BackupSection.tsx: jsx-ausdruck: Vollsicherung (JSON)
-src/components/BackupSection.tsx: jsx-ausdruck: Vor Änderung ·
-src/components/BackupSection.tsx: jsx-ausdruck: Wiederherstellen
-src/components/BackupSection.tsx: jsx-ausdruck: Wird erstellt…
-src/components/BackupSection.tsx: jsx-ausdruck: Wird geprüft…
-src/components/BackupSection.tsx: jsx-ausdruck: Wird wiederhergestellt…
-src/components/BackupSection.tsx: jsx-ausdruck: noch keine
-src/components/BackupSection.tsx: jsx: , erstellt
-src/components/BackupSection.tsx: jsx: Abbrechen
-src/components/BackupSection.tsx: jsx: App neu laden
-src/components/BackupSection.tsx: jsx: Bereich
-src/components/BackupSection.tsx: jsx: Bereit:
-src/components/BackupSection.tsx: jsx: Datei
-src/components/BackupSection.tsx: jsx: Entfällt
-src/components/BackupSection.tsx: jsx: Ersetzt alle lokalen Daten dieses Kontos durch eine JSON-Sicherung. Vorher wird der aktuelle Stand automatisch gesichert. Fotodateien werden nie gelöscht.
-src/components/BackupSection.tsx: jsx: Export und Sicherung betreffen nur die Daten in dieser App. Es wird nichts an Discogs gesendet.
-src/components/BackupSection.tsx: jsx: Fotodatei(en) fehlen auf dem Server. Die Verweise werden trotzdem wiederhergestellt.
-src/components/BackupSection.tsx: jsx: Gespeicherte Sicherungen
-src/components/BackupSection.tsx: jsx: Geändert
-src/components/BackupSection.tsx: jsx: Jetzt
-src/components/BackupSection.tsx: jsx: Letzte automatische Sicherung:
-src/components/BackupSection.tsx: jsx: Neu
-src/components/BackupSection.tsx: jsx: Noch keine Sicherungen vorhanden.
-src/components/BackupSection.tsx: jsx: Sicherung
-src/components/BackupSection.tsx: jsx: Speichern
-src/components/BackupSection.tsx: jsx: Tage aufbewahrt, mindestens die
-src/components/BackupSection.tsx: jsx: Teilen
-src/components/BackupSection.tsx: jsx: Trennzeichen für CSV
-src/components/BackupSection.tsx: jsx: Vorschau für
-src/components/BackupSection.tsx: jsx: Wiederherstellen
-src/components/BackupSection.tsx: jsx: Wird ignoriert (unbekannte Felder):
-src/components/BackupSection.tsx: jsx: neuesten.
-src/components/BackupSection.tsx: jsx: nicht in der Datei, bleibt unverändert (
-src/components/BackupSection.tsx: setError(): Laden fehlgeschlagen
-src/components/BackupSection.tsx: setError(): Teilen nicht möglich. Bitte „Speichern“ verwenden.
 src/components/BarcodeScanner.tsx: jsx-ausdruck: Light
 src/components/BarcodeScanner.tsx: jsx-ausdruck: Light Off
 src/components/BarcodeScanner.tsx: jsx: Hold steady 15–25 cm from the barcode (HD autofocus active).
@@ -559,129 +515,6 @@ src/components/CrateDigModal.tsx: title: Close Crate Dig
 src/components/CrateDigModal.tsx: title: Scan barcode
 src/components/CrateDigModal.tsx: title: Search Discogs by artist: ${…}
 src/components/CrateDigModal.tsx: title: Want/Have ratio: ${…} (${…} want / ${…} have)
-src/components/DiscogsSyncSection.tsx: confirm(): ${…}: Vorher wird automatisch eine Sicherung angelegt. Fortfahren?
-src/components/DiscogsSyncSection.tsx: eigenschaft title: Abgleich
-src/components/DiscogsSyncSection.tsx: eigenschaft title: Alles verwerfen
-src/components/DiscogsSyncSection.tsx: eigenschaft title: Neu einlesen
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: (Probelauf: Schreibzugriffe werden nur protokolliert)
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: (Schreiben ist abgeschaltet)
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: , ${…} mit Fehler
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: , ${…} noch nicht geladen
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Automatisch alle ${…} Stunden${…}.
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Der automatische Abgleich startet erst, nachdem du eine Vorschau bestätigt hast.
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Lade alle Seiten von Discogs … (höchstens 60 Anfragen pro Minute)
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Laden fortsetzen
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Laden pausieren
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Spiele Änderungen ein …
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Wantlist:
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Wird eingespielt …
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: Zuletzt geladen ${…}.
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: automatisch
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: manuell
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: noch nie
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: ohne Standort
-src/components/DiscogsSyncSection.tsx: jsx-ausdruck: · weitere eigene Daten: ${…}
-src/components/DiscogsSyncSection.tsx: jsx: , hinzugefügt
-src/components/DiscogsSyncSection.tsx: jsx: . Diese Werte werden nicht übernommen. Unten unter „Feldzuordnung“ auswählen.
-src/components/DiscogsSyncSection.tsx: jsx: Abbrechen
-src/components/DiscogsSyncSection.tsx: jsx: Alle
-src/components/DiscogsSyncSection.tsx: jsx: Alles verwerfen
-src/components/DiscogsSyncSection.tsx: jsx: Alles verwerfen (Vorschau)
-src/components/DiscogsSyncSection.tsx: jsx: Als weiteres Exemplar neu anlegen
-src/components/DiscogsSyncSection.tsx: jsx: Automatisch über den Namen
-src/components/DiscogsSyncSection.tsx: jsx: Bei Discogs:
-src/components/DiscogsSyncSection.tsx: jsx: Bitte Vorschau öffnen und bestätigen.
-src/components/DiscogsSyncSection.tsx: jsx: Bitte wählen …
-src/components/DiscogsSyncSection.tsx: jsx: Bitte zuerst oben Discogs verbinden.
-src/components/DiscogsSyncSection.tsx: jsx: Die Discogs-Daten sind älter als 6 Stunden. Bitte abgleichen.
-src/components/DiscogsSyncSection.tsx: jsx: Diese lokal angelegten Exemplare lassen sich eindeutig zuordnen. Dabei würden Zustand oder Notizen mit den Werten von Discogs überschrieben.
-src/components/DiscogsSyncSection.tsx: jsx: Discogs-Abgleich
-src/components/DiscogsSyncSection.tsx: jsx: Discogs-Exemplar
-src/components/DiscogsSyncSection.tsx: jsx: Discogs-Feld nicht gefunden:
-src/components/DiscogsSyncSection.tsx: jsx: Entfällt:
-src/components/DiscogsSyncSection.tsx: jsx: Es reicht, dem lokalen Exemplar ein Discogs-Exemplar zuzuordnen. Die übrigen werden beim nächsten Abgleich als weitere Exemplare neu angelegt.
-src/components/DiscogsSyncSection.tsx: jsx: Exemplare in den Papierkorb legen
-src/components/DiscogsSyncSection.tsx: jsx: Exemplare neu von Discogs eingelesen. Fotodateien, Wantlist, Konto, Einstellungen und Sicherungen bleiben.
-src/components/DiscogsSyncSection.tsx: jsx: Feldzuordnung
-src/components/DiscogsSyncSection.tsx: jsx: Foto-Verweise werden gelöscht und
-src/components/DiscogsSyncSection.tsx: jsx: Gehört zu lokalem Exemplar
-src/components/DiscogsSyncSection.tsx: jsx: Gelöschte Exemplare und Wantlist-Einträge bleiben 30 Tage hier.
-src/components/DiscogsSyncSection.tsx: jsx: Geändert:
-src/components/DiscogsSyncSection.tsx: jsx: Grund:
-src/components/DiscogsSyncSection.tsx: jsx: Ja, diese
-src/components/DiscogsSyncSection.tsx: jsx: Ja, zuordnen und überschreiben
-src/components/DiscogsSyncSection.tsx: jsx: Jetzt abgleichen
-src/components/DiscogsSyncSection.tsx: jsx: Komplett neu aus Discogs einlesen
-src/components/DiscogsSyncSection.tsx: jsx: Land, Format, Tracklist und Barcodes werden laufend erneuert, höchstens 20 Anfragen pro Minute. Suche und Scan haben Vorrang.
-src/components/DiscogsSyncSection.tsx: jsx: Letzter Fehler
-src/components/DiscogsSyncSection.tsx: jsx: Letzter Lauf (
-src/components/DiscogsSyncSection.tsx: jsx: Letzter erfolgreicher Abgleich:
-src/components/DiscogsSyncSection.tsx: jsx: Liest deine Sammlung und Wantlist von Discogs. Es wird nichts zu Discogs gesendet
-src/components/DiscogsSyncSection.tsx: jsx: Lokal:
-src/components/DiscogsSyncSection.tsx: jsx: Neu einlesen
-src/components/DiscogsSyncSection.tsx: jsx: Neu einlesen (Vorschau)
-src/components/DiscogsSyncSection.tsx: jsx: Neu:
-src/components/DiscogsSyncSection.tsx: jsx: Nicht bei Discogs:
-src/components/DiscogsSyncSection.tsx: jsx: Papierkorb (
-src/components/DiscogsSyncSection.tsx: jsx: Playlists und
-src/components/DiscogsSyncSection.tsx: jsx: Release
-src/components/DiscogsSyncSection.tsx: jsx: Release-Details
-src/components/DiscogsSyncSection.tsx: jsx: Speichern
-src/components/DiscogsSyncSection.tsx: jsx: Standort:
-src/components/DiscogsSyncSection.tsx: jsx: Unklar:
-src/components/DiscogsSyncSection.tsx: jsx: Unverändert:
-src/components/DiscogsSyncSection.tsx: jsx: Vor beiden Varianten wird automatisch eine Sicherung angelegt.
-src/components/DiscogsSyncSection.tsx: jsx: Vor dem Einspielen wird automatisch eine Sicherung angelegt.
-src/components/DiscogsSyncSection.tsx: jsx: Vorschau erstellen
-src/components/DiscogsSyncSection.tsx: jsx: Vorschau:
-src/components/DiscogsSyncSection.tsx: jsx: Wantlist:
-src/components/DiscogsSyncSection.tsx: jsx: Wartet auf Discogs:
-src/components/DiscogsSyncSection.tsx: jsx: Welches Discogs-Feld enthält Zustand und Notizen? Standard sind „Media Condition“, „Sleeve Condition“ und „Notes“. Alle übrigen Discogs-Felder werden ebenfalls angezeigt.
-src/components/DiscogsSyncSection.tsx: jsx: Zu bestätigen:
-src/components/DiscogsSyncSection.tsx: jsx: Zum Bestätigen VERWERFEN eintippen
-src/components/DiscogsSyncSection.tsx: jsx: Zuordnung speichern
-src/components/DiscogsSyncSection.tsx: jsx: Zuordnung:
-src/components/DiscogsSyncSection.tsx: jsx: Zurück
-src/components/DiscogsSyncSection.tsx: jsx: aktuell (jünger als 6 Stunden)
-src/components/DiscogsSyncSection.tsx: jsx: bei Discogs,
-src/components/DiscogsSyncSection.tsx: jsx: entfallen,
-src/components/DiscogsSyncSection.tsx: jsx: ersetzt alle Discogs-Daten. Standort, Fotos, Playlists, Abspielzähler und Kaufdaten bleiben, die internen IDs ebenfalls.
-src/components/DiscogsSyncSection.tsx: jsx: fehlt)
-src/components/DiscogsSyncSection.tsx: jsx: geändert,
-src/components/DiscogsSyncSection.tsx: jsx: lokalen Exemplare,
-src/components/DiscogsSyncSection.tsx: jsx: löscht zusätzlich alle lokalen Daten der Sammlung, auch Playlists. Konto, Einstellungen, Discogs-Zugang, Wantlist, Fotodateien und Sicherungen bleiben.
-src/components/DiscogsSyncSection.tsx: jsx: neu,
-src/components/DiscogsSyncSection.tsx: jsx: nicht bei Discogs.
-src/components/DiscogsSyncSection.tsx: jsx: nicht gefunden
-src/components/DiscogsSyncSection.tsx: jsx: nur lokal.
-src/components/DiscogsSyncSection.tsx: jsx: unklar,
-src/components/DiscogsSyncSection.tsx: jsx: unklare Zuordnung(en). In der Vorschau entscheiden.
-src/components/DiscogsSyncSection.tsx: jsx: von
-src/components/DiscogsSyncSection.tsx: jsx: wartende(s) Exemplar(e) lassen sich zuordnen. In der Vorschau bestätigen.
-src/components/DiscogsSyncSection.tsx: jsx: · endgültig ab
-src/components/DiscogsSyncSection.tsx: jsx: · gelöscht
-src/components/DiscogsSyncSection.tsx: setError(): Abgleich konnte nicht gestartet werden
-src/components/DiscogsSyncSection.tsx: setError(): Einspielen fehlgeschlagen
-src/components/DiscogsSyncSection.tsx: setError(): Feldzuordnung nicht gespeichert
-src/components/DiscogsSyncSection.tsx: setError(): Pause nicht geändert
-src/components/DiscogsSyncSection.tsx: setError(): Status nicht lesbar
-src/components/DiscogsSyncSection.tsx: setError(): Vorschau konnte nicht gestartet werden
-src/components/DiscogsSyncSection.tsx: setError(): Vorschau nicht lesbar
-src/components/DiscogsSyncSection.tsx: setError(): Wiederherstellen fehlgeschlagen
-src/components/DiscogsSyncSection.tsx: setError(): Zuordnung nicht gespeichert
-src/components/DiscogsSyncSection.tsx: setMessage(): ${…} abgeschlossen. Sicherung vorher: ${…}
-src/components/DiscogsSyncSection.tsx: setMessage(): Feldzuordnung gespeichert. Wirkt ab der nächsten Vorschau.
-src/components/DiscogsSyncSection.tsx: setMessage(): Wiederhergestellt. Das Exemplar gilt jetzt als „nicht bei Discogs“.
-src/components/DiscogsSyncSection.tsx: setMessage(): Zuordnung gespeichert. Sie wird beim nächsten Abgleich übernommen. Für eine aktuelle Übersicht neue Vorschau erstellen.
-src/components/DiscogsSyncSection.tsx: title: Entfällt (in den Papierkorb)
-src/components/DiscogsSyncSection.tsx: title: Geändert
-src/components/DiscogsSyncSection.tsx: title: Neu
-src/components/DiscogsSyncSection.tsx: title: Nicht bei Discogs (bleiben erhalten)
-src/components/DiscogsSyncSection.tsx: title: Nur lokal, geht verloren
-src/components/DiscogsSyncSection.tsx: title: Unklare Fälle
-src/components/DiscogsSyncSection.tsx: title: Wantlist
-src/components/DiscogsSyncSection.tsx: title: Wartende Exemplare zuordnen (bitte bestätigen)
-src/components/DiscogsSyncSection.tsx: title: Wartet auf Discogs
 src/components/DuplicateHint.tsx: jsx-ausdruck: Es wartet auf Discogs und wird zugeordnet, sobald du es dort anlegst.
 src/components/DuplicateHint.tsx: jsx-ausdruck: Version ohne Angaben
 src/components/DuplicateHint.tsx: jsx-ausdruck: ohne Standort
