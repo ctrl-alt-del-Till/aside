@@ -100,6 +100,9 @@ step "npm audit"
 step "Go-Tests"
 (cd "$ROOT/backend" && go test -count=1 -p 1 ./...) || fail "go test"
 
+step "Fest eingebaute Texte (Frontend)"
+(cd "$ROOT/frontend" && node scripts/find-texts.mjs) || fail "neue fest eingebaute Texte, bitte über src/i18n übersetzen"
+
 step "Vitest"
 (cd "$ROOT/frontend" && npm test --silent) || fail "vitest"
 
