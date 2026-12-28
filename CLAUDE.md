@@ -76,6 +76,24 @@ Stand 28.12.2026: 445 Exemplare bei Discogs, 429 in der App. Die 16 fehlenden si
 
 Fertig, wenn die Anzahl mit Discogs übereinstimmt und ein zweiter Lauf nichts mehr ändert.
 
+### Komplett neu aus Discogs einlesen
+- Knopf in den Einstellungen mit zwei Varianten:
+  a) „Neu einlesen“ (Standard): Discogs-Daten vollständig ersetzen. Rein
+     lokale Daten (Standort, Fotos, Playlists, Abspielzähler, Kaufdaten,
+     später eigene Felder) bleiben erhalten, Zuordnung über instance_id.
+     Interne IDs beibehalten.
+  b) „Alles verwerfen“: auch lokale Daten der Sammlung löschen. Bestätigung
+     durch Eintippen eines Wortes. Konto, Einstellungen, Discogs-Token und
+     Sicherungen bleiben.
+- Ablauf: automatische Sicherung, dann alle Seiten von Discogs laden und auf
+  Vollständigkeit prüfen, dann in einer Transaktion ersetzen. Bei jedem
+  Fehler bleibt der alte Stand unverändert.
+- Vorher eine Vorschau: Anzahl neu, geändert, entfällt. Exemplare, die nur
+  lokal existieren, einzeln auflisten.
+- Schreibt nie etwas zu Discogs. Ab Phase 3 gesperrt, solange ungesendete
+  Änderungen in der Warteschlange stehen.
+- Tests: Abbruch mitten im Laden, Duplikate, Erhalt der lokalen Daten.
+
 ## Phase 3: Zu Discogs schreiben
 - Jede Änderung sofort lokal speichern und in derselben Transaktion in eine Warteschlangen-Tabelle schreiben.
 - Ein Hintergrundprozess arbeitet sie in Reihenfolge ab, mit Wiederholung bei Fehlern.
