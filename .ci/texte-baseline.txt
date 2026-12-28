@@ -24,42 +24,7 @@ src/components/AddRecordModal.tsx: jsx: Mini-Album
 src/components/AddRecordModal.tsx: placeholder: Harvest
 src/components/AddRecordModal.tsx: placeholder: SHVL 804
 src/components/AddRecordModal.tsx: placeholder: SHVL 804 A-2
-src/components/AdminView.tsx: jsx-ausdruck: Demote
-src/components/AdminView.tsx: jsx-ausdruck: Make Admin
-src/components/AdminView.tsx: jsx: (min 8 characters):
-src/components/AdminView.tsx: jsx: Admin
-src/components/AdminView.tsx: jsx: Admin Panel
-src/components/AdminView.tsx: jsx: Cancel
-src/components/AdminView.tsx: jsx: Confirm Delete
-src/components/AdminView.tsx: jsx: Delete
 src/components/AdminView.tsx: jsx: Discogs
-src/components/AdminView.tsx: jsx: Discogs Linked
-src/components/AdminView.tsx: jsx: Joined
-src/components/AdminView.tsx: jsx: Loading users…
-src/components/AdminView.tsx: jsx: Manage registered VinylVault members, password resets, and Discogs links.
-src/components/AdminView.tsx: jsx: Refresh
-src/components/AdminView.tsx: jsx: Registered Users
-src/components/AdminView.tsx: jsx: Reset Discogs
-src/components/AdminView.tsx: jsx: Reset PW
-src/components/AdminView.tsx: jsx: Reset Password
-src/components/AdminView.tsx: jsx: Save Password
-src/components/AdminView.tsx: jsx: Set a temporary password for
-src/components/AdminView.tsx: jsx: Total Items
-src/components/AdminView.tsx: jsx: Uploaded Photos
-src/components/AdminView.tsx: jsx: You
-src/components/AdminView.tsx: jsx: items ·
-src/components/AdminView.tsx: jsx: photos ·
-src/components/AdminView.tsx: notify(): ${…} is ${…}
-src/components/AdminView.tsx: notify(): Action failed
-src/components/AdminView.tsx: notify(): Cleared Discogs connection for ${…}
-src/components/AdminView.tsx: notify(): Delete failed
-src/components/AdminView.tsx: notify(): Deleted account ${…}
-src/components/AdminView.tsx: notify(): Failed to load admin data
-src/components/AdminView.tsx: notify(): Password reset failed
-src/components/AdminView.tsx: notify(): Password updated for ${…}
-src/components/AdminView.tsx: notify(): Role update failed
-src/components/AdminView.tsx: placeholder: Filter users by email, username, or Discogs handle…
-src/components/AdminView.tsx: placeholder: Temporary password
 src/components/AuthView.tsx: jsx: EUR (€)
 src/components/AuthView.tsx: jsx: GBP (£)
 src/components/AuthView.tsx: jsx: USD ($)
@@ -166,81 +131,6 @@ src/components/PhotoCropModal.tsx: jsx: Caption (optional)
 src/components/PhotoCropModal.tsx: jsx: Crop &amp; Rotate Photo
 src/components/PhotoCropModal.tsx: jsx: Drag to position · Pinch/slider to zoom · Tap rotate
 src/components/PhotoCropModal.tsx: placeholder: e.g. Signed front sleeve, Coloured vinyl
-src/components/PhotoManagerModal.tsx: aria-label: Clear filter
-src/components/PhotoManagerModal.tsx: aria-label: Close
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: Add Note
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: Edit Note
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: Mark Signature
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: No note
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: No note added
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: No photos match that filter.
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: No photos uploaded yet.
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: Save
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: Saving…
-src/components/PhotoManagerModal.tsx: jsx-ausdruck: Signature
-src/components/PhotoManagerModal.tsx: jsx: All
-src/components/PhotoManagerModal.tsx: jsx: Cancel
-src/components/PhotoManagerModal.tsx: jsx: Close
-src/components/PhotoManagerModal.tsx: jsx: Delete
-src/components/PhotoManagerModal.tsx: jsx: Open Record
-src/components/PhotoManagerModal.tsx: jsx: Other
-src/components/PhotoManagerModal.tsx: jsx: Photos &amp; Uploads (
-src/components/PhotoManagerModal.tsx: jsx: Showing
-src/components/PhotoManagerModal.tsx: jsx: Signatures
-src/components/PhotoManagerModal.tsx: jsx: Signed
-src/components/PhotoManagerModal.tsx: jsx: of
-src/components/PhotoManagerModal.tsx: jsx: photo
-src/components/PhotoManagerModal.tsx: notify(): Could not delete photo
-src/components/PhotoManagerModal.tsx: notify(): Could not save photo note
-src/components/PhotoManagerModal.tsx: notify(): Could not update photo
-src/components/PhotoManagerModal.tsx: notify(): Marked as signature photo
-src/components/PhotoManagerModal.tsx: notify(): Photo deleted
-src/components/PhotoManagerModal.tsx: notify(): Photo note saved
-src/components/PhotoManagerModal.tsx: notify(): Removed signature flag
-src/components/PhotoManagerModal.tsx: placeholder: Add a note (e.g. Signed sleeve, COA, ticket…)
-src/components/PhotoManagerModal.tsx: placeholder: Filter by artist, album, or note…
-src/components/PhotoManagerModal.tsx: title: Open record
-src/components/PlaylistModal.tsx: aria-label: Close
-src/components/PlaylistModal.tsx: confirm(): Delete playlist "${…}"? Your records won't be affected.
-src/components/PlaylistModal.tsx: jsx-ausdruck: Auto-updates from active filter
-src/components/PlaylistModal.tsx: jsx-ausdruck: Delete
-src/components/PlaylistModal.tsx: jsx-ausdruck: Deleting…
-src/components/PlaylistModal.tsx: jsx-ausdruck: Edit Playlist
-src/components/PlaylistModal.tsx: jsx-ausdruck: New Album Playlist
-src/components/PlaylistModal.tsx: jsx-ausdruck: Save Changes
-src/components/PlaylistModal.tsx: jsx-ausdruck: Saves current filter (${…} albums)
-src/components/PlaylistModal.tsx: jsx-ausdruck: Saving…
-src/components/PlaylistModal.tsx: jsx-ausdruck: Selected Only (${…})
-src/components/PlaylistModal.tsx: jsx-ausdruck: Show All Vault
-src/components/PlaylistModal.tsx: jsx-ausdruck: This smart playlist dynamically matches ${…} album${…} based on its saved filter.
-src/components/PlaylistModal.tsx: jsx-ausdruck: Tip: set filters in your Collection first (e.g. Genre, Decade, Location, or Demand), then save them as a Smart Playlist.
-src/components/PlaylistModal.tsx: jsx-ausdruck: Will save your current Collection filters — currently matching ${…} album${…} and auto-updating as you add records.
-src/components/PlaylistModal.tsx: jsx-ausdruck: Will update this smart playlist to use your current Collection filters (${…} matching album${…}).
-src/components/PlaylistModal.tsx: jsx-ausdruck: · ${…}× spun
-src/components/PlaylistModal.tsx: jsx-ausdruck: · Never spun
-src/components/PlaylistModal.tsx: jsx: + Add
-src/components/PlaylistModal.tsx: jsx: Albums in Playlist (
-src/components/PlaylistModal.tsx: jsx: Cancel
-src/components/PlaylistModal.tsx: jsx: Convert to Editable Curated List (
-src/components/PlaylistModal.tsx: jsx: Create Playlist
-src/components/PlaylistModal.tsx: jsx: Curated Playlist
-src/components/PlaylistModal.tsx: jsx: Description (optional)
-src/components/PlaylistModal.tsx: jsx: Hand-pick specific albums
-src/components/PlaylistModal.tsx: jsx: No matching albums in your vault.
-src/components/PlaylistModal.tsx: jsx: Playlist Name
-src/components/PlaylistModal.tsx: jsx: Smart Filter Playlist
-src/components/PlaylistModal.tsx: jsx: Update Filter from Current View (
-src/components/PlaylistModal.tsx: jsx: from Current Filter
-src/components/PlaylistModal.tsx: notify(): Could not delete playlist
-src/components/PlaylistModal.tsx: notify(): Could not save playlist
-src/components/PlaylistModal.tsx: notify(): Created playlist "${…}"
-src/components/PlaylistModal.tsx: notify(): Deleted playlist "${…}"
-src/components/PlaylistModal.tsx: notify(): Updated playlist "${…}"
-src/components/PlaylistModal.tsx: placeholder: Mood, occasion, or listening notes…
-src/components/PlaylistModal.tsx: placeholder: Search your vault to add/remove albums…
-src/components/PlaylistModal.tsx: placeholder: e.g. 70s Electronic Vinyls
-src/components/PlaylistModal.tsx: placeholder: e.g. Sunday Morning Chill
-src/components/PlaylistModal.tsx: title: Add all albums currently matching your Collection filter
 src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
 src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
 src/components/RecordDetailModal.tsx: eigenschaft label: Spotify

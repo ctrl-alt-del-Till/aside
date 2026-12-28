@@ -2,6 +2,8 @@ import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { KeyRound, RefreshCw, Search, Shield, ShieldOff, Trash2, Unlink } from 'lucide-react'
 import { api } from '../api'
 import type { AdminOverview, AdminUser } from '../types'
+import { fmtDate, t } from '../i18n'
+import { tn } from '../i18n/rich'
 
 interface Props {
   currentUserId: string
@@ -23,7 +25,7 @@ export function AdminView({ currentUserId, notify }: Props) {
       const res = await api.adminListUsers()
       setData(res)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to load admin data')
+      notify(err instanceof Error ? err.message : t('admin.loadFailed'))
     } finally {
       setLoading(false)
     }
@@ -39,11 +41,11 @@ export function AdminView({ currentUserId, notify }: Props) {
     setBusyId(resetTarget.id)
     try {
       await api.adminResetPassword(resetTarget.id, newPassword)
-      notify(`Password updated for ${resetTarget.email}`)
+      notify(t('admin.pwUpdated', { email: resetTarget.email }))
       setResetTarget(null)
       setNewPassword('')
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Password reset failed')
+      notify(err instanceof Error ? err.message : t('admin.pwFailed'))
     } finally {
       setBusyId(null)
     }
@@ -53,10 +55,10 @@ export function AdminView({ currentUserId, notify }: Props) {
     setBusyId(u.id)
     try {
       await api.adminDisconnectDiscogs(u.id)
-      notify(`Cleared Discogs connection for ${u.email}`)
+      notify(t('admin.discogsCleared', { email: u.email }))
       load()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Action failed')
+      notify(err instanceof Error ? err.message : t('admin.actionFailed'))
     } finally {
       setBusyId(null)
     }
@@ -66,10 +68,10 @@ export function AdminView({ currentUserId, notify }: Props) {
     setBusyId(u.id)
     try {
       await api.adminSetRole(u.id, !u.is_admin)
-      notify(`${u.email} is ${!u.is_admin ? 'now an Admin' : 'no longer an Admin'}`)
+      notify(!u.is_admin ? t('admin.nowAdmin', { email: u.email }) : t('admin.noLongerAdmin', { email: u.email }))
       load()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Role update failed')
+      notify(err instanceof Error ? err.message : t('admin.roleFailed'))
     } finally {
       setBusyId(null)
     }
@@ -79,11 +81,11 @@ export function AdminView({ currentUserId, notify }: Props) {
     setBusyId(u.id)
     try {
       await api.adminDeleteUser(u.id)
-      notify(`Deleted account ${u.email}`)
+      notify(t('admin.deleted', { email: u.email }))
       setConfirmDeleteId(null)
       load()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Delete failed')
+      notify(err instanceof Error ? err.message : t('srv.account_delete_failed'))
     } finally {
       setBusyId(null)
     }
@@ -104,37 +106,37 @@ export function AdminView({ currentUserId, notify }: Props) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Shield size={20} color="#f59e0b" /> Admin Panel
+            <Shield size={20} color="#f59e0b" /> {t('admin.title')}
           </h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>
-            Manage registered VinylVault members, password resets, and Discogs links.
+            {t('admin.intro')}
           </p>
         </div>
         <button className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
-          <RefreshCw size={15} /> Refresh
+          <RefreshCw size={15} /> {t('admin.refresh')}
         </button>
       </div>
 
       {data && (
         <div className="stats-grid">
           <div className="stat-card">
-            <div className="stat-label">Registered Users</div>
+            <div className="stat-label">{t('admin.users')}</div>
             <div className="stat-value">{data.summary.total_users}</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">Total Items</div>
+            <div className="stat-label">{t('admin.items')}</div>
             <div className="stat-value" style={{ color: 'var(--accent)' }}>
               {data.summary.total_items}
             </div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">Discogs Linked</div>
+            <div className="stat-label">{t('admin.linked')}</div>
             <div className="stat-value" style={{ color: 'var(--green)' }}>
               {data.summary.discogs_connected}
             </div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">Uploaded Photos</div>
+            <div className="stat-label">{t('admin.photos')}</div>
             <div className="stat-value">{data.summary.total_photos}</div>
           </div>
         </div>
@@ -144,14 +146,14 @@ export function AdminView({ currentUserId, notify }: Props) {
         <Search size={17} />
         <input
           className="input"
-          placeholder="Filter users by email, username, or Discogs handle…"
+          placeholder={t('admin.filter')}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
       </div>
 
       {loading && !data ? (
-        <div className="empty-state">Loading users…</div>
+        <div className="empty-state">{t('admin.loading')}</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {users.map((u) => {
@@ -163,8 +165,8 @@ export function AdminView({ currentUserId, notify }: Props) {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '0.98rem' }}>{u.username}</strong>
-                      {u.is_admin && <span className="signed-pill">Admin</span>}
-                      {isSelf && <span className="pl-badge pl-neutral">You</span>}
+                      {u.is_admin && <span className="signed-pill">{t('nav.admin')}</span>}
+                      {isSelf && <span className="pl-badge pl-neutral">{t('admin.you')}</span>}
                       {u.discogs_connected && (
                         <span className="pl-badge pl-pos">
                           Discogs{u.discogs_username ? `: @${u.discogs_username}` : ''}
@@ -173,7 +175,7 @@ export function AdminView({ currentUserId, notify }: Props) {
                     </div>
                     <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>{u.email}</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 3 }}>
-                      Joined {new Date(u.created_at).toLocaleDateString()} · {u.item_count} items · {u.photo_count} photos · {u.currency}
+                      {t('admin.userLine', { date: fmtDate(u.created_at), items: u.item_count, photos: u.photo_count, currency: u.currency })}
                     </div>
                   </div>
 
@@ -187,7 +189,7 @@ export function AdminView({ currentUserId, notify }: Props) {
                         setNewPassword('')
                       }}
                     >
-                      <KeyRound size={14} /> Reset PW
+                      <KeyRound size={14} /> {t('admin.resetPw')}
                     </button>
 
                     {u.discogs_connected && (
@@ -197,7 +199,7 @@ export function AdminView({ currentUserId, notify }: Props) {
                         disabled={busy}
                         onClick={() => handleDisconnectDiscogs(u)}
                       >
-                        <Unlink size={14} /> Reset Discogs
+                        <Unlink size={14} /> {t('admin.resetDiscogs')}
                       </button>
                     )}
 
@@ -209,7 +211,7 @@ export function AdminView({ currentUserId, notify }: Props) {
                         onClick={() => handleToggleAdmin(u)}
                       >
                         {u.is_admin ? <ShieldOff size={14} /> : <Shield size={14} />}
-                        {u.is_admin ? 'Demote' : 'Make Admin'}
+                        {u.is_admin ? t('admin.demote') : t('admin.makeAdmin')}
                       </button>
                     )}
 
@@ -222,14 +224,14 @@ export function AdminView({ currentUserId, notify }: Props) {
                             disabled={busy}
                             onClick={() => handleDeleteUser(u)}
                           >
-                            Confirm Delete
+                            {t('admin.confirmDelete')}
                           </button>
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
                             onClick={() => setConfirmDeleteId(null)}
                           >
-                            Cancel
+                            {t('common.cancel')}
                           </button>
                         </div>
                       ) : (
@@ -239,7 +241,7 @@ export function AdminView({ currentUserId, notify }: Props) {
                           disabled={busy}
                           onClick={() => setConfirmDeleteId(u.id)}
                         >
-                          <Trash2 size={14} /> Delete
+                          <Trash2 size={14} /> {t('common.delete')}
                         </button>
                       ))}
                   </div>
@@ -254,27 +256,27 @@ export function AdminView({ currentUserId, notify }: Props) {
         <div className="modal-backdrop" style={{ alignItems: 'center', padding: 16 }} onClick={() => setResetTarget(null)}>
           <div className="modal-panel" style={{ maxWidth: 420, borderRadius: 16 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Reset Password</h3>
+              <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('admin.resetPwTitle')}</h3>
             </div>
             <form className="modal-body" onSubmit={handleResetPassword}>
               <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                Set a temporary password for <strong>{resetTarget.email}</strong> (min 8 characters):
+                {tn('admin.resetPwText', { email: <strong>{resetTarget.email}</strong> })}
               </p>
               <input
                 className="input"
                 type="text"
                 required
                 minLength={8}
-                placeholder="Temporary password"
+                placeholder={t('admin.tempPw')}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
               />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setResetTarget(null)}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm" disabled={newPassword.length < 8 || busyId === resetTarget.id}>
-                  Save Password
+                  {t('admin.savePw')}
                 </button>
               </div>
             </form>

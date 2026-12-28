@@ -2,6 +2,7 @@ import { FormEvent, useMemo, useState } from 'react'
 import { Check, Disc3, ExternalLink, Image, Pencil, PenTool, Search, Trash2, X } from 'lucide-react'
 import { api } from '../api'
 import type { UserPhoto } from '../types'
+import { t, tp } from '../i18n'
 
 interface Props {
   photos: UserPhoto[]
@@ -51,9 +52,9 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
       onPhotosChanged(photos.map((p) => (p.id === merged.id ? merged : p)))
       setLightbox(merged)
       setEditingNote(false)
-      notify('Photo note saved')
+      notify(t('photo.noteSaved'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not save photo note')
+      notify(err instanceof Error ? err.message : t('srv.photo_save_failed'))
     } finally {
       setSavingNote(false)
     }
@@ -65,9 +66,9 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
       const merged: UserPhoto = { ...photo, is_signature: updated.is_signature }
       onPhotosChanged(photos.map((p) => (p.id === merged.id ? merged : p)))
       setLightbox(merged)
-      notify(merged.is_signature ? 'Marked as signature photo' : 'Removed signature flag')
+      notify(merged.is_signature ? t('photo.markedSignature') : t('photo.unmarkedSignature'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update photo')
+      notify(err instanceof Error ? err.message : t('srv.photo_save_failed'))
     }
   }
 
@@ -76,9 +77,9 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
       await api.deletePhoto(photoId)
       onPhotosChanged(photos.filter((p) => p.id !== photoId))
       if (lightbox?.id === photoId) setLightbox(null)
-      notify('Photo deleted')
+      notify(t('photo.deleted'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not delete photo')
+      notify(err instanceof Error ? err.message : t('srv.photo_delete_failed'))
     }
   }
 
@@ -93,10 +94,10 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Image size={18} color="var(--accent)" />
             <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>
-              Photos &amp; Uploads ({photos.length})
+              {t('photos.titleN', { n: photos.length })}
             </h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close">
+          <button type="button" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -110,7 +111,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                 className={`pill ${filter === 'all' ? 'active' : ''}`}
                 onClick={() => setFilter('all')}
               >
-                All <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.all}</span>
+                {t('media.all')} <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.all}</span>
               </button>
               <button
                 type="button"
@@ -118,14 +119,14 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                 onClick={() => setFilter('signed')}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
               >
-                <PenTool size={12} /> Signatures <span style={{ opacity: 0.78, fontSize: '0.8em' }}>{counts.signed}</span>
+                <PenTool size={12} /> {t('photos.signatures')} <span style={{ opacity: 0.78, fontSize: '0.8em' }}>{counts.signed}</span>
               </button>
               <button
                 type="button"
                 className={`pill ${filter === 'other' ? 'active' : ''}`}
                 onClick={() => setFilter('other')}
               >
-                Other <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.other}</span>
+                {t('photos.other')} <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.other}</span>
               </button>
             </div>
 
@@ -133,7 +134,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
               <Search size={15} />
               <input
                 className="input"
-                placeholder="Filter by artist, album, or note…"
+                placeholder={t('photos.filter')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 style={{ paddingRight: query ? 30 : undefined }}
@@ -141,7 +142,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
               {query && (
                 <button
                   type="button"
-                  aria-label="Clear filter"
+                  aria-label={t('collection.clearSearch')}
                   onClick={() => setQuery('')}
                   style={{
                     position: 'absolute',
@@ -164,7 +165,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
           <div className="detail-tab-pane">
             {filtered.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '36px 16px', color: 'var(--text-dim)', fontSize: '0.88rem' }}>
-                {photos.length === 0 ? 'No photos uploaded yet.' : 'No photos match that filter.'}
+                {photos.length === 0 ? t('photos.none') : t('photos.noMatch')}
               </div>
             ) : (
               <div
@@ -226,7 +227,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                             gap: 3,
                           }}
                         >
-                          <PenTool size={9} /> Signed
+                          <PenTool size={9} /> {t('filters.signed')}
                         </span>
                       )}
                     </button>
@@ -241,7 +242,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                             setLightbox(p)
                           }
                         }}
-                        title="Open record"
+                        title={t('photos.openRecord')}
                         style={{
                           textAlign: 'left',
                           fontWeight: 700,
@@ -275,7 +276,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {p.caption || 'No note'}
+                        {p.caption || t('photo.noNote')}
                       </div>
                     </div>
                   </div>
@@ -297,10 +298,10 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
           }}
         >
           <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-            Showing {filtered.length} of {photos.length} photo{photos.length === 1 ? '' : 's'}
+            {tp('photos.showing', photos.length, { shown: filtered.length })}
           </span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>
@@ -355,7 +356,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                     onOpenRecord(id)
                   }}
                 >
-                  <Disc3 size={13} /> Open Record <ExternalLink size={12} />
+                  <Disc3 size={13} /> {t('photos.openRecord')} <ExternalLink size={12} />
                 </button>
               )}
             </div>
@@ -375,26 +376,26 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                   className="input"
                   autoFocus
                   maxLength={200}
-                  placeholder="Add a note (e.g. Signed sleeve, COA, ticket…)"
+                  placeholder={t('photo.notePlaceholder')}
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
                   style={{ flex: 1, minWidth: 180 }}
                 />
                 <button type="submit" className="btn btn-primary btn-sm" disabled={savingNote}>
-                  <Check size={14} /> {savingNote ? 'Saving…' : 'Save'}
+                  <Check size={14} /> {savingNote ? t('common.saving') : t('common.save')}
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => setEditingNote(false)}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </form>
             ) : (
               <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '0.88rem', color: lightbox.caption ? 'var(--text)' : 'var(--text-dim)', flex: 1, minWidth: 140 }}>
-                  {lightbox.caption || 'No note added'}
+                  {lightbox.caption || t('photo.noNote')}
                 </span>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button
@@ -411,7 +412,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                     }
                     onClick={() => handleToggleSignature(lightbox)}
                   >
-                    <PenTool size={14} /> {lightbox.is_signature ? 'Signature' : 'Mark Signature'}
+                    <PenTool size={14} /> {lightbox.is_signature ? t('photo.signature') : t('photo.markSignature')}
                   </button>
                   <button
                     type="button"
@@ -421,14 +422,14 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                       setEditingNote(true)
                     }}
                   >
-                    <Pencil size={14} /> {lightbox.caption ? 'Edit Note' : 'Add Note'}
+                    <Pencil size={14} /> {lightbox.caption ? t('photo.editNote') : t('photo.addNote')}
                   </button>
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
                     onClick={() => handleDelete(lightbox.id)}
                   >
-                    <Trash2 size={14} /> Delete
+                    <Trash2 size={14} /> {t('common.delete')}
                   </button>
                   <button
                     type="button"
@@ -438,7 +439,7 @@ export function PhotoManagerModal({ photos, onPhotosChanged, onOpenRecord, onClo
                       setEditingNote(false)
                     }}
                   >
-                    Close
+                    {t('common.close')}
                   </button>
                 </div>
               </div>

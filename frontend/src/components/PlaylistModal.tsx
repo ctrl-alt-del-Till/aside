@@ -3,6 +3,7 @@ import { Check, Disc3, ListMusic, Plus, Search, Sparkles, Trash2, X } from 'luci
 import { api } from '../api'
 import { applyVaultFilter, countDrawerFilters, EMPTY_FILTER, type VaultFilter } from '../filters'
 import type { CollectionItem, Playlist } from '../types'
+import { t, tp } from '../i18n'
 
 interface Props {
   allItems: CollectionItem[]
@@ -93,7 +94,7 @@ export function PlaylistModal({
               ? (currentFilter as unknown as Record<string, unknown>)
               : undefined,
         })
-        notify(`Updated playlist "${saved.name}"`)
+        notify(t('pl.updated', { name: saved.name }))
       } else {
         saved = await api.createPlaylist({
           name: name.trim(),
@@ -102,12 +103,12 @@ export function PlaylistModal({
           item_ids: kind === 'manual' ? selectedIds : [],
           filter: kind === 'smart' ? (currentFilter as unknown as Record<string, unknown>) : undefined,
         })
-        notify(`Created playlist "${saved.name}"`)
+        notify(t('pl.created', { name: saved.name }))
       }
       onSaved(saved)
       onClose()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not save playlist')
+      notify(err instanceof Error ? err.message : t('srv.playlist_save_failed'))
     } finally {
       setSaving(false)
     }
@@ -115,15 +116,15 @@ export function PlaylistModal({
 
   async function handleDelete() {
     if (!editingPlaylist) return
-    if (!window.confirm(`Delete playlist "${editingPlaylist.name}"? Your records won't be affected.`)) return
+    if (!window.confirm(t('pl.confirmDelete', { name: editingPlaylist.name }))) return
     setDeleting(true)
     try {
       await api.deletePlaylist(editingPlaylist.id)
-      notify(`Deleted playlist "${editingPlaylist.name}"`)
+      notify(t('pl.deleted', { name: editingPlaylist.name }))
       onDeleted?.(editingPlaylist.id)
       onClose()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not delete playlist')
+      notify(err instanceof Error ? err.message : t('pl.deleteFailed'))
     } finally {
       setDeleting(false)
     }
@@ -135,9 +136,9 @@ export function PlaylistModal({
         <div className="modal-header">
           <h2 style={{ fontSize: '1.05rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
             <ListMusic size={18} color="#f59e0b" />
-            {isEditing ? `Edit Playlist` : 'New Album Playlist'}
+            {isEditing ? t('pl.edit') : t('playlists.new')}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close">
+          <button type="button" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -160,9 +161,9 @@ export function PlaylistModal({
                 onClick={() => setKind('manual')}
               >
                 <span style={{ fontWeight: 700, fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <ListMusic size={14} /> Curated Playlist
+                  <ListMusic size={14} /> {t('bulk.playlist')}
                 </span>
-                <span style={{ fontSize: '0.73rem', opacity: 0.78 }}>Hand-pick specific albums</span>
+                <span style={{ fontSize: '0.73rem', opacity: 0.78 }}>{t('pl.manualText')}</span>
               </button>
               <button
                 type="button"
@@ -180,36 +181,36 @@ export function PlaylistModal({
                 onClick={() => setKind('smart')}
               >
                 <span style={{ fontWeight: 700, fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Sparkles size={14} /> Smart Filter Playlist
+                  <Sparkles size={14} /> {t('pl.smart')}
                 </span>
                 <span style={{ fontSize: '0.73rem', opacity: 0.78 }}>
                   {hasCurrentFilter
-                    ? `Saves current filter (${smartMatchCount} albums)`
-                    : 'Auto-updates from active filter'}
+                    ? tp('pl.smartSaves', smartMatchCount)
+                    : t('pl.smartAuto')}
                 </span>
               </button>
             </div>
           )}
 
           <div className="field">
-            <label>Playlist Name</label>
+            <label>{t('pl.name')}</label>
             <input
               className="input"
               autoFocus
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={kind === 'smart' ? 'e.g. 70s Electronic Vinyls' : 'e.g. Sunday Morning Chill'}
+              placeholder={kind === 'smart' ? t('pl.namePhSmart') : t('pl.namePh')}
             />
           </div>
 
           <div className="field">
-            <label>Description (optional)</label>
+            <label>{t('pl.description')}</label>
             <input
               className="input"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Mood, occasion, or listening notes…"
+              placeholder={t('pl.descriptionPh')}
             />
           </div>
 
@@ -231,11 +232,11 @@ export function PlaylistModal({
                 <Sparkles size={14} color="#f59e0b" style={{ verticalAlign: 'middle', marginRight: 6 }} />
                 {isEditing
                   ? replaceSmartFilter
-                    ? `Will update this smart playlist to use your current Collection filters (${smartMatchCount} matching album${smartMatchCount === 1 ? '' : 's'}).`
-                    : `This smart playlist dynamically matches ${smartMatchCount} album${smartMatchCount === 1 ? '' : 's'} based on its saved filter.`
+                    ? tp('pl.willUpdate', smartMatchCount)
+                    : tp('pl.matches', smartMatchCount)
                   : hasCurrentFilter
-                    ? `Will save your current Collection filters — currently matching ${smartMatchCount} album${smartMatchCount === 1 ? '' : 's'} and auto-updating as you add records.`
-                    : 'Tip: set filters in your Collection first (e.g. Genre, Decade, Location, or Demand), then save them as a Smart Playlist.'}
+                    ? tp('pl.willSave', smartMatchCount)
+                    : t('pl.tip')}
               </div>
 
               {isEditing && (
@@ -249,7 +250,7 @@ export function PlaylistModal({
                       setShowOnlySelected(true)
                     }}
                   >
-                    <ListMusic size={14} /> Convert to Editable Curated List ({smartMatchCount})
+                    <ListMusic size={14} /> {t('pl.convert', { n: smartMatchCount })}
                   </button>
                   {hasCurrentFilter && !replaceSmartFilter && (
                     <button
@@ -257,7 +258,7 @@ export function PlaylistModal({
                       className="btn btn-secondary btn-sm"
                       onClick={() => setReplaceSmartFilter(true)}
                     >
-                      <Sparkles size={14} /> Update Filter from Current View ({currentViewMatches.length})
+                      <Sparkles size={14} /> {t('pl.updateFilter', { n: currentViewMatches.length })}
                     </button>
                   )}
                 </div>
@@ -267,7 +268,7 @@ export function PlaylistModal({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                 <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                  Albums in Playlist ({selectedIds.length})
+                  {t('pl.albums', { n: selectedIds.length })}
                 </label>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {hasCurrentFilter && currentViewMatches.length > 0 && (
@@ -285,9 +286,9 @@ export function PlaylistModal({
                           Array.from(new Set([...prev, ...currentViewMatches.map((x) => x.id)]))
                         )
                       }}
-                      title="Add all albums currently matching your Collection filter"
+                      title={t('pl.addCurrentTitle')}
                     >
-                      + Add {currentViewMatches.length} from Current Filter
+                      {t('pl.addCurrent', { n: currentViewMatches.length })}
                     </button>
                   )}
                   {selectedIds.length > 0 && (
@@ -297,7 +298,7 @@ export function PlaylistModal({
                       style={{ padding: '3px 9px', fontSize: '0.74rem' }}
                       onClick={() => setShowOnlySelected((v) => !v)}
                     >
-                      {showOnlySelected ? 'Show All Vault' : `Selected Only (${selectedIds.length})`}
+                      {showOnlySelected ? t('pl.showAll') : t('pl.selectedOnly', { n: selectedIds.length })}
                     </button>
                   )}
                 </div>
@@ -319,7 +320,7 @@ export function PlaylistModal({
                   className="input"
                   value={itemSearch}
                   onChange={(e) => setItemSearch(e.target.value)}
-                  placeholder="Search your vault to add/remove albums…"
+                  placeholder={t('pl.searchPh')}
                   style={{ paddingLeft: 32, paddingTop: 7, paddingBottom: 7, fontSize: '0.84rem' }}
                 />
               </div>
@@ -336,7 +337,7 @@ export function PlaylistModal({
               >
                 {filteredCatalog.length === 0 ? (
                   <div style={{ fontSize: '0.82rem', color: 'var(--text-dim)', textAlign: 'center', padding: 18 }}>
-                    No matching albums in your vault.
+                    {t('pl.noMatch')}
                   </div>
                 ) : (
                   filteredCatalog.map((it) => {
@@ -398,7 +399,7 @@ export function PlaylistModal({
                           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {it.artist}
                             {it.release_year ? ` · ${it.release_year}` : ''}
-                            {it.play_count ? ` · ${it.play_count}× spun` : ' · Never spun'}
+                            {it.play_count ? ` · ${t('record.played', { n: it.play_count })}` : ` · ${t('filters.neverSpun')}`}
                           </div>
                         </div>
                       </button>
@@ -426,17 +427,17 @@ export function PlaylistModal({
                 disabled={deleting || saving}
                 onClick={handleDelete}
               >
-                <Trash2 size={14} /> {deleting ? 'Deleting…' : 'Delete'}
+                <Trash2 size={14} /> {deleting ? t('pl.deleting') : t('common.delete')}
               </button>
             ) : (
               <span />
             )}
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-                Cancel
+                {t('common.cancel')}
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !name.trim()}>
-                {saving ? 'Saving…' : isEditing ? 'Save Changes' : <><Plus size={14} /> Create Playlist</>}
+                {saving ? t('common.saving') : isEditing ? t('common.save') : <><Plus size={14} /> {t('pl.create')}</>}
               </button>
             </div>
           </div>
