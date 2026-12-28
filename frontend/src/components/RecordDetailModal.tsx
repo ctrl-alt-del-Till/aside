@@ -24,6 +24,8 @@ import { ReleaseInspector } from './ReleaseInspector'
 import { DiscogsDataNotice } from './DiscogsAttribution'
 import { features } from '../features'
 import { useDiscogsMeta } from '../discogsMeta'
+import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
+import type { ReleaseDetails } from '../types'
 
 interface Props {
   item: CollectionItem
@@ -40,7 +42,29 @@ interface Props {
   notify: (msg: string) => void
 }
 
-export function RecordDetailModal({ item, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+// Tracklist wird in der Detailansicht nicht bearbeitet und nicht mitgeschickt:
+// Der Server behält sie, auch wenn die schlanke Liste sie nicht enthält.
+function savableItem(it: CollectionItem): Partial<CollectionItem> {
+  const { tracklist: _t, search_extra: _s, discogs_details: _d, discogs_details_stale: _ds, ...rest } = it
+  return rest
+}
+
+export function RecordDetailModal({ item: listItem, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+  // Die Liste ist schlank (ohne Tracklist): vollständiges Exemplar nachladen.
+  const [fullItem, setFullItem] = useState<CollectionItem | null>(null)
+  useEffect(() => {
+    let alive = true
+    api
+      .getItem(listItem.id)
+      .then((it) => alive && setFullItem(it))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [listItem.id, listItem.updated_at])
+  const item: CollectionItem =
+    fullItem && fullItem.id === listItem.id ? { ...listItem, tracklist: fullItem.tracklist, discogs_details: fullItem.discogs_details ?? listItem.discogs_details } : listItem
+
   const [editing, setEditing] = useState(initialEditing)
   const [detailTab, setDetailTab] = useState<'overview' | 'tracks' | 'pressing' | 'photos' | 'listen'>('overview')
   const [pressingDetail, setPressingDetail] = useState<ReleaseDetail | null>(null)
@@ -209,6 +233,48 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
   // Mit Discogs verknüpft: Zustand, Notizen, Bewertung und Ordner kommen von Discogs und sind nur lesbar.
   const linked = item.discogs_instance_id != null
   const discogsMeta = useDiscogsMeta()
+  // Release-Details: beim Öffnen laden; ältere als sechs Stunden lädt der Server sofort neu.
+  const [relDetails, setRelDetails] = useState<ReleaseDetails | undefined>(item.discogs_details)
+  const [relStale, setRelStale] = useState(Boolean(item.discogs_details_stale))
+  const [relLoading, setRelLoading] = useState(false)
+  const [statusBusy, setStatusBusy] = useState(false)
+  useEffect(() => {
+    if (!item.discogs_release_id) return
+    let alive = true
+    setRelLoading(true)
+    api
+      .releaseDetails(item.discogs_release_id)
+      .then((r) => {
+        if (!alive) return
+        setRelDetails(r.details)
+        setRelStale(r.stale)
+      })
+      .catch(() => alive && setRelStale(true))
+      .finally(() => alive && setRelLoading(false))
+    return () => {
+      alive = false
+    }
+  }, [item.discogs_release_id])
+  const detailItem = { ...item, discogs_details: relDetails }
+
+  async function changeDiscogsStatus(status: 'pending' | 'local') {
+    setStatusBusy(true)
+    try {
+      await api.setDiscogsStatus(item.id, status)
+      const now = new Date().toISOString()
+      onUpdated({
+        ...item,
+        discogs_pending_since: status === 'pending' ? now : undefined,
+        discogs_keep_local: status === 'local',
+        discogs_local_only_since: status === 'pending' ? undefined : item.discogs_local_only_since,
+      })
+      notify(status === 'pending' ? 'Wartet jetzt auf Discogs' : 'Dauerhaft nur lokal')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Status nicht geändert')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
 
   // Unique sub-album / disc section headings from Discogs (e.g. box sets).
   // If later tracks have headings but the opening tracks don't (e.g. Disc 1 followed by "Bonus Disc"),
@@ -272,7 +338,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
     setFolders(next)
     setSavingFolder(true)
     try {
-      const updated = await api.updateItem(item.id, { ...item, folders: next })
+      const updated = await api.updateItem(item.id, { ...savableItem(item), folders: next })
       onUpdated(updated)
     } catch (err) {
       setFolders(current)
@@ -381,7 +447,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
       const pp = purchasePrice.trim() !== '' ? parseFloat(purchasePrice) : undefined
       const ev = estimatedValue.trim() !== '' ? parseFloat(estimatedValue) : undefined
       const updated = await api.updateItem(item.id, {
-        ...item,
+        ...savableItem(item),
         media_type: mediaType,
         disc_count: Math.max(1, parseInt(discCount, 10) || 1),
         release_format: releaseFormat,
@@ -916,7 +982,7 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                             : String(item.release_year)
                         segs.push({ key: 'y', node: yrText })
                       }
-                      if (item.country) segs.push({ key: 'c', node: item.country })
+                      if (effectiveCountry(detailItem)) segs.push({ key: 'c', node: effectiveCountry(detailItem) })
                       if (item.label) {
                         segs.push({
                           key: 'l',
@@ -1387,8 +1453,79 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                 </div>
               )}
 
+              {/* Release-Details von Discogs (höchstens sechs Stunden alt) */}
+              {item.discogs_release_id && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
+                  <div style={{ fontWeight: 700 }}>Discogs-Details</div>
+                  {relDetails ? (
+                    <>
+                      {relDetails.country && (
+                        <div><strong style={{ color: 'var(--text-muted)' }}>Land:</strong> {relDetails.country}</div>
+                      )}
+                      {relDetails.formats.length > 0 && (
+                        <div>
+                          <strong style={{ color: 'var(--text-muted)' }}>Format:</strong>{' '}
+                          {relDetails.formats.map((f) => [f.qty && f.qty !== '1' ? `${f.qty}×` : '', f.name, (f.descriptions || []).join(', ')].filter(Boolean).join(' ')).join('; ')}
+                        </div>
+                      )}
+                      {editionText(detailItem) && (
+                        <div><strong style={{ color: 'var(--text-muted)' }}>Ausführung:</strong> {editionText(detailItem)}</div>
+                      )}
+                      {relDetails.identifiers.filter((i) => i.type === 'Barcode').length > 0 && (
+                        <div>
+                          <strong style={{ color: 'var(--text-muted)' }}>Barcode:</strong>{' '}
+                          {relDetails.identifiers.filter((i) => i.type === 'Barcode').map((i) => i.value).join(', ')}
+                        </div>
+                      )}
+                      {relDetails.identifiers.filter((i) => i.type.toLowerCase().startsWith('matrix')).length > 0 && (
+                        <div>
+                          <strong style={{ color: 'var(--text-muted)' }}>Matrix / Runout:</strong>{' '}
+                          {relDetails.identifiers
+                            .filter((i) => i.type.toLowerCase().startsWith('matrix'))
+                            .map((i) => (i.description ? `${i.value} (${i.description})` : i.value))
+                            .join(' · ')}
+                        </div>
+                      )}
+                      <DiscogsDataNotice href={item.discogs_url || `https://www.discogs.com/release/${item.discogs_release_id}`} />
+                    </>
+                  ) : (
+                    <div style={{ color: 'var(--text-muted)' }}>{relLoading ? 'Wird aktualisiert …' : 'Discogs-Details nicht aktuell.'}</div>
+                  )}
+                </div>
+              )}
+
+              {/* Status gegenüber Discogs für nicht verknüpfte Exemplare */}
+              {!linked && item.discogs_release_id && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.86rem' }}>
+                  <div>
+                    <strong style={{ color: 'var(--text-muted)' }}>Discogs-Status:</strong> {discogsStatusLabel(item) || 'nicht bei Discogs'}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${item.discogs_pending_since && !item.discogs_keep_local ? 'btn-primary' : 'btn-secondary'}`}
+                      disabled={statusBusy}
+                      onClick={() => changeDiscogsStatus('pending')}
+                    >
+                      Wartet auf Discogs
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${item.discogs_keep_local ? 'btn-primary' : 'btn-secondary'}`}
+                      disabled={statusBusy}
+                      onClick={() => changeDiscogsStatus('local')}
+                    >
+                      Dauerhaft nur lokal
+                    </button>
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    „Wartet“: wird zugeordnet, sobald du es bei Discogs anlegst. „Nur lokal“: wird nie mit Discogs verknüpft.
+                  </div>
+                </div>
+              )}
+
               {/* Discogs-Exemplar: Werte von Discogs, nur lesbar */}
-              {(linked || item.discogs_local_only_since) && (
+              {linked && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
                   <div style={{ fontWeight: 700 }}>Discogs</div>
                   {linked ? (
@@ -1723,7 +1860,29 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
               </div>
               )}
 
-              {detailTab === 'tracks' && (
+              {detailTab === 'tracks' && linked && (
+                relDetails ? (
+                  <div className="tracklist">
+                    {relDetails.tracklist.map((tr, i) =>
+                      tr.type_ === 'heading' ? (
+                        <div key={i} style={{ fontWeight: 700, fontSize: '0.8rem', marginTop: 6 }}>{tr.title}</div>
+                      ) : (
+                        <div key={i} className="track-row" style={{ display: 'flex', gap: 8, fontSize: '0.86rem' }}>
+                          <span style={{ width: 36, color: 'var(--text-dim)' }}>{tr.position}</span>
+                          <span style={{ flex: 1 }}>{tr.title}</span>
+                          <span style={{ color: 'var(--text-dim)' }}>{tr.duration}</span>
+                        </div>
+                      ),
+                    )}
+                    <DiscogsDataNotice style={{ marginTop: 8 }} href={item.discogs_url || `https://www.discogs.com/release/${item.discogs_release_id}`} />
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
+                    {relLoading ? 'Lade Tracklist von Discogs …' : 'Discogs-Details nicht aktuell.'}
+                  </div>
+                )
+              )}
+              {detailTab === 'tracks' && !linked && (
                 item.tracklist && item.tracklist.length > 0 ? (
                   hasSubAlbums ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2008,10 +2167,12 @@ export function RecordDetailModal({ item, customFolders = [], playlists = [], on
                     <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
                   </div>
                 </div>
-                <div className="field">
-                  <label>Format Details</label>
-                  <input className="input" value={formatDetails} onChange={(e) => setFormatDetails(e.target.value)} />
-                </div>
+                {!linked && (
+                  <div className="field">
+                    <label>Format Details</label>
+                    <input className="input" value={formatDetails} onChange={(e) => setFormatDetails(e.target.value)} />
+                  </div>
+                )}
               </div>
 
               {/* Section 2: Grading & Value */}

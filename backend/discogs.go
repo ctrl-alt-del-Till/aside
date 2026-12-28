@@ -1544,6 +1544,7 @@ func (a *App) handleRelinkItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to switch pressing")
 		return
 	}
+	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusOK, updated)
 }
 

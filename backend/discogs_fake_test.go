@@ -31,8 +31,12 @@ type fakeDiscogs struct {
 	send429   int // so viele 429 vor der nächsten Antwort
 	afterPage func(f *fakeDiscogs, path string, page int)
 	requests  []string
-	writes    int
-	srv       *httptest.Server
+
+	releases      map[int64]map[string]any // /releases/{id}; fehlt = 404
+	releaseStatus int                      // != 0: jede Release-Anfrage antwortet so
+	releaseHits   map[int64]int
+	writes        int
+	srv           *httptest.Server
 }
 
 func newFakeDiscogs(t *testing.T) *fakeDiscogs {
@@ -91,6 +95,28 @@ func (f *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Unlock()
 		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/releases/") {
+		rid, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/releases/"), 10, 64)
+		if f.releaseHits == nil {
+			f.releaseHits = map[int64]int{}
+		}
+		f.releaseHits[rid]++
+		rel, ok := f.releases[rid]
+		status := f.releaseStatus
+		f.mu.Unlock()
+		if status != 0 {
+			http.Error(w, `{"message":"fehler"}`, status)
+			return
+		}
+		if !ok {
+			http.Error(w, `{"message":"Release not found."}`, http.StatusNotFound)
+			return
+		}
+		data, _ := json.Marshal(rel)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(data)
 		return
 	}
 	base := "/users/" + f.user + "/"
@@ -207,4 +233,24 @@ func (f *fakeDiscogs) countPath(suffix string) int {
 		}
 	}
 	return n
+}
+
+func fakeRelease(rid int64, country string, tracks []string, edition string, barcode string) map[string]any {
+	tl := []map[string]any{{"position": "", "type_": "heading", "title": "Seite A", "duration": ""}}
+	for i, t := range tracks {
+		tl = append(tl, map[string]any{"position": fmt.Sprintf("A%d", i+1), "type_": "track", "title": t, "duration": "3:00"})
+	}
+	return map[string]any{
+		"id": rid, "title": fmt.Sprintf("Release %d", rid), "country": country, "year": 1977,
+		"formats":     []map[string]any{{"name": "Vinyl", "qty": "1", "descriptions": []string{"LP", "Album"}, "text": edition}},
+		"tracklist":   tl,
+		"labels":      []map[string]any{{"name": "Label (2)", "catno": fmt.Sprintf("CAT %d", rid)}},
+		"identifiers": []map[string]any{{"type": "Barcode", "value": barcode}, {"type": "Matrix / Runout", "value": fmt.Sprintf("MX-%d A1", rid)}},
+	}
+}
+
+func (f *fakeDiscogs) releaseHitCount(rid int64) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.releaseHits[rid]
 }

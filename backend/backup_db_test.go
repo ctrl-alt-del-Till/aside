@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -676,5 +678,72 @@ func TestBackupDirNotWritable(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &status)
 	if status["dir_writable"] != false || status["dir_error"] == "" || status["last_run_error"] == "" {
 		t.Errorf("Status bei nicht beschreibbarem Ordner: %v", status)
+	}
+}
+
+// Gemeinsame Suchfälle mit frontend/tests/search.test.ts (testdata/search_cases.json).
+func TestSearchSharedCases(t *testing.T) {
+	pool := testDB(t)
+	app := newTestApp(t, pool)
+	ctx := context.Background()
+	raw, err := os.ReadFile("../testdata/search_cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data struct {
+		Items []struct {
+			ID, Artist, Title, Label, Country, Notes string
+			CatalogNumber                            string   `json:"catalog_number"`
+			ShelfLocation                            string   `json:"shelf_location"`
+			Genres                                   []string `json:"genres"`
+			Tracklist                                []string `json:"tracklist"`
+			ReleaseYear                              int      `json:"release_year"`
+		}
+		Cases []struct {
+			Q      string
+			Expect []string
+			Why    string
+		}
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		t.Fatal(err)
+	}
+	uid := newUUID()
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, username, password_hash) VALUES ($1, 'suche@example.invalid', 's', 'x')`, uid); err != nil {
+		t.Fatal(err)
+	}
+	idMap := map[string]string{}
+	for _, it := range data.Items {
+		var tracks []Track
+		for i, tt := range it.Tracklist {
+			tracks = append(tracks, Track{Position: fmt.Sprintf("A%d", i+1), Title: tt, Duration: "3:00"})
+		}
+		tj, _ := json.Marshal(tracks)
+		gj, _ := json.Marshal(it.Genres)
+		var id string
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO collection_items (user_id, artist, title, label, catalog_number, country, notes, shelf_location, genres, tracklist, release_year)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11) RETURNING id::text`,
+			uid, it.Artist, it.Title, it.Label, it.CatalogNumber, it.Country, it.Notes, it.ShelfLocation, string(gj), string(tj), it.ReleaseYear).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		idMap[id] = it.ID
+	}
+	for _, c := range data.Cases {
+		req := httptest.NewRequest("GET", "/api/collection?q="+url.QueryEscape(c.Q), nil)
+		rec := httptest.NewRecorder()
+		app.handleListCollection(rec, authed(req, uid))
+		var res struct{ Items []CollectionItem }
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		var got []string
+		for _, it := range res.Items {
+			got = append(got, idMap[it.ID])
+		}
+		sort.Strings(got)
+		want := append([]string(nil), c.Expect...)
+		sort.Strings(want)
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("Suche %q (%s): erhalten %v, erwartet %v", c.Q, c.Why, got, want)
+		}
 	}
 }

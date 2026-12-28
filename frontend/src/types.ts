@@ -97,6 +97,30 @@ export interface WantlistItem {
   discogs_rating?: number
   discogs_date_added?: string
   discogs_synced_at?: string
+  discogs_details?: ReleaseDetails
+  discogs_details_stale?: boolean
+}
+
+export interface ReleaseDetails {
+  release_id: number
+  country: string
+  year?: number
+  formats: Array<{ name: string; qty: string; descriptions: string[] | null; text: string }>
+  tracklist: Array<{ position: string; type_: string; title: string; duration: string }>
+  labels: Array<{ name: string; catno: string }>
+  identifiers: Array<{ type: string; value: string; description: string }>
+  fetched_at: string
+}
+
+export interface DetailStatus {
+  total: number
+  fresh: number
+  missing: number
+  failing: number
+  paused: boolean
+  last_error: string
+  last_error_at?: string | null
+  last_fetch_at?: string | null
 }
 
 export interface AdminUser {
@@ -189,6 +213,13 @@ export interface CollectionItem {
   discogs_fields?: Record<string, string>
   discogs_synced_at?: string
   discogs_local_only_since?: string
+  discogs_pending_since?: string
+  discogs_keep_local?: boolean
+  // Release-Details von Discogs, nur wenn jünger als sechs Stunden
+  discogs_details?: ReleaseDetails
+  discogs_details_stale?: boolean
+  // Schlanke Liste: Tracktitel und Identifiers nur als Suchtext
+  search_extra?: string
   profit_loss?: number
   profit_loss_pct?: number
   created_at: string
@@ -601,6 +632,8 @@ export interface SyncCounts {
   local_only: number
   issues: number
   changes: number
+  waiting?: number
+  pending_confirm?: number
   wants_total?: number
   wants_creates?: number
   wants_updates?: number
@@ -699,6 +732,8 @@ export interface SyncPlan {
   issues: Array<{ release_id: number; artist: string; title: string; reason: string; instances: SyncInstanceSummary[]; local_items: SyncLocalSummary[] }>
   delete_blocked: string
   field_map: FieldMap
+  waiting: Array<{ local: SyncLocalSummary; reason: string }>
+  pending_confirm: Array<{ local: SyncLocalSummary; instance: SyncInstanceSummary; changes: SyncFieldChange[] }>
   wants?: {
     creates: Array<{ release_id: number; artist: string; title: string }>
     updates: Array<{ item_id: string; artist: string; title: string; changes: SyncFieldChange[] | null }>

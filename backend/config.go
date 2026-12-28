@@ -78,7 +78,7 @@ func LoadConfig() (*Config, error) {
 
 	ua := strings.TrimSpace(os.Getenv("DISCOGS_USER_AGENT"))
 	if ua == "" {
-		ua = "VinylVault/1.0 (+https://github.com/layolayo/vinyl-vault)"
+		ua = "aside/1.0 (+https://github.com/ctrl-alt-del-Till/aside)"
 	}
 
 	// DISCOGS_WRITE_MODE: off (Standard), dry-run oder on. Alles andere gilt als off.

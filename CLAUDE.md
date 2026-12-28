@@ -42,6 +42,11 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
 - Neue Felder lassen sich nicht per API anlegen, nur auf der Discogs-Website.
 - Wantlist: `PUT`, `POST` und `DELETE /users/{u}/wants/{r}`, mit `notes` und `rating`
 - Angezeigte Discogs-Inhalte dürfen höchstens sechs Stunden veraltet sein.
+  - Abweichung (entschieden 28.12.2026): Streng gilt das für die Release-Details (Land, Format,
+    Tracklist, Identifiers aus `discogs_releases`). Älter als sechs Stunden werden sie ausgeblendet,
+    mit dem Hinweis „Discogs-Details nicht aktuell“. Für die Daten aus dem Abgleich (Künstler, Titel,
+    Cover, Zustand) bleibt es bei der Warnung in den Einstellungen; sie werden nicht ausgeblendet.
+    Eigene Daten wie der Standort sind immer sichtbar.
 - Den in den API-Bedingungen verlangten Hinweis auf Discogs anzeigen.
 
 ---
@@ -72,7 +77,11 @@ Fertig, wenn Export, Leeren einer Testdatenbank und Wiederherstellung denselben 
 - Lokal nur löschen, wenn alle Seiten fehlerfrei geladen wurden. Sollen mehr als 5 Exemplare auf einmal verschwinden, nachfragen.
 - Gelöschte Datensätze 30 Tage in einem Papierkorb behalten.
 
-Stand 28.12.2026: 445 Exemplare bei Discogs, 429 in der App. Die 16 fehlenden sind vermutlich Duplikate.
+Ausgangslage 28.12.2026: 445 Exemplare bei Discogs, 429 in der App. Die 16 fehlenden waren Duplikate.
+
+Stand 28.12.2026: Phase 2a (Abgleich, Papierkorb, Neu einlesen; PR #2) ist gemergt und läuft auf dem
+Server mit echten Daten: 445 von 445 Exemplaren, zweite Vorschau ohne Änderungen. Offen ist Phase 2b
+(Release-Details, gleiche Alben zusammenfassen, Versionsanzeige, Hinweis beim Hinzufügen).
 
 Fertig, wenn die Anzahl mit Discogs übereinstimmt und ein zweiter Lauf nichts mehr ändert.
 

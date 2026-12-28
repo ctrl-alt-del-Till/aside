@@ -153,14 +153,57 @@ func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 		text("Drehzahl", func(it *CollectionItem) string { return it.RPM }),
 		plain("Jahr", func(it *CollectionItem) string { return intPtr(it.ReleaseYear) }),
 		plain("Erstveröffentlichung", func(it *CollectionItem) string { return intPtr(it.OriginalYear) }),
-		text("Land", func(it *CollectionItem) string { return it.Country }),
+		text("Land", func(it *CollectionItem) string {
+			if it.DiscogsInstanceID != nil && it.DiscogsDetails != nil && it.DiscogsDetails.Country != "" {
+				return it.DiscogsDetails.Country
+			}
+			return it.Country
+		}),
 		text("Label", func(it *CollectionItem) string { return it.Label }),
 		text("Katalognummer", func(it *CollectionItem) string { return it.CatalogNumber }),
 		text("Matrix / Runout", func(it *CollectionItem) string { return it.MatrixRunout }),
 		text("Barcode", func(it *CollectionItem) string { return it.Barcode }),
 		text("Genres", func(it *CollectionItem) string { return strings.Join(it.Genres, ", ") }),
 		text("Stile", func(it *CollectionItem) string { return strings.Join(it.Styles, ", ") }),
-		text("Formatdetails", func(it *CollectionItem) string { return it.FormatDetails }),
+		text("Formatdetails", func(it *CollectionItem) string {
+			if it.DiscogsInstanceID != nil && it.DiscogsDetails != nil && len(it.DiscogsDetails.Formats) > 0 {
+				return it.DiscogsDetails.formatText()
+			}
+			return it.FormatDetails
+		}),
+		text("Ausführung", func(it *CollectionItem) string {
+			if it.DiscogsDetails != nil {
+				return it.DiscogsDetails.editionText()
+			}
+			return ""
+		}),
+		text("Tracklist", func(it *CollectionItem) string {
+			var parts []string
+			if it.DiscogsInstanceID != nil && it.DiscogsDetails != nil && len(it.DiscogsDetails.Tracklist) > 0 {
+				for _, t := range it.DiscogsDetails.Tracklist {
+					if t.Type == "" || t.Type == "track" {
+						parts = append(parts, strings.TrimSpace(t.Position+" "+t.Title))
+					}
+				}
+			} else {
+				for _, t := range it.Tracklist {
+					parts = append(parts, strings.TrimSpace(t.Position+" "+t.Title))
+				}
+			}
+			return strings.Join(parts, " | ")
+		}),
+		text("Discogs-Barcodes", func(it *CollectionItem) string {
+			if it.DiscogsDetails == nil {
+				return ""
+			}
+			return strings.Join(it.DiscogsDetails.identifierValues("Barcode"), " | ")
+		}),
+		text("Discogs-Matrix", func(it *CollectionItem) string {
+			if it.DiscogsDetails == nil {
+				return ""
+			}
+			return strings.Join(it.DiscogsDetails.identifierValues("matrix"), " | ")
+		}),
 		text("Zustand Tonträger", func(it *CollectionItem) string { return it.MediaCondition }),
 		text("Zustand Hülle", func(it *CollectionItem) string { return it.SleeveCondition }),
 		plain("Signiert", func(it *CollectionItem) string { return yesNo(it.IsSigned) }),
@@ -199,6 +242,10 @@ func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 			switch {
 			case it.DiscogsInstanceID != nil:
 				return "verknüpft"
+			case it.DiscogsKeepLocal:
+				return "nur lokal"
+			case it.DiscogsPendingSince != nil:
+				return "wartet auf Discogs"
 			case it.DiscogsLocalOnlySince != nil:
 				return "nicht bei Discogs"
 			}
@@ -273,5 +320,12 @@ func loadExportItems(ctx context.Context, db dbConn, uid string) ([]CollectionIt
 		}
 		items = append(items, *it)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := attachReleaseDetails(ctx, db, items, time.Now()); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

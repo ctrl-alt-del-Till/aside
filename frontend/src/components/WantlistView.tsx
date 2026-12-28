@@ -1,3 +1,4 @@
+import { DuplicateHint } from './DuplicateHint'
 import { features } from '../features'
 import { FormEvent, useMemo, useState } from 'react'
 import {
@@ -512,6 +513,11 @@ export function WantlistView({
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       {[it.media_type.toUpperCase(), it.release_year, it.label, it.catalog_number].filter(Boolean).join(' · ')}
                     </div>
+                    {it.discogs_details && (it.discogs_details.country || it.discogs_details.formats.some((f) => f.text)) && (
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+                        {[it.discogs_details.formats.map((f) => f.text).filter(Boolean).join('; '), it.discogs_details.country].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
                     {it.discogs_notes && (
                       <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>Discogs: {it.discogs_notes}</div>
                     )}
@@ -887,6 +893,7 @@ export function WantlistView({
       {/* Move to Vault Modal */}
       {movingItem && (
         <QuickVaultModal
+          hint={<DuplicateHint existing={collectionItems} releaseId={movingItem.discogs_release_id} masterId={movingItem.discogs_master_id} />}
           heading="Move to Your Vault"
           title={movingItem.title}
           artist={movingItem.artist}

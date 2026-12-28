@@ -96,6 +96,15 @@ type CollectionItem struct {
 	DiscogsFields         map[string]string `json:"discogs_fields"`
 	DiscogsSyncedAt       *time.Time        `json:"discogs_synced_at,omitempty"`
 	DiscogsLocalOnlySince *time.Time        `json:"discogs_local_only_since,omitempty"`
+	// Phase 2b: lokal angelegt und „wartet auf Discogs“ bzw. dauerhaft „nur lokal“
+	DiscogsPendingSince *time.Time `json:"discogs_pending_since,omitempty"`
+	DiscogsKeepLocal    bool       `json:"discogs_keep_local"`
+	// Release-Details von Discogs, nur wenn jünger als sechs Stunden
+	DiscogsDetails      *releaseDetails `json:"discogs_details,omitempty"`
+	DiscogsDetailsStale bool            `json:"discogs_details_stale,omitempty"`
+	// Nur in der schlanken Liste (view=list): Tracktitel, Identifiers und
+	// Label-Angaben als Suchtext statt der vollständigen Listen
+	SearchExtra string `json:"search_extra,omitempty"`
 	Notes                     string         `json:"notes"`
 	ProfitLoss       *float64   `json:"profit_loss,omitempty"`
 	ProfitLossPct    *float64   `json:"profit_loss_pct,omitempty"`

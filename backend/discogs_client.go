@@ -46,6 +46,33 @@ type discogsLimiter struct {
 	default429   time.Duration
 	now          func() time.Time
 	sleep        func(ctx context.Context, d time.Duration) error
+
+	// Hintergrund-Spur (Release-Details): höchstens bgMax pro Fenster, nur
+	// wenn mindestens reserve Plätze frei bleiben, und erst interactivePause
+	// nach der letzten Anfrage von Suche oder Scan.
+	bgSent           []time.Time
+	bgMax            int
+	reserve          int
+	interactivePause time.Duration
+	lastInteractive  time.Time
+}
+
+// Spuren: interaktiv (Suche, Scan, Detailansicht; Standard), Abgleich, Hintergrund.
+const (
+	laneInteractive = ""
+	laneSync        = "sync"
+	laneBackground  = "background"
+)
+
+type laneKey struct{}
+
+func withDiscogsLane(ctx context.Context, lane string) context.Context {
+	return context.WithValue(ctx, laneKey{}, lane)
+}
+
+func discogsLane(ctx context.Context) string {
+	l, _ := ctx.Value(laneKey{}).(string)
+	return l
 }
 
 func newDiscogsLimiter() *discogsLimiter {
@@ -56,6 +83,54 @@ func newDiscogsLimiter() *discogsLimiter {
 		default429: time.Minute,
 		now:        time.Now,
 		sleep:      sleepCtx,
+
+		bgMax:            20,
+		reserve:          25,
+		interactivePause: 30 * time.Second,
+	}
+}
+
+func pruneWindow(list []time.Time, cut time.Time) []time.Time {
+	i := 0
+	for i < len(list) && !list[i].After(cut) {
+		i++
+	}
+	return list[i:]
+}
+
+// waitBackground blockiert, bis eine Hintergrund-Anfrage erlaubt ist.
+func (l *discogsLimiter) waitBackground(ctx context.Context) error {
+	for {
+		l.mu.Lock()
+		now := l.now()
+		cut := now.Add(-l.window)
+		l.sent = pruneWindow(l.sent, cut)
+		l.bgSent = pruneWindow(l.bgSent, cut)
+		var d time.Duration
+		switch {
+		case now.Before(l.blockedUntil):
+			d = l.blockedUntil.Sub(now)
+		case !l.lastInteractive.IsZero() && now.Sub(l.lastInteractive) < l.interactivePause:
+			d = l.lastInteractive.Add(l.interactivePause).Sub(now)
+		case len(l.sent) >= l.max-l.reserve:
+			if len(l.sent) > 0 {
+				d = l.sent[0].Add(l.window).Sub(now)
+			} else {
+				d = time.Second
+			}
+		case len(l.bgSent) >= l.bgMax:
+			d = l.bgSent[0].Add(l.window).Sub(now)
+		}
+		if d <= 0 {
+			l.sent = append(l.sent, now)
+			l.bgSent = append(l.bgSent, now)
+			l.mu.Unlock()
+			return nil
+		}
+		l.mu.Unlock()
+		if err := l.sleep(ctx, d); err != nil {
+			return err
+		}
 	}
 }
 
@@ -70,17 +145,19 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// wait blockiert, bis eine weitere Anfrage erlaubt ist.
+// wait blockiert, bis eine weitere Anfrage erlaubt ist (interaktiv und Abgleich).
 func (l *discogsLimiter) wait(ctx context.Context) error {
+	return l.waitLane(ctx, laneInteractive)
+}
+
+func (l *discogsLimiter) waitLane(ctx context.Context, lane string) error {
+	if lane == laneBackground {
+		return l.waitBackground(ctx)
+	}
 	for {
 		l.mu.Lock()
 		now := l.now()
-		cut := now.Add(-l.window)
-		i := 0
-		for i < len(l.sent) && !l.sent[i].After(cut) {
-			i++
-		}
-		l.sent = l.sent[i:]
+		l.sent = pruneWindow(l.sent, now.Add(-l.window))
 		var d time.Duration
 		if now.Before(l.blockedUntil) {
 			d = l.blockedUntil.Sub(now)
@@ -89,6 +166,9 @@ func (l *discogsLimiter) wait(ctx context.Context) error {
 		}
 		if d <= 0 {
 			l.sent = append(l.sent, now)
+			if lane == laneInteractive {
+				l.lastInteractive = now
+			}
 			l.mu.Unlock()
 			return nil
 		}
@@ -179,8 +259,9 @@ func (a *App) discogsDo(ctx context.Context, method, endpoint string, body []byt
 		}
 	}
 	lim := a.limiter()
+	lane := discogsLane(ctx)
 	for attempt := 0; ; attempt++ {
-		if err := lim.wait(ctx); err != nil {
+		if err := lim.waitLane(ctx, lane); err != nil {
 			return nil, 0, err
 		}
 		var rdr io.Reader

@@ -1,7 +1,7 @@
 import { CSSProperties, ReactNode, useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, ExternalLink, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import type { SyncMode, SyncPlan, SyncStatus, TrashItem } from '../types'
+import type { DetailStatus, SyncMode, SyncPlan, SyncStatus, TrashItem } from '../types'
 import { DiscogsAttribution } from './DiscogsAttribution'
 
 // Abgleich mit Discogs: liest nur, schreibt nie zu Discogs.
@@ -81,6 +81,8 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmDeletes, setConfirmDeletes] = useState(false)
+  const [confirmPending, setConfirmPending] = useState(false)
+  const [details, setDetails] = useState<DetailStatus | null>(null)
   const [confirmWord, setConfirmWord] = useState('')
   const [decisions, setDecisions] = useState<Record<number, string>>({})
   const [trash, setTrash] = useState<TrashItem[]>([])
@@ -101,10 +103,27 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
     api.trash().then((r) => setTrash(r.items)).catch(() => setTrash([]))
   }, [])
 
+  const loadDetails = useCallback(() => {
+    api.detailStatus().then(setDetails).catch(() => setDetails(null))
+  }, [])
+
   useEffect(() => {
     loadStatus()
     loadTrash()
-  }, [loadStatus, loadTrash])
+    loadDetails()
+    const t = window.setInterval(loadDetails, 30000)
+    return () => window.clearInterval(t)
+  }, [loadStatus, loadTrash, loadDetails])
+
+  async function toggleDetailPause() {
+    if (!details) return
+    try {
+      await api.setDetailPause(!details.paused)
+      loadDetails()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Pause nicht geändert')
+    }
+  }
 
   const job = status?.job
   const running = job?.phase === 'laden' || job?.phase === 'einspielen'
@@ -131,6 +150,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
         setPlan(r.plan)
         setPlanJob(r.job_id)
         setConfirmDeletes(false)
+        setConfirmPending(false)
         setConfirmWord('')
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Vorschau nicht lesbar'))
@@ -175,6 +195,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
         job_id: planJob,
         fingerprint: plan.fingerprint,
         confirm_deletes: confirmDeletes,
+        confirm_pending: confirmPending,
         confirm_word: plan.mode === 'discard' ? confirmWord : undefined,
       })
       setMessage(`${label.title} abgeschlossen. Sicherung vorher: ${r.backup}`)
@@ -272,6 +293,9 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
             )}
             {lr?.delete_blocked && <Notice tone="warn">{lr.delete_blocked} Bitte Vorschau öffnen und bestätigen.</Notice>}
             {lr?.wants_delete_blocked && <Notice tone="warn">{lr.wants_delete_blocked}</Notice>}
+            {lr?.counts && (lr.counts.pending_confirm || 0) > 0 && (
+              <Notice tone="warn">{lr.counts.pending_confirm} wartende(s) Exemplar(e) lassen sich zuordnen. In der Vorschau bestätigen.</Notice>
+            )}
             {lr?.counts && lr.counts.issues > 0 && (
               <Notice tone="warn">{lr.counts.issues} unklare Zuordnung(en). In der Vorschau entscheiden.</Notice>
             )}
@@ -310,6 +334,8 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                 <span>Entfällt: {plan.deletes.length}</span>
                 <span>Nicht bei Discogs: {plan.local_only.length}</span>
                 <span>Unklar: {plan.issues.length}</span>
+                <span>Wartet auf Discogs: {(plan.waiting || []).length}</span>
+                <span>Zu bestätigen: {(plan.pending_confirm || []).length}</span>
               </div>
               {plan.wants && (
                 <div style={muted}>
@@ -343,6 +369,28 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                   )}
                 </Notice>
               )}
+
+              <Section title="Wartende Exemplare zuordnen (bitte bestätigen)" count={(plan.pending_confirm || []).length} open>
+                <div style={{ ...muted, fontSize: '0.78rem' }}>
+                  Diese lokal angelegten Exemplare lassen sich eindeutig zuordnen. Dabei würden Zustand oder Notizen mit den Werten von Discogs
+                  überschrieben.
+                </div>
+                {(plan.pending_confirm || []).map((pm) => (
+                  <Line
+                    key={pm.local.item_id}
+                    main={`${pm.local.artist} – ${pm.local.title}${pm.local.shelf_location ? ` (Standort: ${pm.local.shelf_location})` : ''}`}
+                    sub={pm.changes.map((c, i) => (
+                      <div key={i}>
+                        {c.field}: „{c.old || '—'}“ → „{c.new || '—'}“
+                      </div>
+                    ))}
+                  />
+                ))}
+                <label className="checkbox-row">
+                  <input type="checkbox" checked={confirmPending} onChange={(e) => setConfirmPending(e.target.checked)} />
+                  <span>Ja, zuordnen und überschreiben</span>
+                </label>
+              </Section>
 
               <Section title="Unklare Fälle" count={plan.issues.length} open>
                 {plan.issues.map((iss) => (
@@ -413,6 +461,16 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                     key={lo.local.item_id}
                     main={`${lo.local.artist} – ${lo.local.title}`}
                     sub={`${lo.reason}${lo.local.shelf_location ? ` · Standort: ${lo.local.shelf_location}` : ''}${lo.local.local_data.length ? ` · eigene Daten: ${lo.local.local_data.join(', ')}` : ''}`}
+                  />
+                ))}
+              </Section>
+
+              <Section title="Wartet auf Discogs" count={(plan.waiting || []).length}>
+                {(plan.waiting || []).map((w) => (
+                  <Line
+                    key={w.local.item_id}
+                    main={`${w.local.artist} – ${w.local.title}`}
+                    sub={w.local.shelf_location ? `Standort: ${w.local.shelf_location}` : 'ohne Standort'}
                   />
                 ))}
               </Section>
@@ -490,6 +548,30 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                 </button>
               </div>
               <div style={{ ...muted, fontSize: '0.76rem' }}>Vor dem Einspielen wird automatisch eine Sicherung angelegt.</div>
+            </div>
+          )}
+
+          {/* Release-Details im Hintergrund */}
+          {details && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Release-Details</div>
+              <div style={muted}>
+                {details.fresh} von {details.total} aktuell (jünger als 6 Stunden)
+                {details.missing > 0 ? `, ${details.missing} noch nicht geladen` : ''}
+                {details.failing > 0 ? `, ${details.failing} mit Fehler` : ''}.
+                {details.last_fetch_at ? ` Zuletzt geladen ${formatDate(details.last_fetch_at)}.` : ''}
+              </div>
+              <div style={{ ...muted, fontSize: '0.76rem' }}>
+                Land, Format, Tracklist und Barcodes werden laufend erneuert, höchstens 20 Anfragen pro Minute. Suche und Scan haben Vorrang.
+              </div>
+              {details.last_error && (
+                <Notice tone="warn">
+                  Letzter Fehler{details.last_error_at ? ` (${formatDate(details.last_error_at)})` : ''}: {details.last_error}
+                </Notice>
+              )}
+              <button type="button" className="btn btn-secondary" style={{ minHeight: 44 }} onClick={toggleDetailPause}>
+                {details.paused ? 'Laden fortsetzen' : 'Laden pausieren'}
+              </button>
             </div>
           )}
 

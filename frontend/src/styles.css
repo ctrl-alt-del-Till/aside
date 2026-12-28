@@ -309,13 +309,34 @@ a {
 
 .search-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
 
 .search-box {
   position: relative;
-  flex: 1;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.search-row > .btn {
+  flex: 0 0 auto;
+}
+
+/* Handy: Suchfeld in eigener voller Zeile, Knöpfe darunter als Symbole */
+@media (max-width: 719px) {
+  .search-box {
+    flex: 1 1 100%;
+  }
+  .search-row > .btn .btn-label {
+    display: none;
+  }
+  .search-row > .btn {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
 }
 
 .search-box > svg {

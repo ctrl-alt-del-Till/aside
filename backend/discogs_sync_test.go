@@ -54,6 +54,8 @@ type localOpts struct {
 	purchase             bool
 	plays                int
 	created              time.Time
+	pending              *time.Time
+	keepLocal            bool
 }
 
 func (e *syncEnv) addLocal(o localOpts) string {
@@ -84,9 +86,9 @@ func (e *syncEnv) addLocal(o localOpts) string {
 	var id string
 	if err := e.pool.QueryRow(context.Background(), `
 		INSERT INTO collection_items (user_id, artist, title, discogs_release_id, media_condition, sleeve_condition, notes,
-			shelf_location, purchase_price, play_count, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id::text`,
-		e.uid, o.artist, o.title, rel, o.media, o.sleeve, o.notes, o.shelf, price, o.plays, o.created).Scan(&id); err != nil {
+			shelf_location, purchase_price, play_count, created_at, discogs_pending_since, discogs_keep_local)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id::text`,
+		e.uid, o.artist, o.title, rel, o.media, o.sleeve, o.notes, o.shelf, price, o.plays, o.created, o.pending, o.keepLocal).Scan(&id); err != nil {
 		e.t.Fatal(err)
 	}
 	return id

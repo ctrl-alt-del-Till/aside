@@ -30,7 +30,8 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 			COALESCE(ci.shelf_location,''),
 			EXISTS (SELECT 1 FROM item_photos ph WHERE ph.item_id = ci.id),
 			(ci.purchase_price IS NOT NULL OR ci.purchase_date IS NOT NULL OR COALESCE(ci.purchase_source,'') <> ''),
-			EXISTS (SELECT 1 FROM playlists pl WHERE pl.user_id = ci.user_id AND pl.item_ids @> jsonb_build_array(ci.id::text))
+			EXISTS (SELECT 1 FROM playlists pl WHERE pl.user_id = ci.user_id AND pl.item_ids @> jsonb_build_array(ci.id::text)),
+			ci.discogs_pending_since, COALESCE(ci.discogs_keep_local, FALSE)
 		FROM collection_items ci
 		WHERE ci.user_id = $1
 		ORDER BY ci.created_at, ci.id`
@@ -56,6 +57,7 @@ func loadLocalItems(ctx context.Context, db dbConn, uid string, forUpdate bool) 
 			&o.InstanceID, &o.FolderID, &o.Rating, &o.DateAdded, &fields,
 			&o.MediaCondition, &o.SleeveCondition, &o.Notes,
 			&l.ShelfLocation, &hasPhotos, &hasPurchase, &inPlaylist,
+			&l.PendingSince, &l.KeepLocal,
 		); err != nil {
 			return nil, err
 		}
@@ -146,7 +148,7 @@ func loadUserFieldMap(ctx context.Context, db dbConn, uid string) (map[string]in
 }
 
 // buildPlan berechnet den Plan aus Snapshot und aktuellem lokalem Stand.
-func buildPlan(ctx context.Context, db dbConn, uid, mode string, snap *discogsSnapshot, confirmDeletes, forUpdate bool) (*syncPlan, error) {
+func buildPlan(ctx context.Context, db dbConn, uid, mode string, snap *discogsSnapshot, confirmDeletes, forUpdate bool, confirmPending ...bool) (*syncPlan, error) {
 	um, err := loadUserFieldMap(ctx, db, uid)
 	if err != nil {
 		return nil, err
@@ -156,6 +158,9 @@ func buildPlan(ctx context.Context, db dbConn, uid, mode string, snap *discogsSn
 		return nil, err
 	}
 	in := planInput{Mode: mode, Snap: snap, Local: local, FieldMap: resolveFieldMap(snap.Fields, um), ConfirmDeletes: confirmDeletes}
+	if len(confirmPending) > 0 {
+		in.ConfirmPending = confirmPending[0]
+	}
 	if mode == syncModeDiscard {
 		if err := db.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM playlists WHERE user_id = $1), (SELECT COUNT(*) FROM item_photos WHERE user_id = $1)`, uid).Scan(&in.Playlists, &in.Photos); err != nil {
 			return nil, err
@@ -176,6 +181,7 @@ type applyOptions struct {
 	Trigger             string // manual, auto, reimport, discard
 	ExpectedFingerprint string
 	ConfirmDeletes      bool
+	ConfirmPending      bool // Überschreiben von Zustand/Notizen wartender Exemplare bestätigt
 	EnableAuto          bool // nach bestätigter Vorschau: automatischen Abgleich einschalten
 }
 
@@ -208,8 +214,8 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 	if opts.ExpectedFingerprint != "" && plan.Fingerprint != opts.ExpectedFingerprint {
 		return nil, errPlanChanged
 	}
-	if opts.ConfirmDeletes {
-		if plan, err = buildPlan(ctx, tx, uid, opts.Mode, snap, true, false); err != nil {
+	if opts.ConfirmDeletes || opts.ConfirmPending {
+		if plan, err = buildPlan(ctx, tx, uid, opts.Mode, snap, opts.ConfirmDeletes, false, opts.ConfirmPending); err != nil {
 			return nil, err
 		}
 	}
@@ -296,6 +302,7 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	a.kickReleaseQueue(context.Background())
 	return plan, nil
 }
 
@@ -331,7 +338,7 @@ func updateOwnedItem(ctx context.Context, tx pgx.Tx, uid, id string, o ownedFiel
 			discogs_release_id = $18, discogs_master_id = $19, discogs_url = $20, discogs_instance_id = $21,
 			discogs_folder_id = $22, discogs_rating = $23, discogs_date_added = $24, discogs_fields = $25::jsonb,
 			media_condition = $26, sleeve_condition = $27, notes = $28,
-			discogs_synced_at = $29, discogs_local_only_since = NULL, updated_at = $29
+			discogs_synced_at = $29, discogs_local_only_since = NULL, discogs_pending_since = NULL, updated_at = $29
 		WHERE id = $1 AND user_id = $2`,
 		id, uid, o.Artist, o.Title, o.ReleaseYear, o.Label, o.CatalogNumber, o.MediaType,
 		o.DiscCount, o.VinylSize, o.ReleaseFormat, o.RPM, o.FormatDetails,

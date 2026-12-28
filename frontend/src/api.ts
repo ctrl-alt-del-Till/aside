@@ -1,6 +1,8 @@
 import type {
   AdminOverview,
   BackupFileInfo,
+  DetailStatus,
+  ReleaseDetails,
   BackupStatus,
   CsvSeparator,
   RestorePreview,
@@ -215,8 +217,10 @@ export const api = {
   },
 
   // Collection
-  listCollection(params: { q?: string; media_type?: string; vinyl_format?: string; genre?: string; folder?: string; sort?: string; signed?: boolean }) {
+  // view 'list': schlanke Liste ohne Tracklists/Identifiers (Suche läuft im Server)
+  listCollection(params: { q?: string; media_type?: string; vinyl_format?: string; genre?: string; folder?: string; sort?: string; signed?: boolean; view?: 'list' }) {
     const sp = new URLSearchParams()
+    if (params.view) sp.set('view', params.view)
     if (params.q) sp.set('q', params.q)
     if (params.media_type && params.media_type !== 'all') sp.set('media_type', params.media_type)
     if (params.vinyl_format && params.vinyl_format !== 'all') sp.set('vinyl_format', params.vinyl_format)
@@ -225,6 +229,9 @@ export const api = {
     if (params.sort) sp.set('sort', params.sort)
     if (params.signed) sp.set('signed', 'true')
     return request<{ items: CollectionItem[]; count: number }>(`/api/collection?${sp.toString()}`)
+  },
+  getItem(id: string) {
+    return request<CollectionItem>(`/api/collection/${encodeURIComponent(id)}`)
   },
   createItem(item: Partial<CollectionItem>) {
     return request<CollectionItem>('/api/collection', {
@@ -460,7 +467,7 @@ export const api = {
   syncRun() {
     return request<{ started: boolean }>('/api/discogs/sync/run', { method: 'POST' })
   },
-  syncApply(payload: { job_id: string; fingerprint: string; confirm_deletes?: boolean; confirm_word?: string }) {
+  syncApply(payload: { job_id: string; fingerprint: string; confirm_deletes?: boolean; confirm_pending?: boolean; confirm_word?: string }) {
     return request<{ applied: boolean; backup: string }>('/api/discogs/sync/apply', { method: 'POST', body: JSON.stringify(payload) })
   },
   syncDecision(instanceId: number, itemId: string) {
@@ -471,6 +478,21 @@ export const api = {
   },
   setFieldMap(map: { media?: number; sleeve?: number; notes?: number }) {
     return request<{ field_map: Record<string, number> }>('/api/discogs/field-map', { method: 'PUT', body: JSON.stringify(map) })
+  },
+  releaseDetails(releaseId: number) {
+    return request<{ details?: ReleaseDetails; stale: boolean; error?: string }>(`/api/discogs/releases/${releaseId}`)
+  },
+  detailStatus() {
+    return request<DetailStatus>('/api/discogs/details/status')
+  },
+  setDetailPause(paused: boolean) {
+    return request<{ paused: boolean }>('/api/discogs/details/pause', { method: 'PUT', body: JSON.stringify({ paused }) })
+  },
+  setDiscogsStatus(itemId: string, status: 'pending' | 'local') {
+    return request<{ status: string }>(`/api/collection/${encodeURIComponent(itemId)}/discogs-status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    })
   },
   trash() {
     return request<{ items: TrashItem[]; retention_days: number }>('/api/trash')

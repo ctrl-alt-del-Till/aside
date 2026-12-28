@@ -332,6 +332,42 @@ CREATE TABLE IF NOT EXISTS discogs_sync_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_sync_runs_user ON discogs_sync_runs(user_id, started_at DESC);
 
+-- Phase 2b: Release-Details von Discogs (je Release einmal, unabhängig von der Anzahl Exemplare).
+-- Werden laufend erneuert und nach sechs Stunden nicht mehr angezeigt.
+CREATE TABLE IF NOT EXISTS discogs_releases (
+	release_id BIGINT PRIMARY KEY,
+	title TEXT NOT NULL DEFAULT '',
+	country TEXT NOT NULL DEFAULT '',
+	year INT,
+	formats JSONB NOT NULL DEFAULT '[]'::jsonb,
+	tracklist JSONB NOT NULL DEFAULT '[]'::jsonb,
+	labels JSONB NOT NULL DEFAULT '[]'::jsonb,
+	identifiers JSONB NOT NULL DEFAULT '[]'::jsonb,
+	search_text TEXT NOT NULL DEFAULT '',
+	fetched_at TIMESTAMPTZ,
+	http_status INT NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	failures INT NOT NULL DEFAULT 0,
+	next_attempt_at TIMESTAMPTZ,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_discogs_releases_due ON discogs_releases(fetched_at NULLS FIRST);
+
+-- Zustand des Hintergrundprozesses für die Release-Details (eine Zeile)
+CREATE TABLE IF NOT EXISTS discogs_detail_state (
+	id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+	paused BOOLEAN NOT NULL DEFAULT FALSE,
+	last_error TEXT NOT NULL DEFAULT '',
+	last_error_at TIMESTAMPTZ,
+	last_fetch_at TIMESTAMPTZ,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO discogs_detail_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Lokal angelegte Exemplare: „wartet auf Discogs“ (pending) oder dauerhaft „nur lokal“ (keep_local)
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_pending_since TIMESTAMPTZ;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_keep_local BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE TABLE IF NOT EXISTS discogs_match_decisions (
 	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	instance_id BIGINT NOT NULL,

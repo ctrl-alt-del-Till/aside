@@ -1,0 +1,225 @@
+{
+  "items": [
+    {
+      "id": "a55",
+      "artist": "Band 55",
+      "title": "Album 55",
+      "label": "Label X",
+      "catalog_number": "LX-55",
+      "country": "Germany",
+      "notes": "Erstpressung",
+      "shelf_location": "Regal links",
+      "genres": [
+        "Rock"
+      ],
+      "tracklist": [
+        "Opener",
+        "Langes Lied"
+      ],
+      "release_year": 1977
+    },
+    {
+      "id": "a155",
+      "artist": "Band 155",
+      "title": "Album 155",
+      "label": "Label Y",
+      "catalog_number": "LY-155",
+      "country": "UK",
+      "notes": "",
+      "shelf_location": "Keller",
+      "genres": [
+        "Jazz"
+      ],
+      "tracklist": [
+        "Anderer Song"
+      ],
+      "release_year": 1985
+    },
+    {
+      "id": "a56",
+      "artist": "Band 55",
+      "title": "Album 56",
+      "label": "Label X",
+      "catalog_number": "LX-56",
+      "country": "Germany",
+      "notes": "",
+      "shelf_location": "Regal rechts",
+      "genres": [
+        "Rock",
+        "Pop"
+      ],
+      "tracklist": [
+        "Geheimer Song"
+      ],
+      "release_year": 1979
+    },
+    {
+      "id": "beat",
+      "artist": "The Beatles",
+      "title": "Abbey Road",
+      "label": "Apple",
+      "catalog_number": "PCS 7088",
+      "country": "UK",
+      "notes": "Gatefold",
+      "shelf_location": "Regal links",
+      "genres": [
+        "Rock"
+      ],
+      "tracklist": [
+        "Come Together",
+        "Something"
+      ],
+      "release_year": 1969
+    },
+    {
+      "id": "aerz",
+      "artist": "Die Ärzte",
+      "title": "Planet Punk",
+      "label": "Metronome",
+      "catalog_number": "529 059-1",
+      "country": "Germany",
+      "notes": "",
+      "shelf_location": "Kiste 2",
+      "genres": [
+        "Punk"
+      ],
+      "tracklist": [
+        "Schrei nach Liebe"
+      ],
+      "release_year": 1995
+    }
+  ],
+  "cases": [
+    {
+      "q": "Band 55 Album 55",
+      "expect": [
+        "a55",
+        "a155",
+        "a56"
+      ],
+      "why": "Wörter in beliebigen Feldern, alle müssen vorkommen. Wörter sind Teilstrings: „Album 155“/„Band 155“ enthält „55“, und „Album 56“ von „Band 55“ enthält alle Wörter. Wortgrenzen, Gewichtung und Tippfehler folgen in Phase 5."
+    },
+    {
+      "q": "Album 55 Band 55",
+      "expect": [
+        "a55",
+        "a155",
+        "a56"
+      ],
+      "why": "Reihenfolge egal. Wörter sind Teilstrings: „Album 155“/„Band 155“ enthält „55“, und „Album 56“ von „Band 55“ enthält alle Wörter. Wortgrenzen, Gewichtung und Tippfehler folgen in Phase 5."
+    },
+    {
+      "q": "55 band",
+      "expect": [
+        "a55",
+        "a155",
+        "a56"
+      ],
+      "why": "Teilwörter, Groß-/Kleinschreibung egal"
+    },
+    {
+      "q": "album 56",
+      "expect": [
+        "a56"
+      ],
+      "why": "Wort „56“ nur in Album 56"
+    },
+    {
+      "q": "geheimer",
+      "expect": [
+        "a56"
+      ],
+      "why": "Tracktitel"
+    },
+    {
+      "q": "song",
+      "expect": [
+        "a155",
+        "a56"
+      ],
+      "why": "Tracktitel in mehreren Exemplaren"
+    },
+    {
+      "q": "regal links rock",
+      "expect": [
+        "a55",
+        "beat"
+      ],
+      "why": "Standort und Genre gemischt"
+    },
+    {
+      "q": "beatles together",
+      "expect": [
+        "beat"
+      ],
+      "why": "Künstler und Tracktitel"
+    },
+    {
+      "q": "artist: Band 55",
+      "expect": [
+        "a55",
+        "a56"
+      ],
+      "why": "Präfix mit Leerzeichen danach gilt für den ganzen Teil"
+    },
+    {
+      "q": "artist:beatles abbey",
+      "expect": [
+        "beat"
+      ],
+      "why": "Präfix ohne Leerzeichen gilt nur für ein Wort, der Rest ist freier Text"
+    },
+    {
+      "q": "year:1977",
+      "expect": [
+        "a55"
+      ],
+      "why": "Jahr exakt"
+    },
+    {
+      "q": "country: germany; punk",
+      "expect": [
+        "aerz"
+      ],
+      "why": "Teile mit Semikolon"
+    },
+    {
+      "q": "ärzte",
+      "expect": [
+        "aerz"
+      ],
+      "why": "Umlaute als Teilwort"
+    },
+    {
+      "q": "title",
+      "expect": [],
+      "why": "keine Treffer über JSON-Schlüssel der Tracklist"
+    },
+    {
+      "q": "lx-55",
+      "expect": [
+        "a55"
+      ],
+      "why": "Katalognummer"
+    },
+    {
+      "q": "   ",
+      "expect": [
+        "a55",
+        "a155",
+        "a56",
+        "beat",
+        "aerz"
+      ],
+      "why": "leere Suche findet alles"
+    },
+    {
+      "q": "artist:band title:album 56",
+      "expect": [
+        "a56"
+      ],
+      "why": "zwei Präfix-Wörter und ein freies Wort"
+    }
+  ],
+  "rules": "Teile mit ';' trennen. Beginnt ein Teil mit Präfix und folgt ein Leerzeichen ('artist: The Beatles'), gilt der ganze Teil für das Feld. Sonst wird der Teil in Wörter zerlegt; jedes Wort muss irgendwo vorkommen (Teilstring, Groß-/Kleinschreibung egal); ein Wort mit Präfix ohne Leerzeichen ('year:1977') gilt nur für dieses Feld."
+}

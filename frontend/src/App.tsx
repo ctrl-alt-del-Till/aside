@@ -42,6 +42,7 @@ import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
 import { features } from './features'
+import { albumKey, discogsStatusLabel, groupByAlbum, groupSummary, locationsText, plural, versionLabel } from './versions'
 import { DiscogsDataNotice } from './components/DiscogsAttribution'
 
 type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
@@ -153,7 +154,21 @@ function AuthenticatedApp() {
   const [decadeFilter, setDecadeFilter] = useState<string>('all')
   const [minGradeFilter, setMinGradeFilter] = useState<string>('all')
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [stackOverride, setStackOverride] = useState<'auto' | 'grouped' | 'split'>('auto')
+  // „Gleiche Alben zusammenfassen“: standardmäßig aus, auf dem Gerät gemerkt
+  const [combineAlbums, setCombineAlbums] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aside.combineAlbums') === '1'
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('aside.combineAlbums', combineAlbums ? '1' : '0')
+    } catch {
+      // ignore
+    }
+  }, [combineAlbums])
   const [sortBy, setSortBy] = useState(initialPrefs.sortBy)
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(initialPrefs.viewMode)
   const [renderLimit, setRenderLimit] = useState(60)
@@ -175,6 +190,15 @@ function AuthenticatedApp() {
   const [openSelectedInEdit, setOpenSelectedInEdit] = useState(false)
   const [stackChooser, setStackChooser] = useState<CollectionItem[] | null>(null)
   const [quizOpen, setQuizOpen] = useState(false)
+  // Das Quiz braucht Tracklists: beim Öffnen die vollständige Liste laden
+  const [quizItems, setQuizItems] = useState<CollectionItem[] | null>(null)
+  useEffect(() => {
+    if (!quizOpen) return
+    api
+      .listCollection({})
+      .then((res) => setQuizItems(res.items || []))
+      .catch(() => setQuizItems(null))
+  }, [quizOpen])
   const [coverWallOpen, setCoverWallOpen] = useState(false)
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [refreshStatus, setRefreshStatus] = useState<RefreshStatus | null>(null)
@@ -377,49 +401,16 @@ function AuthenticatedApp() {
     return base
   }, [items, currentFilter, dupIdSet, activePlaylistId, activePlaylist, inAnyPlaylistIds])
 
-  const autoShouldSplit =
-    sortBy === 'demand_desc' ||
-    sortBy === 'value_desc' ||
-    sortBy === 'pl_desc' ||
-    demandFilter !== 'all' ||
-    duplicatesOnly ||
-    signedOnly ||
-    forSaleOnly
+  // Zusammenfassen über die Master-ID, ohne Master-ID über die Release-ID
+  const stackedGridGroups = useMemo(
+    () => (combineAlbums ? groupByAlbum(visibleItems) : visibleItems.map((it) => [it])),
+    [visibleItems, combineAlbums],
+  )
+  // Zähler „x Alben, y Exemplare“: immer sichtbar, unabhängig vom Zusammenfassen
+  const albumTotal = useMemo(() => groupByAlbum(visibleItems).length, [visibleItems])
+  const albumCountText = `${plural(albumTotal, 'Album', 'Alben')}, ${plural(visibleItems.length, 'Exemplar', 'Exemplare')}`
 
-  useEffect(() => {
-    setStackOverride('auto')
-  }, [sortBy, demandFilter, duplicatesOnly, signedOnly, forSaleOnly])
-
-  const isSplitMode = stackOverride === 'split' || (stackOverride === 'auto' && autoShouldSplit)
-
-  const stackedGridGroups = useMemo(() => {
-    const groups: CollectionItem[][] = []
-    if (isSplitMode) {
-      for (const it of visibleItems) {
-        groups.push([it])
-      }
-      return groups
-    }
-    const keyToIdx = new Map<string, number>()
-    for (const it of visibleItems) {
-      const key =
-        it.discogs_master_id && it.discogs_master_id > 0
-          ? `m:${it.discogs_master_id}`
-          : it.discogs_release_id && it.discogs_release_id > 0
-            ? `r:${it.discogs_release_id}`
-            : `t:${(it.artist || '').trim().toLowerCase()}::${(it.title || '').trim().toLowerCase()}`
-      const existingIdx = keyToIdx.get(key)
-      if (existingIdx !== undefined) {
-        groups[existingIdx].push(it)
-      } else {
-        keyToIdx.set(key, groups.length)
-        groups.push([it])
-      }
-    }
-    return groups
-  }, [visibleItems, isSplitMode])
-
-  const totalRenderedCount = viewMode === 'grid' ? stackedGridGroups.length : visibleItems.length
+  const totalRenderedCount = stackedGridGroups.length
   const hasMoreToRender = renderLimit < totalRenderedCount
 
   const hasActiveFilter = Boolean(searchQ || mediaFilter !== 'all' || drawerFilterCount > 0 || activePlaylistId)
@@ -484,6 +475,7 @@ function AuthenticatedApp() {
     setLoadingList(true)
     try {
       const res = await api.listCollection({
+        view: 'list',
         q: searchQ,
         media_type: mediaFilter,
         vinyl_format:
@@ -511,7 +503,7 @@ function AuthenticatedApp() {
     if (allItems.length > 0) return
     if (searchQ || mediaFilter !== 'all' || vinylFormat !== 'all' || genreFilter !== 'all' || signedOnly) {
       api
-        .listCollection({})
+        .listCollection({ view: 'list' })
         .then((res) => setAllItems(res.items || []))
         .catch(() => {})
     }
@@ -830,7 +822,8 @@ function AuthenticatedApp() {
                     const pick = visibleItems[Math.floor(Math.random() * visibleItems.length)]
                     setSelectedItem(pick)
                   }}
-                  title="Pick a random album from current view"
+                  title="Zufälliges Album aus der aktuellen Ansicht"
+                  aria-label="Zufälliges Album"
                 >
                   <Shuffle size={18} />
                 </button>
@@ -860,6 +853,7 @@ function AuthenticatedApp() {
                           : `Dust Off: ${pick.title} (${reason})`
                     )
                   }}
+                  aria-label="Dust Off"
                   title={
                     activePlaylist
                       ? `Dust Off: pick an unplayed or least-recently-spun album from "${activePlaylist.name}"`
@@ -869,31 +863,30 @@ function AuthenticatedApp() {
                   }
                 >
                   <Sparkles size={15} color="#f59e0b" />{' '}
-                  {activePlaylist
-                    ? `Dust Off · ${activePlaylist.name}`
-                    : activePlaylistId === '__unassigned__'
-                      ? 'Dust Off · Unlisted'
-                      : 'Dust Off'}
+                  <span className="btn-label">
+                    {activePlaylist
+                      ? `Dust Off · ${activePlaylist.name}`
+                      : activePlaylistId === '__unassigned__'
+                        ? 'Dust Off · Unlisted'
+                        : 'Dust Off'}
+                  </span>
                 </button>
-                {viewMode === 'grid' && (
-                  <button
-                    className={`btn ${isSplitMode ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ padding: '10px 12px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
-                    onClick={() => setStackOverride(isSplitMode ? 'grouped' : 'split')}
-                    title={
-                      isSplitMode
-                        ? 'Showing every edition separately — click to group editions by album'
-                        : 'Grouping editions by album — click to split every edition into its own card'
-                    }
-                  >
-                    <Copy size={15} /> {isSplitMode ? 'Split' : 'Grouped'}
-                  </button>
-                )}
+                <button
+                  className={`btn ${combineAlbums ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ padding: '10px 12px', fontSize: '0.8rem' }}
+                  aria-pressed={combineAlbums}
+                  onClick={() => setCombineAlbums((v) => !v)}
+                  title="Gleiche Alben (Master-ID, sonst Release-ID) zu einer Karte zusammenfassen"
+                  aria-label="Gleiche Alben zusammenfassen"
+                >
+                  <Copy size={15} /> <span className="btn-label">Gleiche Alben zusammenfassen</span>
+                </button>
                 <button
                   className="btn btn-secondary"
                   style={{ padding: '10px 12px' }}
                   onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
-                  title="Toggle grid/list view"
+                  title="Kacheln oder Liste"
+                  aria-label={viewMode === 'grid' ? 'Als Liste anzeigen' : 'Als Kacheln anzeigen'}
                 >
                   {viewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
                 </button>
@@ -1122,6 +1115,11 @@ function AuthenticatedApp() {
                 </div>
               </div>
 
+              {!hasActiveFilter && (
+                <div className="collection-count" aria-live="polite" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong>
+                </div>
+              )}
               {hasActiveFilter && (() => {
                 const chips: Array<{ key: string; label: string; onRemove: () => void }> = []
                 if (artistFilter !== 'all')
@@ -1191,8 +1189,7 @@ function AuthenticatedApp() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      Showing <strong style={{ color: 'var(--text)' }}>{visibleItems.length}</strong> of{' '}
-                      {stats?.total_items || filterCounts.all}
+                      <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong> (von {stats?.total_items || filterCounts.all})
                       {filteredValue > 0 && (
                         <>
                           {' · '}
@@ -1711,7 +1708,7 @@ function AuthenticatedApp() {
                     }}
                   >
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      Showing <strong>{visibleItems.length}</strong> of {stats?.total_items || filterCounts.all} items
+                      <strong>{albumCountText}</strong> (von {stats?.total_items || filterCounts.all})
                     </span>
                     <div style={{ display: 'flex', gap: 8 }}>
                       {hasActiveFilter && (
@@ -1782,13 +1779,7 @@ function AuthenticatedApp() {
                       .map(([lbl, n]) => `${n} ${lbl}`)
                       .join(' · ')
                   })()
-                  const stackSubtitle = (() => {
-                    if (!isStack) return variantLabel(it)
-                    const years = Array.from(new Set(group.map((g) => g.release_year).filter(Boolean)))
-                    if (years.length > 1) return years.join(' · ')
-                    const conds = group.map((g) => g.media_condition).filter(Boolean)
-                    return conds.length > 0 ? conds.join(' · ') : `${group.length} copies`
-                  })()
+                  const stackSubtitle = isStack ? groupSummary(group) : versionLabel(it) || variantLabel(it)
                   return (
                     <button
                       key={it.id}
@@ -1827,7 +1818,7 @@ function AuthenticatedApp() {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                           }}
-                          title={isStack ? `${group.length} copies in vault (${stackSubtitle})` : variantLabel(it)}
+                          title={isStack ? `${stackSubtitle} · ${locationsText(group)}` : versionLabel(it) || variantLabel(it)}
                         >
                           {stackSubtitle}
                         </div>
@@ -1946,7 +1937,29 @@ function AuthenticatedApp() {
               </div>
             ) : (
               <div className="record-list">
-                {visibleItems.slice(0, renderLimit).map((it) => {
+                {stackedGridGroups.slice(0, renderLimit).map((group) => {
+                  if (group.length > 1) {
+                    const first = group[0]
+                    return (
+                      <button key={'g' + albumKey(first)} className="record-row" onClick={() => setStackChooser(group)}>
+                        <div className="record-row-thumb">
+                          {first.thumb_url || first.cover_url ? (
+                            <img src={first.thumb_url || first.cover_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <Disc3 size={24} color="#6b7280" />
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="record-title">{first.title}</div>
+                          <div className="record-artist">
+                            {first.artist} · <strong style={{ color: 'var(--accent)' }}>{groupSummary(group)}</strong>
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: '#6ee7b7' }}>{locationsText(group)}</div>
+                        </div>
+                      </button>
+                    )
+                  }
+                  const it = group[0]
                   const plPos = (it.profit_loss ?? 0) >= 0
                   const dup = dupMap.get(it.id)
                   return (
@@ -2005,7 +2018,7 @@ function AuthenticatedApp() {
                             const yr = isOrigSort ? it.original_year || it.release_year : it.release_year
                             return yr ? `· ${yr}` : ''
                           })()}{' '}
-                          · {variantLabel(it)}
+                          · {versionLabel(it) || variantLabel(it)}
                           {it.shelf_location && (
                             <span style={{ color: '#6ee7b7', marginLeft: 6, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                               <MapPin size={11} /> {it.shelf_location}
@@ -2106,24 +2119,24 @@ function AuthenticatedApp() {
 
       {/* Mobile Bottom Navigation */}
       <nav className="bottom-nav">
-        <button className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
+        <button aria-label="Sammlung" className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
           <Library size={21} />
           <span>Collection</span>
         </button>
-        <button className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
+        <button aria-label="Wantlist" className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
           <Heart size={21} />
           <span>Wantlist</span>
         </button>
-        <button className="scan-tab" onClick={() => setAddModalTab('scan')}>
+        <button className="scan-tab" aria-label="Scannen / Platte hinzufügen" onClick={() => setAddModalTab('scan')}>
           <div className="scan-pill">
             <ScanBarcode size={22} />
           </div>
         </button>
-        <button className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
+        <button aria-label="Statistik" className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
           <TrendingUp size={21} />
           <span>P/L</span>
         </button>
-        <button className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
+        <button aria-label="Einstellungen" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
           <Settings size={21} />
           <span>Account</span>
         </button>
@@ -2153,7 +2166,7 @@ function AuthenticatedApp() {
               <div>
                 <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{stackChooser[0].title}</h2>
                 <div style={{ fontSize: '0.82rem', color: 'var(--accent)', fontWeight: 600 }}>
-                  {stackChooser[0].artist} · {stackChooser.length} copies in vault
+                  {stackChooser[0].artist} · {groupSummary(stackChooser)}
                 </div>
               </div>
               <button className="btn btn-secondary btn-sm" onClick={() => setStackChooser(null)}>
@@ -2181,7 +2194,7 @@ function AuthenticatedApp() {
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span className="dup-pill">Copy {idx + 1}</span>
+                      <span className="dup-pill">Exemplar {idx + 1}</span>
                       <span className="pl-badge" style={{ background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: '0.7rem' }}>
                         {formatBadge(copy)}
                       </span>
@@ -2217,7 +2230,11 @@ function AuthenticatedApp() {
                       })()}
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                      {[copy.release_year, copy.country, copy.label, copy.catalog_number].filter(Boolean).join(' · ')}
+                      {versionLabel(copy) || [copy.release_year, copy.country, copy.label, copy.catalog_number].filter(Boolean).join(' · ')}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: '#6ee7b7', marginTop: 2 }}>
+                      Standort: {copy.shelf_location?.trim() || 'ohne Standort'}
+                      {discogsStatusLabel(copy) ? ` · ${discogsStatusLabel(copy)}` : ''}
                     </div>
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', marginTop: 2 }}>
                       {variantLabel(copy)}
@@ -2243,7 +2260,7 @@ function AuthenticatedApp() {
 
       {quizOpen && (
         <VaultQuizModal
-          items={allItems.length > 0 ? allItems : items}
+          items={quizItems || (allItems.length > 0 ? allItems : items)}
           onClose={() => setQuizOpen(false)}
           onOpenRecord={(it) => setSelectedItem(it)}
         />
@@ -2276,7 +2293,7 @@ function AuthenticatedApp() {
             if (updatedPlaylists) setPlaylists(updatedPlaylists)
             loadCollection()
             api
-              .listCollection({})
+              .listCollection({ view: 'list' })
               .then((res) => setAllItems(res.items || []))
               .catch(() => {})
           }}
