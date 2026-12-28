@@ -690,222 +690,75 @@ src/components/ReleaseInspector.tsx: title: Search Discogs by artist: ${…}
 src/components/ReleaseInspector.tsx: title: Search Discogs by label: ${…}
 src/components/ReleaseInspector.tsx: title: Tap to enlarge cover
 src/components/SettingsView.tsx: alt: Collection QR Code
-src/components/SettingsView.tsx: aria-label: Remove ${…}
-src/components/SettingsView.tsx: jsx-ausdruck: Auto-Detect Solo Artists (Discogs)
-src/components/SettingsView.tsx: jsx-ausdruck: By Surname ✓
-src/components/SettingsView.tsx: jsx-ausdruck: Checking ${…}/${…}…
-src/components/SettingsView.tsx: jsx-ausdruck: Clear
 src/components/SettingsView.tsx: jsx-ausdruck: Conditions ${…}/${…}…
-src/components/SettingsView.tsx: jsx-ausdruck: Connect Discogs for exact pressing lookups, high-res cover art, condition-based pricing & collection import.
-src/components/SettingsView.tsx: jsx-ausdruck: Connected as @${…} — live valuation & barcode/matrix lookup active.
 src/components/SettingsView.tsx: jsx-ausdruck: Enabled
-src/components/SettingsView.tsx: jsx-ausdruck: Hide Artist List
 src/components/SettingsView.tsx: jsx-ausdruck: Import from Discogs
-src/components/SettingsView.tsx: jsx-ausdruck: Manage Artists
-src/components/SettingsView.tsx: jsx-ausdruck: No photos uploaded yet. Upload sleeve signatures, inserts, or tickets from any record.
 src/components/SettingsView.tsx: jsx-ausdruck: Off
 src/components/SettingsView.tsx: jsx-ausdruck: Push New to Discogs
 src/components/SettingsView.tsx: jsx-ausdruck: Pushing ${…}/${…}…
-src/components/SettingsView.tsx: jsx-ausdruck: Remove
-src/components/SettingsView.tsx: jsx-ausdruck: Save Preferences
-src/components/SettingsView.tsx: jsx-ausdruck: Saving…
-src/components/SettingsView.tsx: jsx-ausdruck: Send Confirmation Link
-src/components/SettingsView.tsx: jsx-ausdruck: Sending link…
-src/components/SettingsView.tsx: jsx-ausdruck: Sending…
-src/components/SettingsView.tsx: jsx-ausdruck: Sort by Surname
 src/components/SettingsView.tsx: jsx-ausdruck: Sync Conditions
 src/components/SettingsView.tsx: jsx-ausdruck: Sync Prices & Tracklists
 src/components/SettingsView.tsx: jsx-ausdruck: Syncing ${…}/${…}…
-src/components/SettingsView.tsx: jsx-ausdruck: Update Password
-src/components/SettingsView.tsx: jsx-ausdruck: Updating…
-src/components/SettingsView.tsx: jsx-ausdruck: Verify Email
 src/components/SettingsView.tsx: jsx-ausdruck: Working…
-src/components/SettingsView.tsx: jsx: (Default)
-src/components/SettingsView.tsx: jsx: (you don&apos;t have to sell anything).
-src/components/SettingsView.tsx: jsx: ) to re-nest it — renaming or moving a parent automatically updates all sub-shelves underneath.
-src/components/SettingsView.tsx: jsx: ) while keeping bands under their band name (e.g.
-src/components/SettingsView.tsx: jsx: ). Drag and drop any location onto another (or click
-src/components/SettingsView.tsx: jsx: ). Items can belong to one or multiple circles.
-src/components/SettingsView.tsx: jsx: ). New albums by the same artist inherit your choice automatically.
 src/components/SettingsView.tsx: jsx: 100% in sync — no discrepancies between VinylVault and Discogs!
-src/components/SettingsView.tsx: jsx: Account &amp; Discogs
-src/components/SettingsView.tsx: jsx: Add
-src/components/SettingsView.tsx: jsx: Add Location
-src/components/SettingsView.tsx: jsx: Artist Sorting (Band vs. Surname)
-src/components/SettingsView.tsx: jsx: Assign untagged items to
 src/components/SettingsView.tsx: jsx: Cancel
-src/components/SettingsView.tsx: jsx: Change Email Address
-src/components/SettingsView.tsx: jsx: Change Password
-src/components/SettingsView.tsx: jsx: Checking:
 src/components/SettingsView.tsx: jsx: Circle or listed For Sale on Discogs — with your actual sleeve &amp; signature photos and asking prices.
-src/components/SettingsView.tsx: jsx: Circles
 src/components/SettingsView.tsx: jsx: Close
-src/components/SettingsView.tsx: jsx: Confirm New Password
-src/components/SettingsView.tsx: jsx: Confirm Permanent Deletion
-src/components/SettingsView.tsx: jsx: Connect
-src/components/SettingsView.tsx: jsx: Connect with Discogs
-src/components/SettingsView.tsx: jsx: Connected
-src/components/SettingsView.tsx: jsx: Connecting your Discogs account enables collection import and live lowest marketplace prices. To also unlock Discogs&apos;s
 src/components/SettingsView.tsx: jsx: Copy Count Mismatches (
 src/components/SettingsView.tsx: jsx: Copy For Sale Link
 src/components/SettingsView.tsx: jsx: Copy Link
-src/components/SettingsView.tsx: jsx: Current Password
-src/components/SettingsView.tsx: jsx: Danger Zone
-src/components/SettingsView.tsx: jsx: Default Currency
-src/components/SettingsView.tsx: jsx: Delete My Account
 src/components/SettingsView.tsx: jsx: Discogs
-src/components/SettingsView.tsx: jsx: Discogs Account
-src/components/SettingsView.tsx: jsx: Discogs Personal Access Token
-src/components/SettingsView.tsx: jsx: Discogs Seller Settings
-src/components/SettingsView.tsx: jsx: Discogs only unlocks per-condition price suggestions for accounts with
 src/components/SettingsView.tsx: jsx: Discogs)
-src/components/SettingsView.tsx: jsx: Disconnect
-src/components/SettingsView.tsx: jsx: Display Name
 src/components/SettingsView.tsx: jsx: Download QR
-src/components/SettingsView.tsx: jsx: Drop here to move
-src/components/SettingsView.tsx: jsx: Drop to nest here
 src/components/SettingsView.tsx: jsx: EUR (€)
-src/components/SettingsView.tsx: jsx: Favourites
 src/components/SettingsView.tsx: jsx: For Sale
 src/components/SettingsView.tsx: jsx: For Sale Link:
 src/components/SettingsView.tsx: jsx: For Sale Showcase
-src/components/SettingsView.tsx: jsx: Front Room / Kallax A1
 src/components/SettingsView.tsx: jsx: GBP (£)
-src/components/SettingsView.tsx: jsx: Get token
-src/components/SettingsView.tsx: jsx: Group items by owner, shelf, or mood (e.g.
 src/components/SettingsView.tsx: jsx: Independent public page showing
 src/components/SettingsView.tsx: jsx: Latest:
 src/components/SettingsView.tsx: jsx: Let guests scan a QR code to browse &amp; filter your records — strictly read-only with
-src/components/SettingsView.tsx: jsx: Lounge
-src/components/SettingsView.tsx: jsx: Low / Median (VG+) / High (Mint)
-src/components/SettingsView.tsx: jsx: Manage Photos (
-src/components/SettingsView.tsx: jsx: Move
-src/components/SettingsView.tsx: jsx: Move Here
-src/components/SettingsView.tsx: jsx: New Email Address
-src/components/SettingsView.tsx: jsx: New Password
-src/components/SettingsView.tsx: jsx: New items automatically start in
-src/components/SettingsView.tsx: jsx: New passwords do not match.
-src/components/SettingsView.tsx: jsx: No locations assigned yet. Add a room above or set a
 src/components/SettingsView.tsx: jsx: Only in VinylVault — not on Discogs (
 src/components/SettingsView.tsx: jsx: Only on Discogs — not in VinylVault (
 src/components/SettingsView.tsx: jsx: Open For Sale Page
 src/components/SettingsView.tsx: jsx: Other pressing already on Discogs (unchecked)
-src/components/SettingsView.tsx: jsx: Permanently delete your VinylVault account and every record in your collection. This cannot be undone.
-src/components/SettingsView.tsx: jsx: Photos &amp; Uploads
-src/components/SettingsView.tsx: jsx: Pink Floyd
 src/components/SettingsView.tsx: jsx: Preview
-src/components/SettingsView.tsx: jsx: Profile &amp; Currency
 src/components/SettingsView.tsx: jsx: Push Selected (
 src/components/SettingsView.tsx: jsx: Pushing new records to Discogs… (
-src/components/SettingsView.tsx: jsx: Rename
 src/components/SettingsView.tsx: jsx: Review
-src/components/SettingsView.tsx: jsx: Save
 src/components/SettingsView.tsx: jsx: Share Link:
-src/components/SettingsView.tsx: jsx: Shelf &amp; Crate Locations
-src/components/SettingsView.tsx: jsx: Shelf / Crate Location
-src/components/SettingsView.tsx: jsx: Sign Out
-src/components/SettingsView.tsx: jsx: Sort solo artists by surname (e.g.
-src/components/SettingsView.tsx: jsx: Sorted as:
-src/components/SettingsView.tsx: jsx: Sub-shelf
 src/components/SettingsView.tsx: jsx: Sync Check
 src/components/SettingsView.tsx: jsx: Sync Check:
-src/components/SettingsView.tsx: jsx: Tip for full condition-based pricing:
-src/components/SettingsView.tsx: jsx: Top Level (No Parent)
 src/components/SettingsView.tsx: jsx: USD ($)
-src/components/SettingsView.tsx: jsx: Use
-src/components/SettingsView.tsx: jsx: Verified
 src/components/SettingsView.tsx: jsx: Visitor QR Code &amp; Public View
-src/components/SettingsView.tsx: jsx: Want full condition-based pricing for all grades?
-src/components/SettingsView.tsx: jsx: We&apos;ll send a confirmation link to your new email address before switching it.
-src/components/SettingsView.tsx: jsx: Wilson, Steven
 src/components/SettingsView.tsx: jsx: added
 src/components/SettingsView.tsx: jsx: already on Discogs
-src/components/SettingsView.tsx: jsx: completed (you don&apos;t need to list anything for sale). Without it, VinylVault uses Discogs&apos;s lowest live marketplace listing price.
 src/components/SettingsView.tsx: jsx: in VinylVault ·
-src/components/SettingsView.tsx: jsx: into:
 src/components/SettingsView.tsx: jsx: local vs
-src/components/SettingsView.tsx: jsx: location
 src/components/SettingsView.tsx: jsx: no pricing, valuations, or personal notes
 src/components/SettingsView.tsx: jsx: on Discogs
-src/components/SettingsView.tsx: jsx: on any record to start organizing your physical storage.
 src/components/SettingsView.tsx: jsx: only
-src/components/SettingsView.tsx: jsx: other. Browse, edit notes, toggle signature flags, or jump straight to the linked record.
-src/components/SettingsView.tsx: jsx: price scale, complete your
 src/components/SettingsView.tsx: jsx: records in your
 src/components/SettingsView.tsx: jsx: records not on Discogs
-src/components/SettingsView.tsx: jsx: signature
-src/components/SettingsView.tsx: jsx: soloists found so far)
-src/components/SettingsView.tsx: jsx: to Top Level
-src/components/SettingsView.tsx: jsx: to nest rooms and shelves (e.g.
-src/components/SettingsView.tsx: jsx: uploaded photo
-src/components/SettingsView.tsx: notify(): ${…} "${…}" → "${…}" (${…} record${…} updated)
-src/components/SettingsView.tsx: notify(): ${…} → sorted as "${…}"
 src/components/SettingsView.tsx: notify(): 100% in sync! ${…} on Discogs, ${…} in VinylVault.
-src/components/SettingsView.tsx: notify(): Account deletion failed
-src/components/SettingsView.tsx: notify(): Added location "${…}"
-src/components/SettingsView.tsx: notify(): All candidate artists are already checked!
 src/components/SettingsView.tsx: notify(): All caught up! ${…} records already on Discogs${…}.
 src/components/SettingsView.tsx: notify(): All conditions & notes are already synced both ways!
-src/components/SettingsView.tsx: notify(): Assigned all untagged items to "${…}"
-src/components/SettingsView.tsx: notify(): Auto-detect failed
-src/components/SettingsView.tsx: notify(): Checking ${…} multi-word artists on Discogs…
-src/components/SettingsView.tsx: notify(): Circles saved
-src/components/SettingsView.tsx: notify(): Cleared location "${…}" from ${…} record${…}
 src/components/SettingsView.tsx: notify(): Condition sync done: ${…} pushed to Discogs${…}${…}.
 src/components/SettingsView.tsx: notify(): Condition sync failed
-src/components/SettingsView.tsx: notify(): Confirmation link sent to your new email
-src/components/SettingsView.tsx: notify(): Connected Discogs as ${…}
-src/components/SettingsView.tsx: notify(): Could not add location
 src/components/SettingsView.tsx: notify(): Could not check Discogs collection
-src/components/SettingsView.tsx: notify(): Could not save circles
-src/components/SettingsView.tsx: notify(): Could not send verification email
-src/components/SettingsView.tsx: notify(): Could not update For Sale settings
-src/components/SettingsView.tsx: notify(): Could not update location
-src/components/SettingsView.tsx: notify(): Could not update share settings
-src/components/SettingsView.tsx: notify(): Could not update sort order
-src/components/SettingsView.tsx: notify(): Detected ${…} solo artists — now sorted by surname!
-src/components/SettingsView.tsx: notify(): Discogs OAuth unavailable
-src/components/SettingsView.tsx: notify(): Discogs disconnected
-src/components/SettingsView.tsx: notify(): Disconnect failed
-src/components/SettingsView.tsx: notify(): Email change request failed
-src/components/SettingsView.tsx: notify(): For Sale showcase disabled
-src/components/SettingsView.tsx: notify(): For Sale showcase enabled!
 src/components/SettingsView.tsx: notify(): For Sale showcase link copied!
 src/components/SettingsView.tsx: notify(): Found ${…} sync discrepancy(s) between VinylVault and Discogs.
 src/components/SettingsView.tsx: notify(): Import failed
 src/components/SettingsView.tsx: notify(): Imported ${…} new records (${…} already in vault)
-src/components/SettingsView.tsx: notify(): Invalid Discogs token
-src/components/SettingsView.tsx: notify(): New passwords do not match
 src/components/SettingsView.tsx: notify(): Nothing new to push to Discogs.
-src/components/SettingsView.tsx: notify(): Password change failed
-src/components/SettingsView.tsx: notify(): Password updated
-src/components/SettingsView.tsx: notify(): Profile updated
-src/components/SettingsView.tsx: notify(): Public collection share link enabled!
-src/components/SettingsView.tsx: notify(): Public collection sharing disabled
 src/components/SettingsView.tsx: notify(): Pulled conditions & notes from Discogs for ${…} records!
 src/components/SettingsView.tsx: notify(): Push to Discogs failed
 src/components/SettingsView.tsx: notify(): Pushed ${…} new records to Discogs (${…} already there${…})
 src/components/SettingsView.tsx: notify(): Pushing ${…} selected records to Discogs…
-src/components/SettingsView.tsx: notify(): Removed location "${…}"
 src/components/SettingsView.tsx: notify(): Share link copied!
 src/components/SettingsView.tsx: notify(): Sync check failed
 src/components/SettingsView.tsx: notify(): Syncing conditions: pushing ${…} to Discogs${…}…
-src/components/SettingsView.tsx: notify(): Update failed
-src/components/SettingsView.tsx: notify(): Verification email sent — check your inbox
-src/components/SettingsView.tsx: placeholder: Add circle (e.g. Lounge, Favourites, For Sale…)
-src/components/SettingsView.tsx: placeholder: At least 8 characters
-src/components/SettingsView.tsx: placeholder: Confirm your password
-src/components/SettingsView.tsx: placeholder: Filter artists…
-src/components/SettingsView.tsx: placeholder: New room or shelf (e.g. Office or Front Room / Kallax A1)
-src/components/SettingsView.tsx: placeholder: Node name
-src/components/SettingsView.tsx: placeholder: Paste your Discogs personal access token
-src/components/SettingsView.tsx: placeholder: Re-enter new password
-src/components/SettingsView.tsx: placeholder: new@example.com
-src/components/SettingsView.tsx: title: ${…} — drag onto another location to move
 src/components/SettingsView.tsx: title: 2-way sync of blank Media/Sleeve conditions & notes between VinylVault and Discogs
-src/components/SettingsView.tsx: title: Add a sub-shelf inside ${…}
-src/components/SettingsView.tsx: title: Default for new items (click to clear)
-src/components/SettingsView.tsx: title: Set as default for new items
 src/components/WantlistView.tsx: aria-label: Clear search
 src/components/WantlistView.tsx: aria-label: Close
 src/components/WantlistView.tsx: jsx-ausdruck: ${…} matches on Discogs
