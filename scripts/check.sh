@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prüfung vor jedem Push und in CI: Geheimnisse, statische Analyse,
-# Schwachstellen, Tests und Build. Bestehende Funde stehen in .ci/ und
+# Schwachstellen, Tests und Build. Bestehende gitleaks-Funde stehen in
 # .gitleaks-baseline.json; nur neue Funde lassen die Prüfung scheitern.
+# staticcheck-Einstellungen: backend/staticcheck.conf.
 #
 #   scripts/check.sh                 alles (wie CI)
 #   scripts/check.sh --range A..B    gitleaks nur für diese Commits (pre-push)
@@ -42,17 +43,8 @@ fi
 step "go vet"
 (cd "$ROOT/backend" && go vet ./...) || fail "go vet"
 
-step "staticcheck (neue Funde gegenüber .ci/staticcheck-baseline.txt)"
-SC_NOW="$(mktemp)"
-(cd "$ROOT/backend" && staticcheck -f text ./... 2>&1) | sed -E 's/^([^:]+):[0-9]+:[0-9]+: /\1: /' | sort > "$SC_NOW"
-SC_NEW="$(comm -13 "$ROOT/.ci/staticcheck-baseline.txt" "$SC_NOW")"
-SC_GONE="$(comm -23 "$ROOT/.ci/staticcheck-baseline.txt" "$SC_NOW" | wc -l)"
-echo "Bestehende Funde: $(wc -l < "$ROOT/.ci/staticcheck-baseline.txt"), davon behoben: $SC_GONE"
-if [ -n "$SC_NEW" ]; then
-  echo "$SC_NEW"
-  fail "staticcheck: neue Funde"
-fi
-rm -f "$SC_NOW"
+step "staticcheck"
+(cd "$ROOT/backend" && staticcheck ./...) || fail "staticcheck"
 
 step "govulncheck"
 (cd "$ROOT/backend" && govulncheck ./...) || fail "govulncheck: Schwachstelle im erreichbaren Code"
