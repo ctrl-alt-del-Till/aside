@@ -28,81 +28,14 @@ src/components/AdminView.tsx: jsx: Discogs
 src/components/AuthView.tsx: jsx: EUR (€)
 src/components/AuthView.tsx: jsx: GBP (£)
 src/components/AuthView.tsx: jsx: USD ($)
-src/components/CoverWallModal.tsx: aria-label: Clear search
-src/components/CoverWallModal.tsx: aria-label: Close
-src/components/CoverWallModal.tsx: eigenschaft label: 6×4 Wide
-src/components/CoverWallModal.tsx: eigenschaft label: 8×5 Poster
-src/components/CoverWallModal.tsx: eigenschaft label: Artist: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Circle: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Country: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Decade: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Demand: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: For Sale
-src/components/CoverWallModal.tsx: eigenschaft label: Format: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Genre: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Grade ≥ ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Label: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Location: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Media: ${…}
-src/components/CoverWallModal.tsx: eigenschaft label: Never Spun
-src/components/CoverWallModal.tsx: eigenschaft label: Signed
 src/components/CoverWallModal.tsx: eigenschaft label: all
-src/components/CoverWallModal.tsx: jsx-ausdruck: All
 src/components/CoverWallModal.tsx: jsx-ausdruck: All Demand
-src/components/CoverWallModal.tsx: jsx-ausdruck: Any
-src/components/CoverWallModal.tsx: jsx-ausdruck: Download PNG
-src/components/CoverWallModal.tsx: jsx-ausdruck: Rendering…
 src/components/CoverWallModal.tsx: jsx: 10&quot;
 src/components/CoverWallModal.tsx: jsx: 12&quot;
 src/components/CoverWallModal.tsx: jsx: 45 RPM
 src/components/CoverWallModal.tsx: jsx: 7&quot; / 45s
-src/components/CoverWallModal.tsx: jsx: All Artists (
-src/components/CoverWallModal.tsx: jsx: All Countries
-src/components/CoverWallModal.tsx: jsx: All Decades
-src/components/CoverWallModal.tsx: jsx: All Genres
-src/components/CoverWallModal.tsx: jsx: All Labels
-src/components/CoverWallModal.tsx: jsx: All Locations
-src/components/CoverWallModal.tsx: jsx: All Media
-src/components/CoverWallModal.tsx: jsx: All Vinyl Formats
-src/components/CoverWallModal.tsx: jsx: Any Media Grade
-src/components/CoverWallModal.tsx: jsx: Auto (
-src/components/CoverWallModal.tsx: jsx: Box Set
 src/components/CoverWallModal.tsx: jsx: CD
-src/components/CoverWallModal.tsx: jsx: Circles
-src/components/CoverWallModal.tsx: jsx: Clear all
-src/components/CoverWallModal.tsx: jsx: Cover Art Wall &amp; Poster
-src/components/CoverWallModal.tsx: jsx: Done
 src/components/CoverWallModal.tsx: jsx: EP
-src/components/CoverWallModal.tsx: jsx: Filters
-src/components/CoverWallModal.tsx: jsx: For Sale
-src/components/CoverWallModal.tsx: jsx: Format, Grade &amp; Location
-src/components/CoverWallModal.tsx: jsx: LP (Album)
-src/components/CoverWallModal.tsx: jsx: M (Mint only)
-src/components/CoverWallModal.tsx: jsx: Market &amp; Status
-src/components/CoverWallModal.tsx: jsx: Match Collection
-src/components/CoverWallModal.tsx: jsx: Match:
-src/components/CoverWallModal.tsx: jsx: Music
-src/components/CoverWallModal.tsx: jsx: NM or better
-src/components/CoverWallModal.tsx: jsx: Never Spun
-src/components/CoverWallModal.tsx: jsx: No Location (
-src/components/CoverWallModal.tsx: jsx: No records with cover art match those filters.
-src/components/CoverWallModal.tsx: jsx: Other
-src/components/CoverWallModal.tsx: jsx: Reset All
-src/components/CoverWallModal.tsx: jsx: Shuffle
-src/components/CoverWallModal.tsx: jsx: Signed
-src/components/CoverWallModal.tsx: jsx: Single
-src/components/CoverWallModal.tsx: jsx: Tape
-src/components/CoverWallModal.tsx: jsx: Title banner
-src/components/CoverWallModal.tsx: jsx: VG or better
-src/components/CoverWallModal.tsx: jsx: VG+ or better
-src/components/CoverWallModal.tsx: jsx: Vinyl
-src/components/CoverWallModal.tsx: jsx: matching ·
-src/components/CoverWallModal.tsx: jsx: unique covers matching
-src/components/CoverWallModal.tsx: label: Release Type
-src/components/CoverWallModal.tsx: label: Size &amp; Speed
-src/components/CoverWallModal.tsx: placeholder: Search artist, album, label… (e.g. Pink Floyd)
-src/components/CoverWallModal.tsx: title: Apply your current Collection filters to the Cover Wall
-src/components/CoverWallModal.tsx: title: Automatically size the grid to fit the matching covers
 src/components/CrateDigModal.tsx: jsx: CD
 src/components/RecordDetailModal.tsx: eigenschaft label: Apple Music
 src/components/RecordDetailModal.tsx: eigenschaft label: Bandcamp
