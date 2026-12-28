@@ -121,7 +121,7 @@ func normalizeCondition(c string) string {
 
 func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 	var item CollectionItem
-	var genresJSON, stylesJSON, tracklistJSON, foldersJSON, discPlaysJSON []byte
+	var genresJSON, stylesJSON, tracklistJSON, foldersJSON, discPlaysJSON, discogsFieldsJSON []byte
 	var purchaseDate *time.Time
 
 	err := rows.Scan(
@@ -144,6 +144,8 @@ func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 		&item.CommunityHave, &item.CommunityWant,
 		&item.ShelfLocation,
 		&item.Notes, &item.CreatedAt, &item.UpdatedAt,
+		&item.DiscogsInstanceID, &item.DiscogsFolderID, &item.DiscogsRating, &item.DiscogsDateAdded,
+		&discogsFieldsJSON, &item.DiscogsSyncedAt, &item.DiscogsLocalOnlySince,
 	)
 	if err != nil {
 		return nil, err
@@ -170,6 +172,8 @@ func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 	if item.Folders == nil {
 		item.Folders = []string{}
 	}
+	item.DiscogsFields = map[string]string{}
+	_ = json.Unmarshal(discogsFieldsJSON, &item.DiscogsFields)
 	computeProfitLoss(&item)
 	return &item, nil
 }
@@ -193,7 +197,9 @@ const selectItemCols = `
 	COALESCE(discogs_listing_url,''), COALESCE(discogs_listing_allow_offers, FALSE),
 	COALESCE(community_have, 0), COALESCE(community_want, 0),
 	COALESCE(shelf_location,''),
-	COALESCE(notes,''), created_at, updated_at
+	COALESCE(notes,''), created_at, updated_at,
+	discogs_instance_id, discogs_folder_id, discogs_rating, discogs_date_added,
+	COALESCE(discogs_fields, '{}'::jsonb), discogs_synced_at, discogs_local_only_since
 `
 
 func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
@@ -538,6 +544,32 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	req.PurchaseCurrency = normalizeCurrency(req.PurchaseCurrency)
 	req.ValueCurrency = normalizeCurrency(req.ValueCurrency)
 
+	// Bei Exemplaren mit instance_id gehören Zustand, Notizen und Release-ID
+	// bis Phase 3 Discogs: Änderungen werden abgelehnt.
+	var curInstance, curRelease *int64
+	var curMedia, curSleeve, curNotes string
+	if err := a.db.QueryRow(r.Context(), `
+		SELECT discogs_instance_id, discogs_release_id, media_condition, sleeve_condition, COALESCE(notes,'')
+		FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&curInstance, &curRelease, &curMedia, &curSleeve, &curNotes); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "Record not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Failed to update record")
+		return
+	}
+	if curInstance != nil {
+		sameRelease := (curRelease == nil && req.DiscogsReleaseID == nil) ||
+			(curRelease != nil && req.DiscogsReleaseID != nil && *curRelease == *req.DiscogsReleaseID)
+		if req.MediaCondition != normalizeOptionalCondition(curMedia) || req.SleeveCondition != normalizeOptionalCondition(curSleeve) ||
+			req.Notes != curNotes || !sameRelease {
+			writeError(w, http.StatusConflict, discogsLockedMessage)
+			return
+		}
+		// Unverändert übernehmen (auch nicht normalisierte Altwerte)
+		req.MediaCondition, req.SleeveCondition = curMedia, curSleeve
+	}
+
 	if req.Genres == nil {
 		req.Genres = []string{}
 	}
@@ -670,6 +702,14 @@ func (a *App) handleLogSpin(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	id := r.PathValue("id")
+	// Exemplare mit instance_id existieren bei Discogs. Lokal löschen würde der
+	// nächste Abgleich rückgängig machen; Löschen bei Discogs kommt in Phase 3.
+	var linked bool
+	_ = a.db.QueryRow(r.Context(), `SELECT discogs_instance_id IS NOT NULL FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&linked)
+	if linked {
+		writeError(w, http.StatusConflict, "Dieses Exemplar ist mit Discogs verknüpft. Löschen ist erst mit der Schreibfunktion möglich.")
+		return
+	}
 	tag, err := a.db.Exec(r.Context(), `DELETE FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to delete record")

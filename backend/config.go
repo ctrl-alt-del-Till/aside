@@ -24,6 +24,8 @@ type Config struct {
 	DiscogsConsumerSecret string
 	DiscogsPersonalToken  string
 	DiscogsUserAgent      string
+	DiscogsAPIBase        string
+	DiscogsWriteMode      string
 	StaticDir             string
 	UploadsDir            string
 	BackupDir             string
@@ -79,6 +81,14 @@ func LoadConfig() (*Config, error) {
 		ua = "VinylVault/1.0 (+https://github.com/layolayo/vinyl-vault)"
 	}
 
+	// DISCOGS_WRITE_MODE: off (Standard), dry-run oder on. Alles andere gilt als off.
+	writeMode := strings.ToLower(strings.TrimSpace(os.Getenv("DISCOGS_WRITE_MODE")))
+	switch writeMode {
+	case discogsWriteOn, discogsWriteDryRun:
+	default:
+		writeMode = discogsWriteOff
+	}
+
 	staticDir := strings.TrimSpace(os.Getenv("STATIC_DIR"))
 	if staticDir == "" {
 		if _, err := os.Stat("./static/index.html"); err == nil {
@@ -123,6 +133,8 @@ func LoadConfig() (*Config, error) {
 		DiscogsConsumerSecret: strings.TrimSpace(os.Getenv("DISCOGS_CONSUMER_SECRET")),
 		DiscogsPersonalToken:  strings.TrimSpace(os.Getenv("DISCOGS_PERSONAL_TOKEN")),
 		DiscogsUserAgent:      ua,
+		DiscogsAPIBase:        strings.TrimRight(strings.TrimSpace(os.Getenv("DISCOGS_API_BASE")), "/"),
+		DiscogsWriteMode:      writeMode,
 		StaticDir:             staticDir,
 		UploadsDir:            uploadsDir,
 		BackupDir:             backupDir,

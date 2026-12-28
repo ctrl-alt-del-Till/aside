@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -36,6 +35,11 @@ type WantlistItem struct {
 	Notes            string    `json:"notes"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+	// Von Discogs (Phase 2), nur lesbar
+	DiscogsNotes     string     `json:"discogs_notes"`
+	DiscogsRating    *int       `json:"discogs_rating,omitempty"`
+	DiscogsDateAdded *time.Time `json:"discogs_date_added,omitempty"`
+	DiscogsSyncedAt  *time.Time `json:"discogs_synced_at,omitempty"`
 }
 
 const selectWantCols = `
@@ -45,7 +49,8 @@ const selectWantCols = `
 	discogs_release_id, discogs_master_id, COALESCE(discogs_url,''),
 	target_price, estimated_value, COALESCE(value_currency,'GBP'),
 	COALESCE(priority,'normal'), COALESCE(folders,'[]'::jsonb), COALESCE(notes,''),
-	created_at, updated_at
+	created_at, updated_at,
+	COALESCE(discogs_notes,''), discogs_rating, discogs_date_added, discogs_synced_at
 `
 
 func normalizePriority(p string) string {
@@ -70,6 +75,7 @@ func scanWantRow(row pgx.Row) (*WantlistItem, error) {
 		&w.TargetPrice, &w.EstimatedValue, &w.ValueCurrency,
 		&w.Priority, &foldersJSON, &w.Notes,
 		&w.CreatedAt, &w.UpdatedAt,
+		&w.DiscogsNotes, &w.DiscogsRating, &w.DiscogsDateAdded, &w.DiscogsSyncedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -435,133 +441,4 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 
 	_, _ = a.db.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
 	writeJSON(w, http.StatusCreated, createdItem)
-}
-
-func (a *App) handleDiscogsImportWantlist(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	da := a.getDiscogsAuth(r.Context(), uid)
-	if da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "Connect your Discogs account in Settings first")
-		return
-	}
-	user, _ := a.loadUser(r.Context(), uid)
-	cur := "GBP"
-	if user != nil && user.Currency != "" {
-		cur = user.Currency
-	}
-
-	imported := 0
-	skipped := 0
-	for page := 1; page <= 10; page++ {
-		endpoint := fmt.Sprintf("https://api.discogs.com/users/%s/wants?per_page=100&page=%d", url.PathEscape(da.DiscogsUser), page)
-		body, code, err := a.discogsRequest(r.Context(), http.MethodGet, endpoint, da)
-		if err != nil || code != http.StatusOK {
-			if page == 1 {
-				writeError(w, http.StatusBadGateway, "Could not fetch Discogs wantlist")
-				return
-			}
-			break
-		}
-		var resp struct {
-			Pagination struct {
-				Pages int `json:"pages"`
-			} `json:"pagination"`
-			Wants []struct {
-				ID               int64  `json:"id"`
-				Notes            string `json:"notes"`
-				BasicInformation struct {
-					ID       int64  `json:"id"`
-					MasterID int64  `json:"master_id"`
-					Title    string `json:"title"`
-					Year     int    `json:"year"`
-					Thumb    string `json:"thumb"`
-					CoverImg string `json:"cover_image"`
-					Artists  []struct {
-						Name string `json:"name"`
-					} `json:"artists"`
-					Labels []struct {
-						Name  string `json:"name"`
-						Catno string `json:"catno"`
-					} `json:"labels"`
-					Formats []discogsFormat `json:"formats"`
-				} `json:"basic_information"`
-			} `json:"wants"`
-		}
-		if json.Unmarshal(body, &resp) != nil {
-			break
-		}
-		for _, want := range resp.Wants {
-			bi := want.BasicInformation
-			rid := bi.ID
-			if rid <= 0 {
-				rid = want.ID
-			}
-			if rid <= 0 {
-				continue
-			}
-			var exists bool
-			_ = a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM wantlist_items WHERE user_id = $1 AND discogs_release_id = $2)`, uid, rid).Scan(&exists)
-			if exists {
-				skipped++
-				continue
-			}
-
-			var artists []string
-			for _, ar := range bi.Artists {
-				if n := cleanDiscogsArtist(ar.Name); n != "" {
-					artists = append(artists, n)
-				}
-			}
-			artist := strings.Join(artists, ", ")
-			if artist == "" {
-				artist = "Unknown Artist"
-			}
-			label, catno := "", ""
-			if len(bi.Labels) > 0 {
-				label = cleanDiscogsArtist(bi.Labels[0].Name)
-				catno = bi.Labels[0].Catno
-			}
-			mediaType, _, _, _, _, fmtDetails := parseDiscogsFormats(bi.Formats)
-			var yr *int
-			if bi.Year > 0 {
-				y := bi.Year
-				yr = &y
-			}
-			var mid *int64
-			if bi.MasterID > 0 {
-				m := bi.MasterID
-				mid = &m
-			}
-			discogsURL := fmt.Sprintf("https://www.discogs.com/release/%d", rid)
-
-			_, err := a.db.Exec(r.Context(), `
-				INSERT INTO wantlist_items (
-					user_id, media_type, artist, title, release_year,
-					label, catalog_number, format_details,
-					cover_url, thumb_url, discogs_release_id, discogs_master_id, discogs_url,
-					value_currency, priority, folders, notes
-				) VALUES (
-					$1, $2, $3, $4, $5,
-					$6, $7, $8,
-					$9, $10, $11, $12, $13,
-					$14, 'normal', '[]'::jsonb, $15
-				)
-			`, uid, mediaType, artist, strings.TrimSpace(bi.Title), yr,
-				label, catno, fmtDetails,
-				bi.CoverImg, bi.Thumb, rid, mid, discogsURL,
-				cur, strings.TrimSpace(want.Notes),
-			)
-			if err == nil {
-				imported++
-			}
-		}
-		if page >= resp.Pagination.Pages || len(resp.Wants) == 0 {
-			break
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"imported": imported,
-		"skipped":  skipped,
-	})
 }

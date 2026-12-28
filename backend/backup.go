@@ -25,7 +25,7 @@ import (
 // keiner der Listen steht.
 
 const (
-	backupFormatVersion = 1
+	backupFormatVersion = 2
 	backupAppName       = "aside"
 	maxRestoreBytes     = 25 << 20
 )
@@ -39,17 +39,24 @@ type dbConn interface {
 
 // backupTables: Tabellen mit Spalte user_id, vollständig gesichert.
 // Reihenfolge = Einfügereihenfolge (Eltern zuerst).
-var backupTables = []string{"collection_items", "item_photos", "wantlist_items", "playlists"}
+var backupTables = []string{"collection_items", "item_photos", "wantlist_items", "playlists", "discogs_folders", "discogs_fields", "trash_items"}
+
+// backupCoreTables müssen in jeder Sicherung stehen (seit Format 1).
+// Später hinzugekommene Tabellen dürfen fehlen und bleiben dann unverändert.
+var backupCoreTables = map[string]bool{"collection_items": true, "item_photos": true, "wantlist_items": true, "playlists": true}
 
 var backupTableLabels = map[string]string{
 	"collection_items": "Exemplare",
 	"item_photos":      "Fotos (nur Verweise)",
 	"wantlist_items":   "Wantlist",
 	"playlists":        "Playlists",
+	"discogs_folders":  "Discogs-Ordner",
+	"discogs_fields":   "Discogs-Felder",
+	"trash_items":      "Papierkorb",
 }
 
 // backupUserColumns: Einstellungen aus users, die gesichert und wiederhergestellt werden.
-var backupUserColumns = []string{"username", "currency", "custom_folders", "custom_locations", "default_folder"}
+var backupUserColumns = []string{"username", "currency", "custom_folders", "custom_locations", "default_folder", "discogs_field_map"}
 
 // backupUserColumnExceptions: Spalten aus users, die bewusst nicht im Backup stehen.
 var backupUserColumnExceptions = map[string]string{
@@ -72,9 +79,12 @@ var backupUserColumnExceptions = map[string]string{
 
 // backupTableExceptions: Tabellen, die nicht vollständig gesichert werden.
 var backupTableExceptions = map[string]string{
-	"users":                "nur Einstellungen, siehe backupUserColumns",
-	"discogs_oauth_states": "kurzlebige OAuth-Zwischenstände mit Geheimnissen",
-	"email_tokens":         "kurzlebige Bestätigungs-Tokens",
+	"users":                   "nur Einstellungen, siehe backupUserColumns",
+	"discogs_oauth_states":    "kurzlebige OAuth-Zwischenstände mit Geheimnissen",
+	"email_tokens":            "kurzlebige Bestätigungs-Tokens",
+	"discogs_sync_state":      "Laufzeitzustand; nach einer Wiederherstellung startet der Abgleich ohnehin erst nach neuer Vorschau",
+	"discogs_sync_runs":       "Protokoll der Abgleichläufe, wird neu erzeugt",
+	"discogs_match_decisions": "kurzlebige Zuordnungsentscheidungen, werden beim nächsten Lauf verbraucht",
 }
 
 type BackupFile struct {
@@ -150,7 +160,10 @@ func parseBackup(data []byte) (*parsedBackup, error) {
 	for _, t := range backupTables {
 		raw, ok := bf.Tables[t]
 		if !ok {
-			return nil, fmt.Errorf("In der Sicherung fehlt die Tabelle %s.", t)
+			if backupCoreTables[t] {
+				return nil, fmt.Errorf("In der Sicherung fehlt die Tabelle %s.", t)
+			}
+			continue // bleibt bei der Wiederherstellung unverändert
 		}
 		var rows []map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &rows); err != nil {
@@ -222,6 +235,8 @@ type RestoreTablePreview struct {
 	Changed   int    `json:"changed"`
 	Unchanged int    `json:"unchanged"`
 	Removed   int    `json:"removed"`
+	// NotInBackup: Tabelle fehlt in der Datei (ältere Sicherung) und bleibt unverändert.
+	NotInBackup bool `json:"not_in_backup"`
 }
 
 type RestorePreview struct {
@@ -244,6 +259,16 @@ func (a *App) previewRestore(ctx context.Context, uid string, pb *parsedBackup) 
 		cols, err := tableColumns(ctx, a.db, t)
 		if err != nil {
 			return nil, err
+		}
+		if _, ok := pb.rows[t]; !ok {
+			tp := RestoreTablePreview{Table: t, Label: backupTableLabels[t], NotInBackup: true}
+			q := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE user_id = $1`, pgx.Identifier{t}.Sanitize())
+			if err := a.db.QueryRow(ctx, q, uid).Scan(&tp.Current); err != nil {
+				return nil, err
+			}
+			tp.Unchanged = tp.Current
+			p.Tables = append(p.Tables, tp)
+			continue
 		}
 		_, unknown := usedColumns(cols, pb.rows[t])
 		for _, u := range unknown {
@@ -304,6 +329,9 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 
 	for i := len(backupTables) - 1; i >= 0; i-- {
 		t := backupTables[i]
+		if _, ok := pb.rows[t]; !ok {
+			continue // nicht in der Datei: unverändert lassen
+		}
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE user_id = $1`, pgx.Identifier{t}.Sanitize()), uid); err != nil {
 			return nil, fmt.Errorf("Tabelle %s leeren: %w", t, err)
 		}
@@ -311,7 +339,10 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 
 	counts := map[string]int{}
 	for _, t := range backupTables {
-		rows := pb.rows[t]
+		rows, ok := pb.rows[t]
+		if !ok {
+			continue
+		}
 		counts[t] = len(rows)
 		if len(rows) == 0 {
 			continue
@@ -361,6 +392,12 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 				return nil, fmt.Errorf("Einstellungen einspielen: %w", err)
 			}
 		}
+	}
+
+	// Nach einer Wiederherstellung läuft der Discogs-Abgleich erst wieder
+	// automatisch, wenn eine neue Vorschau bestätigt wurde.
+	if _, err := tx.Exec(ctx, `UPDATE discogs_sync_state SET auto_enabled = FALSE, confirmed_at = NULL, updated_at = NOW() WHERE user_id = $1`, uid); err != nil {
+		return nil, fmt.Errorf("Abgleich-Status zurücksetzen: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

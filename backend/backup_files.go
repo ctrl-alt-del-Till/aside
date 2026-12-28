@@ -31,9 +31,10 @@ const (
 var backupLocation = mustLoadLocation("Europe/Berlin")
 
 var (
-	uuidRe           = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	dailyBackupRe    = regexp.MustCompile(`^aside-(\d{4}-\d{2}-\d{2})\.(csv|json)$`)
-	prerestoreBackRe = regexp.MustCompile(`^aside-vor-wiederherstellung-(\d{4}-\d{2}-\d{2})-(\d{6})\.json$`)
+	uuidRe        = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	dailyBackupRe = regexp.MustCompile(`^aside-(\d{4}-\d{2}-\d{2})\.(csv|json)$`)
+	// Sicherungen vor einer Änderung: Wiederherstellung, Abgleich, Neueinlesen, Verwerfen
+	prerestoreBackRe = regexp.MustCompile(`^aside-vor-(wiederherstellung|abgleich|neueinlesen|verwerfen)-(\d{4}-\d{2}-\d{2})-(\d{6})\.json$`)
 )
 
 type backupKind string
@@ -54,7 +55,7 @@ func classifyBackupName(name string) (kind backupKind, date time.Time, ok bool) 
 		return backupKindDaily, d, true
 	}
 	if m := prerestoreBackRe.FindStringSubmatch(name); m != nil {
-		d, err := time.ParseInLocation("2006-01-02 150405", m[1]+" "+m[2], backupLocation)
+		d, err := time.ParseInLocation("2006-01-02 150405", m[2]+" "+m[3], backupLocation)
 		if err != nil {
 			return "", time.Time{}, false
 		}
@@ -179,8 +180,12 @@ func (a *App) writeDailyBackup(ctx context.Context, uid string, now time.Time) (
 	if err != nil {
 		return false, err
 	}
+	meta, err := loadCSVMeta(ctx, a.db, uid)
+	if err != nil {
+		return false, err
+	}
 	var csvBuf bytes.Buffer
-	if err := writeCollectionCSV(&csvBuf, items, ';'); err != nil {
+	if err := writeCollectionCSV(&csvBuf, items, ';', meta); err != nil {
 		return false, err
 	}
 	if err := writeFileAtomic(dir, csvName, csvBuf.Bytes()); err != nil {
@@ -196,6 +201,12 @@ func (a *App) writeDailyBackup(ctx context.Context, uid string, now time.Time) (
 
 // writePreRestoreBackup sichert den aktuellen Stand vor einer Wiederherstellung.
 func (a *App) writePreRestoreBackup(ctx context.Context, uid string, now time.Time) (string, error) {
+	return a.writeBeforeBackup(ctx, uid, now, "wiederherstellung")
+}
+
+// writeBeforeBackup sichert den aktuellen Stand vor einer größeren Änderung.
+// kind: wiederherstellung, abgleich, neueinlesen oder verwerfen.
+func (a *App) writeBeforeBackup(ctx context.Context, uid string, now time.Time, kind string) (string, error) {
 	dir, err := a.userBackupDir(uid)
 	if err != nil {
 		return "", err
@@ -208,11 +219,14 @@ func (a *App) writePreRestoreBackup(ctx context.Context, uid string, now time.Ti
 	if err != nil {
 		return "", err
 	}
-	name := "aside-vor-wiederherstellung-" + now.In(backupLocation).Format("2006-01-02-150405") + ".json"
+	name := "aside-vor-" + kind + "-" + now.In(backupLocation).Format("2006-01-02-150405") + ".json"
+	if _, _, ok := classifyBackupName(name); !ok {
+		return "", fmt.Errorf("ungültige Art der Sicherung: %s", kind)
+	}
 	if err := writeFileAtomic(dir, name, data); err != nil {
 		return "", err
 	}
-	log.Printf("Sicherung vor Wiederherstellung geschrieben: %s/%s", uid, name)
+	log.Printf("Sicherung vor Änderung geschrieben: %s/%s", uid, name)
 	return name, nil
 }
 
@@ -482,8 +496,13 @@ func (a *App) handleExportCollection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
 			return
 		}
+		meta, err := loadCSVMeta(r.Context(), a.db, uid)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
+			return
+		}
 		var buf bytes.Buffer
-		if err := writeCollectionCSV(&buf, items, sep); err != nil {
+		if err := writeCollectionCSV(&buf, items, sep, meta); err != nil {
 			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
 			return
 		}
@@ -613,6 +632,12 @@ func (a *App) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
+	lock := a.userLock(uid)
+	if !lock.TryLock() {
+		writeError(w, http.StatusConflict, errSyncBusy.Error())
+		return
+	}
+	defer lock.Unlock()
 	body, ok := readRestoreBody(w, r)
 	if !ok {
 		return

@@ -57,7 +57,44 @@ type csvColumn struct {
 
 var csvTimeZone = mustLoadLocation("Europe/Berlin")
 
-func csvColumns(decimalComma bool) []csvColumn {
+// csvMeta: Namen der Discogs-Ordner und Felddefinitionen für die Spalten.
+type csvMeta struct {
+	Folders map[int]string
+	Fields  []dcField
+}
+
+func loadCSVMeta(ctx context.Context, db dbConn, uid string) (csvMeta, error) {
+	m := csvMeta{Folders: map[int]string{}}
+	rows, err := db.Query(ctx, `SELECT folder_id, name FROM discogs_folders WHERE user_id = $1`, uid)
+	if err != nil {
+		return m, err
+	}
+	for rows.Next() {
+		var id int
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return m, err
+		}
+		m.Folders[id] = name
+	}
+	rows.Close()
+	rows, err = db.Query(ctx, `SELECT field_id, name FROM discogs_fields WHERE user_id = $1 ORDER BY position, field_id`, uid)
+	if err != nil {
+		return m, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f dcField
+		if err := rows.Scan(&f.ID, &f.Name); err != nil {
+			return m, err
+		}
+		m.Fields = append(m.Fields, f)
+	}
+	return m, rows.Err()
+}
+
+func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 	num := func(f *float64) string {
 		if f == nil {
 			return ""
@@ -105,7 +142,7 @@ func csvColumns(decimalComma bool) []csvColumn {
 		return csvColumn{header: h, value: f}
 	}
 
-	return []csvColumn{
+	base := []csvColumn{
 		text("Künstler", func(it *CollectionItem) string { return it.Artist }),
 		text("Künstler (Sortierung)", func(it *CollectionItem) string { return it.ArtistSort }),
 		text("Titel", func(it *CollectionItem) string { return it.Title }),
@@ -129,7 +166,7 @@ func csvColumns(decimalComma bool) []csvColumn {
 		plain("Signiert", func(it *CollectionItem) string { return yesNo(it.IsSigned) }),
 		text("Signiert von", func(it *CollectionItem) string { return it.SignedBy }),
 		text("Standort", func(it *CollectionItem) string { return it.ShelfLocation }),
-		text("Ordner", func(it *CollectionItem) string { return strings.Join(it.Folders, " | ") }),
+		text("Gruppen", func(it *CollectionItem) string { return strings.Join(it.Folders, " | ") }),
 		plain("Kaufpreis", func(it *CollectionItem) string { return num(it.PurchasePrice) }),
 		text("Kaufwährung", func(it *CollectionItem) string { return it.PurchaseCurrency }),
 		plain("Kaufdatum", func(it *CollectionItem) string { return str(it.PurchaseDate) }),
@@ -146,19 +183,47 @@ func csvColumns(decimalComma bool) []csvColumn {
 		plain("Discogs-Release-ID", func(it *CollectionItem) string { return int64Ptr(it.DiscogsReleaseID) }),
 		plain("Discogs-Master-ID", func(it *CollectionItem) string { return int64Ptr(it.DiscogsMasterID) }),
 		text("Discogs-URL", func(it *CollectionItem) string { return it.DiscogsURL }),
+		plain("Discogs-Instanz-ID", func(it *CollectionItem) string { return int64Ptr(it.DiscogsInstanceID) }),
+		text("Discogs-Ordner", func(it *CollectionItem) string {
+			if it.DiscogsFolderID == nil {
+				return ""
+			}
+			if n, ok := meta.Folders[*it.DiscogsFolderID]; ok {
+				return n
+			}
+			return strconv.Itoa(*it.DiscogsFolderID)
+		}),
+		plain("Bewertung", func(it *CollectionItem) string { return intPtr(it.DiscogsRating) }),
+		plain("Bei Discogs hinzugefügt", func(it *CollectionItem) string { return ts(it.DiscogsDateAdded) }),
+		plain("Discogs-Status", func(it *CollectionItem) string {
+			switch {
+			case it.DiscogsInstanceID != nil:
+				return "verknüpft"
+			case it.DiscogsLocalOnlySince != nil:
+				return "nicht bei Discogs"
+			}
+			return ""
+		}),
 		plain("Hinzugefügt am", func(it *CollectionItem) string { return ts(&it.CreatedAt) }),
 		plain("Geändert am", func(it *CollectionItem) string { return ts(&it.UpdatedAt) }),
 		text("Notizen", func(it *CollectionItem) string { return it.Notes }),
 		plain("Interne ID", func(it *CollectionItem) string { return it.ID }),
 	}
+	// Eine Spalte je Discogs-Feld (auch eigene Felder), Reihenfolge wie bei Discogs.
+	cols := base
+	for _, f := range meta.Fields {
+		key := strconv.Itoa(f.ID)
+		cols = append(cols, text("Discogs: "+f.Name, func(it *CollectionItem) string { return it.DiscogsFields[key] }))
+	}
+	return cols
 }
 
 // writeCollectionCSV schreibt BOM, Kopfzeile und eine Zeile je Exemplar.
-func writeCollectionCSV(w io.Writer, items []CollectionItem, sep rune) error {
+func writeCollectionCSV(w io.Writer, items []CollectionItem, sep rune, meta csvMeta) error {
 	if _, err := w.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
 		return err
 	}
-	cols := csvColumns(sep == ';')
+	cols := csvColumns(sep == ';', meta)
 	cw := csv.NewWriter(w)
 	cw.Comma = sep
 	cw.UseCRLF = true

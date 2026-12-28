@@ -73,9 +73,12 @@ func resetSchema(t *testing.T, pool *pgxpool.Pool) {
 func newTestApp(t *testing.T, pool *pgxpool.Pool) *App {
 	t.Helper()
 	return &App{
-		cfg:         &Config{UploadsDir: t.TempDir(), BackupDir: t.TempDir()},
-		db:          pool,
-		backupState: &backupState{},
+		cfg:            &Config{UploadsDir: t.TempDir(), BackupDir: t.TempDir(), DiscogsWriteMode: discogsWriteOff, DiscogsUserAgent: "aside-test", EncryptionKey: []byte("0123456789abcdef0123456789abcdef")},
+		db:             pool,
+		backupState:    &backupState{},
+		discogsLimiter: newDiscogsLimiter(),
+		syncJobs:       newSyncJobsState(),
+		httpClient:     &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
@@ -209,6 +212,14 @@ func seedUser(t *testing.T, db dbConn, n int, uploadsDir string) seeded {
 	seedRow(t, db, "playlists", n, map[string]string{
 		"id": newUUID(), "user_id": uid, "item_ids": string(ids), "filter_json": `{"q": "rock"}`,
 	})
+	// Alle übrigen gesicherten Tabellen generisch befüllen (neue Tabellen automatisch).
+	special := map[string]bool{"collection_items": true, "item_photos": true, "wantlist_items": true, "playlists": true}
+	for _, tbl := range backupTables {
+		if special[tbl] {
+			continue
+		}
+		seedRow(t, db, tbl, n, map[string]string{"id": newUUID(), "user_id": uid})
+	}
 	return s
 }
 
