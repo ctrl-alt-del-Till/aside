@@ -603,5 +603,12 @@ export const en: Record<MessageKey, string> = {
   'auth.savePassword': "Save new password",
   'auth.forgotLink': "Forgotten your password?",
   'auth.backToSignIn': "← Back to sign in",
+  'fmt.tape': "Tape",
+  'fmt.discs_one': "{n} disc",
+  'fmt.discs_other': "{n} discs",
+  'status.linked': "at Discogs",
+  'status.keepLocal': "local only",
+  'status.pending': "waiting for Discogs",
+  'status.notAtDiscogs': "not at Discogs",
   // @@ENDE
 }

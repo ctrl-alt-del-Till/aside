@@ -603,6 +603,13 @@ export const de = {
   'auth.savePassword': "Neues Passwort speichern",
   'auth.forgotLink': "Passwort vergessen?",
   'auth.backToSignIn': "← Zurück zur Anmeldung",
+  'fmt.tape': "MC",
+  'fmt.discs_one': "{n} Tonträger",
+  'fmt.discs_other': "{n} Tonträger",
+  'status.linked': "bei Discogs",
+  'status.keepLocal': "nur lokal",
+  'status.pending': "wartet auf Discogs",
+  'status.notAtDiscogs': "nicht bei Discogs",
   // @@ENDE
 }
 

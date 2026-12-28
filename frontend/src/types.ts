@@ -1,4 +1,4 @@
-import type { ServerMsg } from './i18n'
+import { intlLocale, t, tp, type ServerMsg } from './i18n'
 export type MediaType = 'vinyl' | 'cd' | 'cassette' | 'other'
 export type Currency = 'GBP' | 'USD' | 'EUR'
 
@@ -382,10 +382,11 @@ export function currencySymbol(c?: string): string {
   }
 }
 
+// Betrag in der eigenen Währung (Einstellung), Zahlenformat nach Sprache.
 export function formatMoney(val?: number | null, cur?: string): string {
   if (val === undefined || val === null || Number.isNaN(val)) return '—'
-  const sign = val < 0 ? '-' : ''
-  return `${sign}${currencySymbol(cur)}${Math.abs(val).toFixed(2)}`
+  const currency = ['USD', 'EUR', 'GBP'].includes((cur || '').toUpperCase()) ? (cur as string).toUpperCase() : 'GBP'
+  return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency }).format(val)
 }
 
 export function formatBadge(
@@ -393,20 +394,20 @@ export function formatBadge(
 ): string {
   const count = item.disc_count && item.disc_count > 1 ? `${item.disc_count}x` : ''
   if (item.media_type !== 'vinyl') {
-    const label = item.media_type === 'cassette' ? 'Tape' : item.media_type.toUpperCase()
+    const label = item.media_type === 'cassette' ? t('fmt.tape') : item.media_type === 'other' ? t('mediaOne.other') : item.media_type.toUpperCase()
     if (item.release_format === 'Box Set') {
-      return count ? `${count}${label} Box` : 'Box Set'
+      return count ? `${count}${label} Box` : t('fmt.boxset')
     }
     return `${count}${label}`
   }
-  if (item.release_format === 'Box Set') return count ? `${count}LP Box` : 'Box Set'
+  if (item.release_format === 'Box Set') return count ? `${count}LP Box` : t('fmt.boxset')
   if (item.vinyl_size === '7"') return `${count}7"`
   if (item.vinyl_size === '10"') return item.release_format === 'EP' ? `${count}10" EP` : `${count}10"`
   if (item.release_format === 'LP') return `${count}LP`
   if (item.release_format === 'EP') return item.vinyl_size ? `${count}${item.vinyl_size} EP` : `${count}EP`
   if (item.release_format === 'Single') {
-    if (item.vinyl_size) return `${count}${item.vinyl_size} Single`
-    return `${count}Single`
+    if (item.vinyl_size) return `${count}${item.vinyl_size} ${t('fmt.single')}`
+    return `${count}${t('fmt.single')}`
   }
   if (item.vinyl_size === '12"') return `${count}12"`
   return `${count}Vinyl`
@@ -468,7 +469,7 @@ export function sectionDiscLabel(tracks: Track[], mediaType: MediaType): string 
   if (discPrefixes.size > 0) {
     const n = discPrefixes.size
     const unit = explicitMedia || (mediaType === 'cd' ? 'CD' : mediaType === 'vinyl' ? 'LP' : 'disc')
-    if (unit === 'disc') return `${n} ${n === 1 ? 'disc' : 'discs'}`
+    if (unit === 'disc') return tp('fmt.discs', n)
     return n > 1 ? `${n}x${unit}` : unit
   }
   if (vinylSides.size > 0) {
