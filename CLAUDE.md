@@ -143,8 +143,10 @@ Kommt vor Phase 3.
 - Englisch ist britisch („colour“). Die Währung ist eine eigene Einstellung und hängt nicht an der
   Sprache.
 - Sprachwahl in den Einstellungen und auf der Anmeldeseite. Vor der Anmeldung: deutscher Browser
-  Deutsch, alle anderen Englisch. Nach der Anmeldung gilt die Einstellung im Konto (`users.locale`,
-  in der Sicherung). `html lang` folgt der Sprache. Wechsel ohne Neuladen.
+  Deutsch, alle anderen Englisch. Nach der Anmeldung gilt die Einstellung im Konto (`users.locale`).
+  `html lang` folgt der Sprache. Wechsel ohne Neuladen.
+  - Abweichung (entschieden bei der Umsetzung): `users.locale` steht nicht in der Sicherung, damit eine
+    Wiederherstellung die gewählte Sprache nicht umstellt.
 - Alles übersetzen: sichtbare Texte, `placeholder`, `title`, `aria-label`, `alt`, Toasts,
   Bestätigungsdialoge, Mails und das Bestätigungswort (VERWERFEN / DISCARD).
 - Server liefert Codes mit Werten statt fertiger Texte: Fehler, Begründungen in der

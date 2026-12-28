@@ -57,8 +57,9 @@ jobs:
       - run: scripts/check.sh
 
   e2e:
-    # Browsertests (Playwright) bei 375 und 390 px gegen den nachgebauten
-    # Discogs-Server (backend/cmd/fakediscogs), nie gegen das echte Konto.
+    # Browsertests (Playwright) bei 375 und 390 px, je auf Deutsch und Englisch,
+    # gegen den nachgebauten Discogs-Server (backend/cmd/fakediscogs), nie gegen
+    # das echte Konto.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -98,6 +99,13 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: E2E_TMP="$RUNNER_TEMP/aside-e2e" npx playwright test
+      - name: Screenshots 390 px (Deutsch und Englisch) hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-390-de-en
+          path: frontend/e2e/screenshots/iphone-390-*.png
+          retention-days: 14
       - name: Screenshots und Bericht hochladen
         if: always()
         uses: actions/upload-artifact@v4

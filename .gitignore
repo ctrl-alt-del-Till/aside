@@ -36,7 +36,7 @@ aside-*.json
 aside-*.csv
 
 # Browsertests
-frontend/e2e/.auth.json
+frontend/e2e/.auth*.json
 frontend/e2e/test-results/
 frontend/e2e/report/
 frontend/e2e/screenshots/
