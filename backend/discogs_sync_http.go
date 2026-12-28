@@ -119,7 +119,7 @@ func (a *App) runSyncJob(ctx context.Context, uid, mode, trigger string, applyDi
 	}
 
 	da := a.getDiscogsAuth(ctx, uid)
-	snap, err := a.fetchDiscogsSnapshot(ctx, da)
+	snap, err := a.fetchDiscogsSnapshot(withDiscogsLane(ctx, laneSync), da)
 	if err != nil {
 		msg := "Laden von Discogs fehlgeschlagen, es wurde nichts geändert: " + err.Error()
 		log.Printf("Discogs-Abgleich (%s): %s", uid, msg)
@@ -211,6 +211,7 @@ func planCounts(p *syncPlan) map[string]int {
 		"creates": len(p.Creates), "updates": len(p.Updates), "unchanged": p.Unchanged,
 		"deletes": len(p.Deletes), "local_only": len(p.LocalOnly), "issues": len(p.Issues),
 		"changes": p.changeCount(),
+		"waiting": len(p.Waiting), "pending_confirm": len(p.PendingConfirm),
 	}
 	if p.Wants != nil {
 		c["wants_total"] = p.Wants.DiscogsTotal
@@ -402,6 +403,7 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 		JobID          string `json:"job_id"`
 		Fingerprint    string `json:"fingerprint"`
 		ConfirmDeletes bool   `json:"confirm_deletes"`
+		ConfirmPending bool   `json:"confirm_pending"`
 		ConfirmWord    string `json:"confirm_word"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -445,7 +447,7 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 	a.updateJob(uid, j.ID, func(x *syncJob) { x.Phase = "einspielen" })
 	plan, err := a.applyDiscogsSnapshot(r.Context(), uid, j.snap, applyOptions{
 		Mode: j.Mode, Trigger: "manual", ExpectedFingerprint: req.Fingerprint,
-		ConfirmDeletes: req.ConfirmDeletes, EnableAuto: true,
+		ConfirmDeletes: req.ConfirmDeletes, ConfirmPending: req.ConfirmPending, EnableAuto: true,
 	})
 	if err != nil {
 		a.updateJob(uid, j.ID, func(x *syncJob) { x.Phase = "vorschau" })
@@ -604,4 +606,40 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 
 // discogsLockedMessage: Zustand, Notizen, Bewertung und Ordner von Exemplaren
 // mit instance_id gehören bis Phase 3 Discogs und sind nur lesbar.
-const discogsLockedMessage = "Zustand und Notizen dieses Exemplars kommen von Discogs und sind bis zur Schreibfunktion nur lesbar."
+const discogsLockedMessage = "Zustand, Notizen, Land, Format und Tracklist dieses Exemplars kommen von Discogs und sind hier nur lesbar."
+
+// handleSetDiscogsStatus: nicht verknüpftes Exemplar auf „wartet auf Discogs“
+// (pending) oder dauerhaft „nur lokal“ (local) stellen.
+func (a *App) handleSetDiscogsStatus(w http.ResponseWriter, r *http.Request) {
+	uid := getUserID(r)
+	id := r.PathValue("id")
+	var req struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Ungültige Anfrage")
+		return
+	}
+	var q string
+	switch req.Status {
+	case "pending":
+		q = `UPDATE collection_items SET discogs_pending_since = NOW(), discogs_keep_local = FALSE, discogs_local_only_since = NULL, updated_at = NOW()
+			WHERE id::text = $1 AND user_id = $2 AND discogs_instance_id IS NULL`
+	case "local":
+		q = `UPDATE collection_items SET discogs_keep_local = TRUE, discogs_pending_since = NULL, updated_at = NOW()
+			WHERE id::text = $1 AND user_id = $2 AND discogs_instance_id IS NULL`
+	default:
+		writeError(w, http.StatusBadRequest, "Status muss pending oder local sein")
+		return
+	}
+	tag, err := a.db.Exec(r.Context(), q, id, uid)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Fehler")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusConflict, "Exemplar nicht gefunden oder bereits mit Discogs verknüpft")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": req.Status})
+}

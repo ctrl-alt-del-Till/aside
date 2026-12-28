@@ -64,6 +64,8 @@ type localItem struct {
 	// Eigene lokale Daten: Standort, Fotos, Kaufdaten, Playlists
 	LocalData     []string
 	ShelfLocation string
+	PendingSince  *time.Time // lokal angelegt, wartet auf Discogs
+	KeepLocal     bool       // dauerhaft nur lokal: nie zuordnen, nie vorschlagen
 }
 
 type localWant struct {
@@ -454,6 +456,15 @@ type planLocalOnly struct {
 	New    bool         `json:"new"` // wird in diesem Lauf neu als „nicht bei Discogs“ markiert
 }
 
+// planPendingMatch: wartendes lokales Exemplar, eindeutig einem neuen
+// Discogs-Exemplar zuordenbar. Würden Zustand oder Notizen überschrieben,
+// erst nach Bestätigung.
+type planPendingMatch struct {
+	Local    localSummary    `json:"local"`
+	Instance instanceSummary `json:"instance"`
+	Changes  []fieldChange   `json:"changes"`
+}
+
 type planIssue struct {
 	ReleaseID  int64             `json:"release_id"`
 	Artist     string            `json:"artist"`
@@ -497,19 +508,24 @@ type wantPlan struct {
 }
 
 type syncPlan struct {
-	Mode          string           `json:"mode"`
-	Fingerprint   string           `json:"fingerprint"`
-	DiscogsTotal  int              `json:"discogs_total"`
-	LocalTotal    int              `json:"local_total"`
-	Creates       []planCreate     `json:"creates"`
-	Updates       []planUpdate     `json:"updates"`
-	Unchanged     int              `json:"unchanged"`
-	Deletes       []planDelete     `json:"deletes"`
-	LocalOnly     []planLocalOnly  `json:"local_only"`
-	Issues        []planIssue      `json:"issues"`
-	DeleteBlocked string           `json:"delete_blocked"` // Grund, warum Löschungen zurückgehalten werden
-	FieldMap      resolvedFieldMap `json:"field_map"`
-	Wants         *wantPlan        `json:"wants,omitempty"`
+	Mode         string          `json:"mode"`
+	Fingerprint  string          `json:"fingerprint"`
+	DiscogsTotal int             `json:"discogs_total"`
+	LocalTotal   int             `json:"local_total"`
+	Creates      []planCreate    `json:"creates"`
+	Updates      []planUpdate    `json:"updates"`
+	Unchanged    int             `json:"unchanged"`
+	Deletes      []planDelete    `json:"deletes"`
+	LocalOnly    []planLocalOnly `json:"local_only"`
+	Issues       []planIssue     `json:"issues"`
+	// Waiting: lokale Exemplare, die auf Discogs warten (keine Änderung)
+	Waiting []planLocalOnly `json:"waiting"`
+	// PendingConfirm: eindeutige Zuordnungen wartender Exemplare, die Zustand
+	// oder Notizen überschreiben würden; zurückgehalten bis zur Bestätigung
+	PendingConfirm []planPendingMatch `json:"pending_confirm"`
+	DeleteBlocked  string             `json:"delete_blocked"` // Grund, warum Löschungen zurückgehalten werden
+	FieldMap       resolvedFieldMap   `json:"field_map"`
+	Wants          *wantPlan          `json:"wants,omitempty"`
 	// Nur für „Alles verwerfen“
 	DiscardPlaylists int `json:"discard_playlists,omitempty"`
 	DiscardPhotos    int `json:"discard_photos,omitempty"`
@@ -525,6 +541,8 @@ type planInput struct {
 	FieldMap  resolvedFieldMap
 	// ConfirmDeletes: Löschungen über der Schwelle wurden bestätigt.
 	ConfirmDeletes bool
+	// ConfirmPending: Zuordnungen wartender Exemplare, die Zustand oder Notizen überschreiben, wurden bestätigt.
+	ConfirmPending bool
 	Playlists      int
 	Photos         int
 }
@@ -567,7 +585,10 @@ func computePlan(in planInput) *syncPlan {
 		Deletes:      []planDelete{},
 		LocalOnly:    []planLocalOnly{},
 		Issues:       []planIssue{},
+		Waiting:      []planLocalOnly{},
 		FieldMap:     in.FieldMap,
+
+		PendingConfirm: []planPendingMatch{},
 	}
 	insts := in.Snap.Instances
 	fm := in.FieldMap
@@ -674,6 +695,10 @@ func computePlan(in planInput) *syncPlan {
 		if pairedLocal[l.ID] {
 			continue
 		}
+		if l.KeepLocal && l.Owned.InstanceID == nil {
+			p.addLocalOnly(l, "dauerhaft nur lokal")
+			continue
+		}
 		if l.Owned.ReleaseID == nil || *l.Owned.ReleaseID <= 0 {
 			p.addLocalOnly(l, "ohne Discogs-Release-ID")
 			continue
@@ -720,22 +745,21 @@ func computePlan(in planInput) *syncPlan {
 		}
 		if len(D) == 0 {
 			for _, l := range L {
-				if l.Owned.InstanceID != nil {
-					p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: "bei Discogs nicht mehr vorhanden"})
-				} else {
-					p.addLocalOnly(l, "nicht bei Discogs")
-				}
+				p.leaveLocal(l)
 			}
 			continue
 		}
 
 		// Als „nicht bei Discogs“ markierte Exemplare werden im regelmäßigen
 		// Abgleich nie automatisch zugeordnet, sondern vorgeschlagen.
-		var eligible, flagged []*localItem
+		var eligible, flagged, pending []*localItem
 		for _, l := range L {
-			if in.Mode == syncModeSync && l.LocalOnlySince != nil && l.Owned.InstanceID == nil {
+			switch {
+			case l.Owned.InstanceID == nil && l.PendingSince != nil:
+				pending = append(pending, l)
+			case in.Mode == syncModeSync && l.LocalOnlySince != nil && l.Owned.InstanceID == nil:
 				flagged = append(flagged, l)
-			} else {
+			default:
 				eligible = append(eligible, l)
 			}
 		}
@@ -820,6 +844,32 @@ func computePlan(in planInput) *syncPlan {
 			}
 		}
 
+		// Wartende lokale Exemplare: nur eindeutig automatisch zuordnen
+		// (gleich viele wartende wie neue Discogs-Exemplare, alle Discogs-
+		// Exemplare nach den lokalen angelegt). Sonst vorschlagen.
+		if issueReason == "" && len(pending) > 0 && len(remainD) > 0 {
+			if ok, pairs := pendingPairs(pending, remainD, insts); ok {
+				var held []planPendingMatch
+				for _, pr := range pairs {
+					ch := pendingOverwrites(pr.l, insts[pr.idx], fm)
+					if len(ch) > 0 && !in.ConfirmPending {
+						held = append(held, planPendingMatch{Local: summarizeLocal(pr.l), Instance: summarizeInstance(insts[pr.idx], fm), Changes: ch})
+					}
+				}
+				if len(held) > 0 {
+					// Alle Paare dieses Release zurückhalten, nichts neu anlegen
+					p.PendingConfirm = append(p.PendingConfirm, held...)
+					continue
+				}
+				for _, pr := range pairs {
+					pair(pr.l, pr.idx, "wartete auf Discogs, eindeutig zugeordnet")
+				}
+				remainD, pending = nil, nil
+			} else {
+				issueReason = fmt.Sprintf("%d lokale(s) Exemplar(e) warten auf Discogs, %d neue bei Discogs. Anzahl oder Reihenfolge passt nicht eindeutig.", len(pending), len(remainD))
+			}
+		}
+
 		if issueReason == "" && len(flagged) > 0 && len(remainD) > 0 {
 			issueReason = "Lokales Exemplar ist als „nicht bei Discogs“ markiert, dieses Release gibt es jetzt bei Discogs. Zuordnen oder als neues Exemplar anlegen?"
 		}
@@ -831,7 +881,7 @@ func computePlan(in planInput) *syncPlan {
 				iss.Instances = append(iss.Instances, s)
 				iss.Artist, iss.Title = s.Artist, s.Title
 			}
-			for _, group := range [][]*localItem{withData, noData, flagged} {
+			for _, group := range [][]*localItem{withData, noData, flagged, pending} {
 				for _, l := range group {
 					iss.LocalItems = append(iss.LocalItems, summarizeLocal(l))
 				}
@@ -844,13 +894,9 @@ func computePlan(in planInput) *syncPlan {
 		for _, idx := range remainD {
 			p.Creates = append(p.Creates, planCreate{Instance: summarizeInstance(insts[idx], fm), Reason: "weiteres Exemplar bei Discogs", idx: idx})
 		}
-		for _, group := range [][]*localItem{withData, noData, flagged} {
+		for _, group := range [][]*localItem{withData, noData, flagged, pending} {
 			for _, l := range group {
-				if l.Owned.InstanceID != nil {
-					p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: "bei Discogs nicht mehr vorhanden"})
-				} else {
-					p.addLocalOnly(l, "nicht bei Discogs")
-				}
+				p.leaveLocal(l)
 			}
 		}
 	}
@@ -868,6 +914,81 @@ func computePlan(in planInput) *syncPlan {
 	p.Wants = computeWantPlan(in)
 	p.Fingerprint = fingerprintPlan(p)
 	return p
+}
+
+// leaveLocal: lokales Exemplar ohne Gegenstück bei Discogs.
+func (p *syncPlan) leaveLocal(l *localItem) {
+	switch {
+	case l.Owned.InstanceID != nil:
+		p.Deletes = append(p.Deletes, planDelete{Local: summarizeLocal(l), Reason: "bei Discogs nicht mehr vorhanden"})
+	case l.PendingSince != nil:
+		p.Waiting = append(p.Waiting, planLocalOnly{Local: summarizeLocal(l), Reason: "wartet auf Discogs"})
+	default:
+		p.addLocalOnly(l, "nicht bei Discogs")
+	}
+}
+
+type pendingPair struct {
+	l   *localItem
+	idx int
+}
+
+// pendingPairs: eindeutig, wenn gleich viele wartende lokale wie neue
+// Discogs-Exemplare und jedes Discogs-Exemplar nach dem neuesten lokalen
+// angelegt wurde. Zuordnung der Reihe nach (älteste zuerst).
+func pendingPairs(pending []*localItem, remainD []int, insts []dcInstance) (bool, []pendingPair) {
+	if len(pending) != len(remainD) {
+		return false, nil
+	}
+	var latestLocal time.Time
+	for _, l := range pending {
+		for _, t := range []time.Time{l.CreatedAt, *l.PendingSince} {
+			if t.After(latestLocal) {
+				latestLocal = t
+			}
+		}
+	}
+	D := append([]int(nil), remainD...)
+	for _, idx := range D {
+		added := parseDiscogsTime(insts[idx].DateAdded)
+		if added == nil || !added.After(latestLocal) {
+			return false, nil
+		}
+	}
+	sort.SliceStable(D, func(i, j int) bool {
+		a, b := parseDiscogsTime(insts[D[i]].DateAdded), parseDiscogsTime(insts[D[j]].DateAdded)
+		if !a.Equal(*b) {
+			return a.Before(*b)
+		}
+		return insts[D[i]].InstanceID < insts[D[j]].InstanceID
+	})
+	L := append([]*localItem(nil), pending...)
+	sort.SliceStable(L, func(i, j int) bool {
+		if !L[i].CreatedAt.Equal(L[j].CreatedAt) {
+			return L[i].CreatedAt.Before(L[j].CreatedAt)
+		}
+		return L[i].ID < L[j].ID
+	})
+	out := make([]pendingPair, len(L))
+	for i := range L {
+		out[i] = pendingPair{L[i], D[i]}
+	}
+	return true, out
+}
+
+// pendingOverwrites: lokale Werte von Zustand und Notizen, die Discogs überschreiben würde.
+func pendingOverwrites(l *localItem, in dcInstance, fm resolvedFieldMap) []fieldChange {
+	n := ownedFromInstance(in, fm, &l.Owned)
+	var ch []fieldChange
+	add := func(field, old, nw string) {
+		if old != "" && old != nw {
+			ch = append(ch, fieldChange{field, old, nw})
+		}
+	}
+	add("Zustand Tonträger", l.Owned.MediaCondition, n.MediaCondition)
+	add("Zustand Hülle", l.Owned.SleeveCondition, n.SleeveCondition)
+	add("Notizen", l.Owned.Notes, n.Notes)
+	return ch
 }
 
 func (p *syncPlan) addLocalOnly(l *localItem, reason string) {
@@ -941,7 +1062,7 @@ func nilSafeChanges(c []fieldChange) []fieldChange {
 func fingerprintPlan(p *syncPlan) string {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	_ = enc.Encode([]any{p.Mode, p.Creates, p.Updates, p.Deletes, p.LocalOnly, p.Issues, p.DeleteBlocked, p.Wants, p.DiscardPlaylists, p.DiscardPhotos})
+	_ = enc.Encode([]any{p.Mode, p.Creates, p.Updates, p.Deletes, p.LocalOnly, p.Issues, p.DeleteBlocked, p.Wants, p.DiscardPlaylists, p.DiscardPhotos, p.Waiting, p.PendingConfirm})
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 

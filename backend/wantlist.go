@@ -40,6 +40,9 @@ type WantlistItem struct {
 	DiscogsRating    *int       `json:"discogs_rating,omitempty"`
 	DiscogsDateAdded *time.Time `json:"discogs_date_added,omitempty"`
 	DiscogsSyncedAt  *time.Time `json:"discogs_synced_at,omitempty"`
+	// Release-Details, nur wenn jünger als sechs Stunden
+	DiscogsDetails      *releaseDetails `json:"discogs_details,omitempty"`
+	DiscogsDetailsStale bool            `json:"discogs_details_stale,omitempty"`
 }
 
 const selectWantCols = `
@@ -110,6 +113,7 @@ func (a *App) handleListWantlist(w http.ResponseWriter, r *http.Request) {
 			items = append(items, *it)
 		}
 	}
+	_ = attachWantDetails(r.Context(), a.db, items, time.Now())
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "count": len(items)})
 }
 

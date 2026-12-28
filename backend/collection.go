@@ -146,6 +146,7 @@ func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 		&item.Notes, &item.CreatedAt, &item.UpdatedAt,
 		&item.DiscogsInstanceID, &item.DiscogsFolderID, &item.DiscogsRating, &item.DiscogsDateAdded,
 		&discogsFieldsJSON, &item.DiscogsSyncedAt, &item.DiscogsLocalOnlySince,
+		&item.DiscogsPendingSince, &item.DiscogsKeepLocal,
 	)
 	if err != nil {
 		return nil, err
@@ -199,7 +200,8 @@ const selectItemCols = `
 	COALESCE(shelf_location,''),
 	COALESCE(notes,''), created_at, updated_at,
 	discogs_instance_id, discogs_folder_id, discogs_rating, discogs_date_added,
-	COALESCE(discogs_fields, '{}'::jsonb), discogs_synced_at, discogs_local_only_since
+	COALESCE(discogs_fields, '{}'::jsonb), discogs_synced_at, discogs_local_only_since,
+	discogs_pending_since, COALESCE(discogs_keep_local, FALSE)
 `
 
 func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +294,7 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 					argIdx++
 				}
 			case "country":
-				where = append(where, fmt.Sprintf("country ILIKE $%d", argIdx))
+				where = append(where, fmt.Sprintf("(country ILIKE $%d OR EXISTS (SELECT 1 FROM discogs_releases dr WHERE dr.release_id = collection_items.discogs_release_id AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.country ILIKE $%d))", argIdx, argIdx))
 				args = append(args, "%"+term.Value+"%")
 				argIdx++
 			default:
@@ -302,8 +304,10 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 					catalog_number ILIKE $%d OR matrix_runout ILIKE $%d OR barcode ILIKE $%d OR
 					format_details ILIKE $%d OR signed_by ILIKE $%d OR notes ILIKE $%d OR folders::text ILIKE $%d OR
 					shelf_location ILIKE $%d OR
-					genres::text ILIKE $%d OR styles::text ILIKE $%d OR tracklist::text ILIKE $%d
-				)`, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
+					genres::text ILIKE $%d OR styles::text ILIKE $%d OR tracklist::text ILIKE $%d OR
+					EXISTS (SELECT 1 FROM discogs_releases dr WHERE dr.release_id = collection_items.discogs_release_id
+						AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.search_text ILIKE $%d)
+				)`, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
 				args = append(args, like)
 				argIdx++
 			}
@@ -363,6 +367,7 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 		items = append(items, *item)
 	}
 
+	_ = attachReleaseDetails(r.Context(), a.db, items, time.Now())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": items,
 		"count": len(items),
@@ -382,7 +387,9 @@ func (a *App) handleGetItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to load record")
 		return
 	}
-	writeJSON(w, http.StatusOK, item)
+	one := []CollectionItem{*item}
+	_ = attachReleaseDetails(r.Context(), a.db, one, time.Now())
+	writeJSON(w, http.StatusOK, one[0])
 }
 
 func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
@@ -476,7 +483,8 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			estimated_value, value_low, value_median, value_high,
 			value_currency, value_source, value_updated_at,
 			is_signed, signed_by, lock_value, folders, notes,
-			community_have, community_want, original_year, shelf_location
+			community_have, community_want, original_year, shelf_location,
+			discogs_pending_since, discogs_keep_local
 		) VALUES (
 			$1, $2, $3, $42, $4, $5, $6,
 			$7, $8, $9, $10,
@@ -488,7 +496,8 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			$30, $31, $32, $33,
 			$34, $35, $36,
 			$37, $38, $39, $40, $41,
-			$43, $44, $45, $46
+			$43, $44, $45, $46,
+			CASE WHEN $21::bigint > 0 AND NOT $47 THEN NOW() END, $47
 		) RETURNING `+selectItemCols,
 		uid, req.MediaType, req.Artist, req.Title, req.ReleaseYear, req.Label,
 		req.CatalogNumber, req.MatrixRunout, req.Barcode, req.Country,
@@ -501,6 +510,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		req.ValueCurrency, req.ValueSource, valUpdatedAt,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON, req.Notes, req.ArtistSort,
 		req.CommunityHave, req.CommunityWant, req.OriginalYear, strings.TrimSpace(req.ShelfLocation),
+		req.DiscogsKeepLocal,
 	)
 
 	item, err := scanCollectionRow(row)
@@ -547,10 +557,13 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	// Bei Exemplaren mit instance_id gehören Zustand, Notizen und Release-ID
 	// bis Phase 3 Discogs: Änderungen werden abgelehnt.
 	var curInstance, curRelease *int64
-	var curMedia, curSleeve, curNotes string
+	var curMedia, curSleeve, curNotes, curCountry, curFormat string
+	var curTracks []byte
 	if err := a.db.QueryRow(r.Context(), `
-		SELECT discogs_instance_id, discogs_release_id, media_condition, sleeve_condition, COALESCE(notes,'')
-		FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&curInstance, &curRelease, &curMedia, &curSleeve, &curNotes); err != nil {
+		SELECT discogs_instance_id, discogs_release_id, media_condition, sleeve_condition, COALESCE(notes,''),
+			COALESCE(country,''), COALESCE(format_details,''), COALESCE(tracklist,'[]'::jsonb)
+		FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&curInstance, &curRelease, &curMedia, &curSleeve, &curNotes,
+		&curCountry, &curFormat, &curTracks); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "Record not found")
 			return
@@ -561,8 +574,20 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	if curInstance != nil {
 		sameRelease := (curRelease == nil && req.DiscogsReleaseID == nil) ||
 			(curRelease != nil && req.DiscogsReleaseID != nil && *curRelease == *req.DiscogsReleaseID)
+		var oldTracks []Track
+		_ = json.Unmarshal(curTracks, &oldTracks)
+		reqTracks := req.Tracklist
+		if reqTracks == nil {
+			reqTracks = []Track{}
+		}
+		if oldTracks == nil {
+			oldTracks = []Track{}
+		}
+		a1, _ := json.Marshal(oldTracks)
+		b1, _ := json.Marshal(reqTracks)
+		// Land, Format und Tracklist kommen bei verknüpften Exemplaren von Discogs (Phase 2b).
 		if req.MediaCondition != normalizeOptionalCondition(curMedia) || req.SleeveCondition != normalizeOptionalCondition(curSleeve) ||
-			req.Notes != curNotes || !sameRelease {
+			req.Notes != curNotes || !sameRelease || req.Country != curCountry || req.FormatDetails != curFormat || string(a1) != string(b1) {
 			writeError(w, http.StatusConflict, discogsLockedMessage)
 			return
 		}

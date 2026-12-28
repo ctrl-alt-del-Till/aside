@@ -107,6 +107,7 @@ func main() {
 	}
 	app.startBackupScheduler(context.Background())
 	app.startDiscogsScheduler(context.Background())
+	app.startReleaseWorker(context.Background())
 
 	mux := http.NewServeMux()
 
@@ -214,6 +215,10 @@ func main() {
 	mux.HandleFunc("POST /api/discogs/sync/decisions", app.requireAuth(app.handleSyncDecision))
 	mux.HandleFunc("PUT /api/discogs/field-map", app.requireAuth(app.handleSetFieldMap))
 	mux.HandleFunc("GET /api/trash", app.requireAuth(app.handleListTrash))
+	mux.HandleFunc("GET /api/discogs/releases/{id}", app.requireAuth(app.handleReleaseDetails))
+	mux.HandleFunc("GET /api/discogs/details/status", app.requireAuth(app.handleReleaseDetailStatus))
+	mux.HandleFunc("PUT /api/discogs/details/pause", app.requireAuth(app.handleReleaseDetailPause))
+	mux.HandleFunc("PUT /api/collection/{id}/discogs-status", app.requireAuth(app.handleSetDiscogsStatus))
 	mux.HandleFunc("POST /api/trash/{id}/restore", app.requireAuth(app.handleRestoreTrash))
 	mux.HandleFunc("GET /api/discogs/push-preview", app.requireAuth(app.handleDiscogsPushPreview))
 	// Push und Zustandsabgleich sind bis Phase 3 abgeschaltet (schrieben mit festen Feld-IDs)
@@ -221,7 +226,8 @@ func main() {
 	mux.HandleFunc("GET /api/discogs/push-status", app.requireAuth(app.handleDiscogsPushStatus))
 	mux.HandleFunc("POST /api/discogs/sync-conditions", app.requireAuth(app.handleDiscogsImportRemoved))
 	mux.HandleFunc("GET /api/discogs/sync-conditions-status", app.requireAuth(app.handleDiscogsSyncConditionsStatus))
-	mux.HandleFunc("POST /api/discogs/refresh-all", app.requireAuth(app.handleDiscogsRefreshAll))
+	// Massen-Aktualisierung abgeschaltet (Phase 2b): Details lädt der Hintergrundprozess
+	mux.HandleFunc("POST /api/discogs/refresh-all", app.requireAuth(app.handleDiscogsImportRemoved))
 	mux.HandleFunc("GET /api/discogs/refresh-status", app.requireAuth(app.handleDiscogsRefreshStatus))
 	mux.HandleFunc("GET /api/discogs/collection-value", app.requireAuth(app.handleDiscogsCollectionValue))
 	mux.HandleFunc("GET /api/discogs/audit", app.requireAuth(app.handleDiscogsAudit))

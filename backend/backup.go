@@ -85,6 +85,8 @@ var backupTableExceptions = map[string]string{
 	"discogs_sync_state":      "Laufzeitzustand; nach einer Wiederherstellung startet der Abgleich ohnehin erst nach neuer Vorschau",
 	"discogs_sync_runs":       "Protokoll der Abgleichläufe, wird neu erzeugt",
 	"discogs_match_decisions": "kurzlebige Zuordnungsentscheidungen, werden beim nächsten Lauf verbraucht",
+	"discogs_releases":        "Release-Details von Discogs: neu ladbar und nach sechs Stunden ohnehin veraltet",
+	"discogs_detail_state":    "Laufzeitzustand des Hintergrundprozesses",
 }
 
 type BackupFile struct {
