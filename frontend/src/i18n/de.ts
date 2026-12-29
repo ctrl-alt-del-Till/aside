@@ -396,7 +396,7 @@ export const de = {
   'backup.files': "Gespeicherte Sicherungen",
   'backup.noFiles': "Noch keine Sicherungen vorhanden.",
   'backup.beforeChange': "Vor Änderung",
-  'backup.load': "Laden",
+  'backup.download': "Herunterladen",
   'backup.restore': "Wiederherstellen",
   'backup.restoreText': "Ersetzt alle lokalen Daten dieses Kontos durch eine JSON-Sicherung. Vorher wird der aktuelle Stand automatisch gesichert. Fotodateien werden nie gelöscht.",
   'backup.checking': "Wird geprüft …",

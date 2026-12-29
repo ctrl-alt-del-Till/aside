@@ -396,7 +396,7 @@ export const en: Record<MessageKey, string> = {
   'backup.files': "Saved backups",
   'backup.noFiles': "No backups yet.",
   'backup.beforeChange': "Before change",
-  'backup.load': "Load",
+  'backup.download': "Download",
   'backup.restore': "Restore",
   'backup.restoreText': "Replaces all local data of this account with a JSON backup. The current state is backed up automatically first. Photo files are never deleted.",
   'backup.checking': "Checking…",

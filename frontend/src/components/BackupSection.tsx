@@ -263,7 +263,7 @@ export function BackupSection() {
                 disabled={loadingKey !== null}
                 onClick={() => prepare('file:' + f.name, () => api.backupFile(f.name))}
               >
-                {loadingKey === 'file:' + f.name ? t('common.loading') : t('backup.load')}
+                {loadingKey === 'file:' + f.name ? t('common.loading') : t('backup.download')}
               </button>
             </div>
             {renderPrepared('file:' + f.name)}
