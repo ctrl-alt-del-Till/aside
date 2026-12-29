@@ -633,3 +633,18 @@ export interface TrashItem {
   deleted_at: string
   expires_at: string
 }
+
+// Standorte: Pfade „Regal / Fach“, Eltern vor Kindern in der gewählten Reihenfolge.
+export interface LocationSummary {
+  path: string
+  depth: number
+  direct_count: number
+  total_count: number
+  in_list: boolean
+}
+
+export interface LocationList {
+  locations: LocationSummary[]
+  // Orte mit ähnlicher Schreibweise auf derselben Ebene (nur Vorschlag)
+  similar: Array<{ paths: string[] }>
+}

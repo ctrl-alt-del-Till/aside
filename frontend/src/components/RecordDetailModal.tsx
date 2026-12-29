@@ -26,13 +26,13 @@ import { useDiscogsMeta } from '../discogsMeta'
 import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
 import type { ReleaseDetails } from '../types'
 import { safeHref } from '../links'
+import { LocationPicker } from './LocationPicker'
 
 interface Props {
   item: CollectionItem
   customFolders?: string[]
   playlists?: Playlist[]
   onPlaylistUpdated?: (playlist: Playlist) => void
-  knownLocations?: string[]
   initialEditing?: boolean
   onClose: () => void
   onUpdated: (item: CollectionItem) => void
@@ -48,7 +48,7 @@ function savableItem(it: CollectionItem): Partial<CollectionItem> {
   return rest
 }
 
-export function RecordDetailModal({ item: listItem, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+export function RecordDetailModal({ item: listItem, customFolders = [], playlists = [], onPlaylistUpdated, initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
   // Die Liste ist schlank (ohne Tracklist): vollständiges Exemplar nachladen.
   const [fullItem, setFullItem] = useState<CollectionItem | null>(null)
   useEffect(() => {
@@ -2222,20 +2222,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   </div>
                   <div className="field">
                     <label>{t('record.f.locationLabel')}</label>
-                    <input
-                      className="input"
-                      list="vv-known-locations"
-                      placeholder={t('record.locationPlaceholder')}
-                      value={shelfLocation}
-                      onChange={(e) => setShelfLocation(e.target.value)}
-                    />
-                    {knownLocations.length > 0 && (
-                      <datalist id="vv-known-locations">
-                        {knownLocations.map((loc) => (
-                          <option key={loc} value={loc} />
-                        ))}
-                      </datalist>
-                    )}
+                    <LocationPicker value={shelfLocation} onChange={setShelfLocation} />
                   </div>
                 </div>
               </div>

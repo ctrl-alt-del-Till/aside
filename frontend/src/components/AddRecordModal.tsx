@@ -19,6 +19,7 @@ import {
 import { t } from '../i18n'
 import { BarcodeScanner } from './BarcodeScanner'
 import { ReleaseInspector } from './ReleaseInspector'
+import { LocationPicker } from './LocationPicker'
 
 interface Props {
   defaultCurrency: Currency
@@ -133,6 +134,7 @@ export function AddRecordModal({
   const [purchasePrice, setPurchasePrice] = useState('')
   const [purchaseCurrency] = useState<Currency>(defaultCurrency)
   const [purchaseDate, setPurchaseDate] = useState('')
+  const [shelfLocation, setShelfLocation] = useState('')
   const [purchaseSource, setPurchaseSource] = useState('')
   const [estimatedValue, setEstimatedValue] = useState('')
   const [valueCurrency, setValueCurrency] = useState<Currency>(defaultCurrency)
@@ -305,6 +307,7 @@ export function AddRecordModal({
         purchase_currency: purchaseCurrency,
         purchase_date: purchaseDate || undefined,
         purchase_source: purchaseSource.trim(),
+        shelf_location: shelfLocation,
         estimated_value: ev !== undefined && !Number.isNaN(ev) ? ev : undefined,
         value_low: vLow,
         value_median: vMed,
@@ -634,6 +637,10 @@ export function AddRecordModal({
                           />
                           <span>{t('filters.signed')}</span>
                         </label>
+                      </div>
+                      <div className="field" style={{ margin: 0 }}>
+                        <label>{t('record.f.locationLabel')}</label>
+                        <LocationPicker value={shelfLocation} onChange={setShelfLocation} />
                       </div>
                       {customFolders.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -1025,6 +1032,10 @@ export function AddRecordModal({
                     <label>{t('add.purchaseDate')}</label>
                     <input className="input" type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
                   </div>
+                </div>
+                <div className="field">
+                  <label>{t('record.f.locationLabel')}</label>
+                  <LocationPicker value={shelfLocation} onChange={setShelfLocation} />
                 </div>
                 <div className="field">
                   <label>{t('add.boughtFromOpt')}</label>

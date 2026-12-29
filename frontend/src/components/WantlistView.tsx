@@ -572,7 +572,7 @@ export function WantlistView({
                     <button type="button" className="btn btn-secondary btn-sm" title={t('common.edit')} onClick={() => openEdit(it)}>
                       <Pencil size={13} />
                     </button>
-                    <button type="button" className="btn btn-danger btn-sm" title={t('loc.remove')} onClick={() => handleRemove(it.id)}>
+                    <button type="button" className="btn btn-danger btn-sm" title={t('common.delete')} onClick={() => handleRemove(it.id)}>
                       <Trash2 size={13} />
                     </button>
                   </div>
