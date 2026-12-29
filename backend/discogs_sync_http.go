@@ -179,6 +179,9 @@ func (a *App) discogsSchedulerTick(ctx context.Context, now time.Time) {
 	if _, err := a.db.Exec(ctx, `DELETE FROM trash_items WHERE created_at < $1`, now.Add(-trashRetention)); err != nil {
 		log.Printf("Papierkorb aufräumen: %v", err)
 	}
+	if err := a.cleanupOutbox(ctx, now); err != nil {
+		log.Printf("Warteschlange aufräumen: %v", err)
+	}
 	rows, err := a.db.Query(ctx, `
 		SELECT s.user_id::text FROM discogs_sync_state s
 		WHERE s.auto_enabled AND (s.last_run_at IS NULL OR s.last_run_at < $1)`, now.Add(-syncInterval))

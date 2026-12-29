@@ -1321,5 +1321,7 @@ export const en: Record<MessageKey, string> = {
   'bulk.discogsRatingNoChange': "Keep rating",
   'bulk.sum.discogs': "{n} changes queued for Discogs, {skipped} unlinked skipped",
   'srv.record_no_instance': "This copy is not linked to a copy at Discogs.",
+  'srv.outbox_retry_superseded': "There is a newer change for this field. The old entry will not be sent again.",
+  'outbox.showAll': "Show all {n} open entries",
   // @@ENDE
 }

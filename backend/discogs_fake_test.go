@@ -51,6 +51,7 @@ type fakeDiscogs struct {
 	writeLog        []string
 	writeBodies     []map[string]any
 	beforeReply     func() // nach dem Ändern, vor der Antwort (ohne Sperre)
+	noRateHeaders   bool   // keine X-Discogs-Ratelimit-Header (Massentests ohne Bremse)
 }
 
 func newFakeDiscogs(t *testing.T) *fakeDiscogs {
@@ -78,9 +79,11 @@ func (f *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
-	w.Header().Set("X-Discogs-Ratelimit", "60")
-	w.Header().Set("X-Discogs-Ratelimit-Used", "1")
-	w.Header().Set("X-Discogs-Ratelimit-Remaining", "59")
+	if !f.noRateHeaders {
+		w.Header().Set("X-Discogs-Ratelimit", "60")
+		w.Header().Set("X-Discogs-Ratelimit-Used", "1")
+		w.Header().Set("X-Discogs-Ratelimit-Remaining", "59")
+	}
 	if f.send429 > 0 {
 		f.send429--
 		f.mu.Unlock()

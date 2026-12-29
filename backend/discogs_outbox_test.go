@@ -70,6 +70,8 @@ type obStatus struct {
 	Entries   []outboxEntryView `json:"entries"`
 	Conflicts []conflictView    `json:"conflicts"`
 	Paused    *outboxPause      `json:"paused"`
+	Counts    map[string]int    `json:"counts"`
+	FP        string            `json:"confirm_fingerprint"`
 }
 
 func (e *syncEnv) outboxStatus() obStatus {
@@ -87,13 +89,11 @@ func (e *syncEnv) outboxStatus() obStatus {
 
 func (e *syncEnv) confirmSend() *httptest.ResponseRecorder {
 	e.t.Helper()
-	ids := []int64{}
-	for _, en := range e.outboxStatus().Entries {
-		if en.State == outboxPending || en.State == outboxUnclear || en.State == outboxSending {
-			ids = append(ids, en.ID)
-		}
-	}
-	b, _ := json.Marshal(map[string]any{"ids": ids})
+	return e.confirmWith(e.outboxStatus().FP)
+}
+
+func (e *syncEnv) confirmWith(fp string) *httptest.ResponseRecorder {
+	b, _ := json.Marshal(map[string]any{"fingerprint": fp})
 	return e.call(e.app.handleOutboxConfirm, "POST", "/api/discogs/outbox/confirm", string(b))
 }
 
@@ -224,7 +224,7 @@ func TestOutboxOnRequiresConfirmation(t *testing.T) {
 	if st := e.outboxStatus(); st.Confirmed || st.Entries[0].DryRun == nil {
 		t.Fatalf("vor der Bestätigung: %+v", st)
 	}
-	if rec := e.call(e.app.handleOutboxConfirm, "POST", "/", `{"ids":[999999]}`); rec.Code != http.StatusConflict {
+	if rec := e.confirmWith("falsch"); rec.Code != http.StatusConflict {
 		t.Fatalf("falsche Liste: %d", rec.Code)
 	}
 	e.mustConfirm()
@@ -791,5 +791,125 @@ func TestSetItemDiscogsValidation(t *testing.T) {
 	rec := e.call(e.app.handleOutboxItems, "GET", "/", "")
 	if !strings.Contains(rec.Body.String(), fmt.Sprintf(`"%s":"pending"`, id)) {
 		t.Fatalf("Status je Platte: %s", rec.Body.String())
+	}
+}
+
+// Alter Eintrag scheitert, neuerer ist durch: der alte wird verworfen und nie
+// erneut gesendet; Verwerfen ändert den lokalen Wert nicht.
+func TestOutboxFailedOldEntryNeverOverridesNewer(t *testing.T) {
+	e, id := setupOutbox(t, discogsWriteOn)
+	e.mustConfirm()
+	ctx := context.Background()
+	// Bewertung 1 wird gesendet, währenddessen Bewertung 5 gesetzt
+	e.mustSet(id, `{"rating":1}`)
+	first := e.lastID()
+	_, _ = e.pool.Exec(ctx, `UPDATE discogs_outbox SET state = 'sending' WHERE id = $1`, first)
+	e.mustSet(id, `{"rating":5}`)
+	_, _ = e.pool.Exec(ctx, `UPDATE discogs_outbox SET state = 'unclear' WHERE id = $1`, first)
+	// Discogs lehnt die 1 ab, die 5 geht durch
+	e.fake.set(func(f *fakeDiscogs) { f.writeFault, f.writeFaultCount = "422", 1 })
+	e.drainOutbox()
+	if e.fake.instance(obIID).Rating != 5 || e.localRating(id) != 5 {
+		t.Fatalf("Discogs %d, App %d", e.fake.instance(obIID).Rating, e.localRating(id))
+	}
+	if e.states() != "cancelled,done" || e.str(`SELECT last_error_msg->>'code' FROM discogs_outbox WHERE id = $1`, first) != "outbox_superseded" {
+		t.Fatalf("alter Eintrag: %s", e.states())
+	}
+	// Erneut versuchen ist für überholte Einträge gesperrt, auch wenn er als Fehler stünde
+	_, _ = e.pool.Exec(ctx, `UPDATE discogs_outbox SET state = 'failed' WHERE id = $1`, first)
+	if rec := e.call(e.app.handleOutboxRetry, "POST", "/", "", "entry", first); rec.Code != http.StatusConflict {
+		t.Fatalf("Erneut versuchen: %d %s", rec.Code, rec.Body.String())
+	}
+	// Verwerfen: neuerer Eintrag ist erledigt, lokaler Wert bleibt 5
+	if rec := e.call(e.app.handleOutboxCancel, "POST", "/", "", "entry", first); rec.Code != 200 || e.localRating(id) != 5 {
+		t.Fatalf("Verwerfen: %d, lokal %d", rec.Code, e.localRating(id))
+	}
+	e.drainOutbox()
+	if e.fake.instance(obIID).Rating != 5 || e.posts() != 2 {
+		t.Fatalf("Discogs %d, %d POST", e.fake.instance(obIID).Rating, e.posts())
+	}
+	// Ohne neueren Eintrag bleibt ein abgelehnter Eintrag ein Fehler
+	e.fake.set(func(f *fakeDiscogs) { f.writeFault, f.writeFaultCount = "422", 1 })
+	e.mustSet(id, `{"rating":2}`)
+	e.drainOutbox()
+	if !strings.HasSuffix(e.states(), "failed") {
+		t.Fatalf("einzelner Fehler: %s", e.states())
+	}
+}
+
+// Fingerabdruck aus ID und Wert: geänderter Wert nach der Anzeige verlangt neue Bestätigung.
+func TestOutboxConfirmFingerprint(t *testing.T) {
+	e, id := setupOutbox(t, discogsWriteOn)
+	e.mustSet(id, `{"rating":3}`)
+	shown := e.outboxStatus().FP
+	e.mustSet(id, `{"rating":4}`) // gleiche ID, anderer Wert
+	if rec := e.confirmWith(shown); rec.Code != http.StatusConflict {
+		t.Fatalf("geänderter Wert bestätigt: %d", rec.Code)
+	}
+	if e.outboxStatus().Confirmed {
+		t.Fatal("bestätigt")
+	}
+	e.mustConfirm()
+	e.drainOutbox()
+	if e.fake.instance(obIID).Rating != 4 {
+		t.Fatal("nicht gesendet")
+	}
+}
+
+// 445 Exemplare per Mehrfachbearbeitung: Liste vollständig, Zähler stimmen,
+// „Senden starten“ möglich, alles gesendet.
+func TestOutboxBulk445AndConfirm(t *testing.T) {
+	e := setupSync(t)
+	var ins []dcInstance
+	for i := 1; i <= 445; i++ {
+		ins = append(ins, fakeInstance(int64(5000+i), int64(70000+i), "Band", fmt.Sprintf("Platte %d", i), day(2020, 1, 1), "", "", ""))
+	}
+	e.fake.set(func(f *fakeDiscogs) { f.instances = ins; f.noRateHeaders = true })
+	e.app.discogsLimiter.max = 1 << 20
+	e.mustApply(e.preview(syncModeSync))
+	if e.linked() != 445 {
+		t.Fatalf("verknüpft: %d", e.linked())
+	}
+	e.app.cfg.DiscogsWriteMode = discogsWriteOn
+	rows, _ := e.pool.Query(context.Background(), `SELECT id::text FROM collection_items WHERE user_id = $1`, e.uid)
+	ids, _ := collectStrings(rows)
+	b, _ := json.Marshal(map[string]any{"item_ids": ids, "discogs_rating": 3})
+	if rec := e.call(e.app.handleBulkUpdateItems, "POST", "/", string(b)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"discogs_queued":445`) {
+		t.Fatalf("Mehrfach: %d %s", rec.Code, rec.Body.String())
+	}
+	st := e.outboxStatus()
+	if st.Counts["pending"] != 445 || len(st.Entries) != 445 {
+		t.Fatalf("Zähler %v, Einträge %d", st.Counts, len(st.Entries))
+	}
+	e.mustConfirm()
+	for i := 0; i < 5; i++ {
+		e.app.outboxTickOnce(context.Background())
+	}
+	if e.posts() != 445 || e.count(`SELECT COUNT(*) FROM discogs_outbox WHERE state = 'done'`) != 445 {
+		t.Fatalf("%d POST, %s", e.posts(), e.str(`SELECT string_agg(DISTINCT state, ',') FROM discogs_outbox`))
+	}
+	if st := e.outboxStatus(); st.Counts["pending"] != 0 || st.Counts["done"] != 445 {
+		t.Fatalf("Zähler danach: %v", st.Counts)
+	}
+}
+
+// Erledigte und ausgeblendete Konflikte sowie alte Einträge nach 30 Tagen löschen.
+func TestOutboxCleanup(t *testing.T) {
+	e, id := setupOutbox(t, discogsWriteDryRun)
+	ctx := context.Background()
+	old := time.Now().Add(-31 * 24 * time.Hour)
+	for _, resolved := range []any{nil, old, time.Now()} {
+		_, _ = e.pool.Exec(ctx, `INSERT INTO discogs_conflicts (user_id, item_id, kind, reason, resolved_at) VALUES ($1, $2, 'rating', 'both_changed', $3)`, e.uid, id, resolved)
+	}
+	_, _ = e.pool.Exec(ctx, `INSERT INTO discogs_outbox (user_id, item_id, kind, instance_id, release_id, value, state, epoch, updated_at)
+		VALUES ($1, $2, 'rating', 1, 1, '1', 'done', 1, $3), ($1, $2, 'rating', 1, 1, '1', 'pending', 1, $3)`, e.uid, id, old)
+	if err := e.app.cleanupOutbox(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM discogs_conflicts`); n != 2 {
+		t.Errorf("Konflikte: %d, erwartet 2 (offen und frisch erledigt)", n)
+	}
+	if e.states() != "pending" {
+		t.Errorf("Einträge: %s", e.states())
 	}
 }

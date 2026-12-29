@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -434,7 +436,17 @@ func (a *App) recoverOutbox(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err := a.db.Exec(ctx, `DELETE FROM discogs_outbox WHERE state IN ('done','cancelled') AND updated_at < $1`, time.Now().Add(-outboxKeepHistory))
+	return a.cleanupOutbox(ctx, time.Now())
+}
+
+// cleanupOutbox: erledigte und verworfene Einträge sowie erledigte oder
+// ausgeblendete Konflikte nach 30 Tagen löschen.
+func (a *App) cleanupOutbox(ctx context.Context, now time.Time) error {
+	cut := now.Add(-outboxKeepHistory)
+	if _, err := a.db.Exec(ctx, `DELETE FROM discogs_outbox WHERE state IN ('done','cancelled') AND updated_at < $1`, cut); err != nil {
+		return err
+	}
+	_, err := a.db.Exec(ctx, `DELETE FROM discogs_conflicts WHERE resolved_at IS NOT NULL AND resolved_at < $1`, cut)
 	return err
 }
 
@@ -641,14 +653,14 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 			// Nicht automatisch erledigt oder gelöscht: nachlesen, ob das
 			// Exemplar fehlt oder nur in einem anderen Ordner liegt.
 			if redirects >= outboxMaxRedirect {
-				a.finishOutbox(ctx, e.ID, outboxFailed, newMsg("outbox_http", "Discogs lehnt die Änderung ab", "status", code))
+				a.failOutbox(ctx, uid, e, newMsg("outbox_http", "Discogs lehnt die Änderung ab", "status", code))
 				return true
 			}
 			a.setOutboxState(ctx, e.ID, outboxPending, nil)
 			e.State = outboxPending
 			continue
 		default:
-			a.finishOutbox(ctx, e.ID, outboxFailed, newMsg("outbox_http", "Discogs lehnt die Änderung ab", "status", code))
+			a.failOutbox(ctx, uid, e, newMsg("outbox_http", "Discogs lehnt die Änderung ab", "status", code))
 			return true
 		}
 	}
@@ -759,6 +771,26 @@ func (a *App) finishOutbox(ctx context.Context, id int64, state string, m msg) {
 		return
 	}
 	log.Printf("Warteschlange zu Discogs: Eintrag %d %s", id, state)
+}
+
+// newerOutboxEntry: Gibt es für dasselbe Feld einen neueren, nicht
+// verworfenen Eintrag derselben epoch (auch erledigt)? Dann ist dieser überholt.
+func newerOutboxEntry(ctx context.Context, db dbConn, uid, itemID, kind string, epoch, id int64) bool {
+	var n int
+	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
+		AND id > $5 AND state <> 'cancelled'`, uid, itemID, kind, epoch, id).Scan(&n)
+	return n > 0
+}
+
+// failOutbox: Discogs lehnt ab. Ist der Eintrag durch einen neueren überholt,
+// wird er verworfen statt als Fehler stehen zu bleiben; sonst könnte
+// „Erneut versuchen“ später den neueren Wert überschreiben.
+func (a *App) failOutbox(ctx context.Context, uid string, e outboxEntry, m msg) {
+	if e.ItemID != "" && newerOutboxEntry(ctx, a.db, uid, e.ItemID, e.Kind, e.Epoch, e.ID) {
+		a.finishOutbox(ctx, e.ID, outboxCancelled, newMsg("outbox_superseded", "durch neuere Änderung ersetzt"))
+		return
+	}
+	a.finishOutbox(ctx, e.ID, outboxFailed, m)
 }
 
 func (a *App) storeDryRun(ctx context.Context, e outboxEntry, info dryRunInfo) {
@@ -933,39 +965,34 @@ func (a *App) handleOutboxStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "status_read_failed", "Status konnte nicht gelesen werden")
 		return
 	}
-	rows, err := a.db.Query(ctx, `
-		SELECT id, item_id::text, kind, label, value, base, state, attempts, last_error_msg, dry_run, dry_run_at, created_at, updated_at, sent_at
-		FROM discogs_outbox
-		WHERE user_id = $1 AND (
-			(epoch = $2 AND state IN `+outboxOpenStates+`) OR
-			(state IN ('done','cancelled') AND updated_at > NOW() - INTERVAL '1 day'))
-		ORDER BY id DESC LIMIT 300`, uid, epoch)
+	// Offene Einträge vollständig, erledigte und verworfene der letzten 24 Stunden begrenzt.
+	entries := []outboxEntryView{}
+	for _, q := range []string{
+		`WHERE user_id = $1 AND epoch = $2 AND state IN ` + outboxOpenStates + ` ORDER BY id`,
+		`WHERE user_id = $1 AND $2::bigint > 0 AND state IN ('done','cancelled') AND updated_at > NOW() - INTERVAL '1 day' ORDER BY id DESC LIMIT 100`,
+	} {
+		list, err := loadOutboxViews(ctx, a.db, q, uid, epoch)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "status_read_failed", "Status konnte nicht gelesen werden")
+			return
+		}
+		entries = append(entries, list...)
+	}
+	var nPending, nFailed, nDone int
+	if err := a.db.QueryRow(ctx, `SELECT
+			COUNT(*) FILTER (WHERE epoch = $2 AND state IN ('pending','sending','unclear')),
+			COUNT(*) FILTER (WHERE epoch = $2 AND state = 'failed'),
+			COUNT(*) FILTER (WHERE state = 'done' AND updated_at > NOW() - INTERVAL '1 day')
+		FROM discogs_outbox WHERE user_id = $1`, uid, epoch).Scan(&nPending, &nFailed, &nDone); err != nil {
+		writeError(w, http.StatusInternalServerError, "status_read_failed", "Status konnte nicht gelesen werden")
+		return
+	}
+	counts := map[string]int{"pending": nPending, "failed": nFailed, "done": nDone}
+	fp, _, err := outboxFingerprint(ctx, a.db, uid, epoch, false)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "status_read_failed", "Status konnte nicht gelesen werden")
 		return
 	}
-	entries := []outboxEntryView{}
-	counts := map[string]int{"pending": 0, "failed": 0, "done": 0}
-	for rows.Next() {
-		var v outboxEntryView
-		var value, base, errMsg, dry []byte
-		if err := rows.Scan(&v.ID, &v.ItemID, &v.Kind, &v.Label, &value, &base, &v.State, &v.Attempts, &errMsg, &dry, &v.DryRunAt, &v.CreatedAt, &v.UpdatedAt, &v.SentAt); err != nil {
-			rows.Close()
-			writeError(w, http.StatusInternalServerError, "status_read_failed", "Status konnte nicht gelesen werden")
-			return
-		}
-		v.Value, v.Base, v.DryRun, v.Error = rawAny(value), rawAny(base), rawAny(dry), msgFromJSON(errMsg)
-		switch v.State {
-		case outboxPending, outboxSending, outboxUnclear:
-			counts["pending"]++
-		case outboxFailed:
-			counts["failed"]++
-		case outboxDone:
-			counts["done"]++
-		}
-		entries = append(entries, v)
-	}
-	rows.Close()
 	conflicts := []conflictView{}
 	if crows, err := a.db.Query(ctx, `SELECT id, item_id::text, kind, label, reason, local_value, discogs_value, base_value, created_at
 		FROM discogs_conflicts WHERE user_id = $1 AND resolved_at IS NULL ORDER BY id DESC LIMIT 200`, uid); err == nil {
@@ -987,8 +1014,57 @@ func (a *App) handleOutboxStatus(w http.ResponseWriter, r *http.Request) {
 		"conflicts":    conflicts,
 		"counts":       counts,
 		"paused":       a.outboxRT().paused(uid, time.Now()),
+		// Fingerabdruck der wartenden Einträge (ID und Wert) für „Senden starten“
+		"confirm_fingerprint": fp,
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func loadOutboxViews(ctx context.Context, db dbConn, where, uid string, epoch int64) ([]outboxEntryView, error) {
+	rows, err := db.Query(ctx, `
+		SELECT id, item_id::text, kind, label, value, base, state, attempts, last_error_msg, dry_run, dry_run_at, created_at, updated_at, sent_at
+		FROM discogs_outbox `+where, uid, epoch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []outboxEntryView
+	for rows.Next() {
+		var v outboxEntryView
+		var value, base, errMsg, dry []byte
+		if err := rows.Scan(&v.ID, &v.ItemID, &v.Kind, &v.Label, &value, &base, &v.State, &v.Attempts, &errMsg, &dry, &v.DryRunAt, &v.CreatedAt, &v.UpdatedAt, &v.SentAt); err != nil {
+			return nil, err
+		}
+		v.Value, v.Base, v.DryRun, v.Error = rawAny(value), rawAny(base), rawAny(dry), msgFromJSON(errMsg)
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// outboxFingerprint: Prüfsumme über ID und Wert aller wartenden Einträge der
+// epoch. „Senden starten“ gilt nur, wenn sie seit der Anzeige gleich ist.
+func outboxFingerprint(ctx context.Context, db dbConn, uid string, epoch int64, forUpdate bool) (string, int, error) {
+	q := `SELECT id, value FROM discogs_outbox WHERE user_id = $1 AND epoch = $2 AND state IN ('pending','unclear','sending') ORDER BY id`
+	if forUpdate {
+		q += ` FOR UPDATE`
+	}
+	rows, err := db.Query(ctx, q, uid, epoch)
+	if err != nil {
+		return "", 0, err
+	}
+	defer rows.Close()
+	h := sha256.New()
+	n := 0
+	for rows.Next() {
+		var id int64
+		var v []byte
+		if err := rows.Scan(&id, &v); err != nil {
+			return "", 0, err
+		}
+		fmt.Fprintf(h, "%d=%s;", id, canonJSON(v))
+		n++
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, rows.Err()
 }
 
 // handleOutboxItems: Status je Platte (nur Exemplare mit offenem Eintrag).
@@ -1023,7 +1099,7 @@ func (a *App) handleOutboxConfirm(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	ctx := r.Context()
 	var req struct {
-		IDs []int64 `json:"ids"`
+		Fingerprint string `json:"fingerprint"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Ungültige Anfrage")
@@ -1044,28 +1120,12 @@ func (a *App) handleOutboxConfirm(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
-	rows, err := tx.Query(ctx, `SELECT id FROM discogs_outbox WHERE user_id = $1 AND epoch = $2 AND state IN ('pending','unclear','sending') ORDER BY id`, uid, epoch)
+	fp, count, err := outboxFingerprint(ctx, tx, uid, epoch, true)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
-	var cur []int64
-	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) == nil {
-			cur = append(cur, id)
-		}
-	}
-	rows.Close()
-	seen := map[int64]bool{}
-	for _, id := range req.IDs {
-		seen[id] = true
-	}
-	same := len(seen) == len(cur)
-	for _, id := range cur {
-		same = same && seen[id]
-	}
-	if !same {
+	if req.Fingerprint == "" || req.Fingerprint != fp {
 		writeError(w, http.StatusConflict, "outbox_list_changed", "Die Liste hat sich geändert. Bitte erneut prüfen und bestätigen.")
 		return
 	}
@@ -1080,7 +1140,7 @@ func (a *App) handleOutboxConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.resumeOutbox(uid)
-	writeJSON(w, http.StatusOK, map[string]any{"confirmed": true, "count": len(cur)})
+	writeJSON(w, http.StatusOK, map[string]any{"confirmed": true, "count": count})
 }
 
 func outboxPathID(r *http.Request, name string) (int64, bool) {
@@ -1139,10 +1199,8 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	if item != nil {
 		spec := outboxKinds[kind]
-		var newer int
-		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
-			AND id > $5 AND state IN ('pending','sending','unclear')`, uid, *item, kind, epoch, id).Scan(&newer)
-		if newer == 0 && spec.column != "" {
+		// Den lokalen Wert nur ändern, wenn es keinen neueren Eintrag gibt (auch keinen erledigten).
+		if !newerOutboxEntry(ctx, tx, uid, *item, kind, epoch, id) && spec.column != "" {
 			revert := base
 			var earlier []byte
 			if err := tx.QueryRow(ctx, `SELECT value FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
@@ -1170,8 +1228,20 @@ func (a *App) handleOutboxRetry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Not found")
 		return
 	}
-	tag, err := a.db.Exec(r.Context(), `UPDATE discogs_outbox o SET state = 'pending', dry_run = NULL, dry_run_at = NULL, updated_at = NOW()
-		FROM users u WHERE u.id = o.user_id AND o.id = $1 AND o.user_id = $2 AND o.state = 'failed' AND o.epoch = u.discogs_write_epoch`, id, uid)
+	var item *string
+	var kind string
+	var epoch int64
+	if err := a.db.QueryRow(r.Context(), `SELECT o.item_id::text, o.kind, o.epoch FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+		WHERE o.id = $1 AND o.user_id = $2 AND o.state = 'failed' AND o.epoch = u.discogs_write_epoch`, id, uid).Scan(&item, &kind, &epoch); err != nil {
+		writeError(w, http.StatusNotFound, "outbox_not_found", "Eintrag nicht gefunden")
+		return
+	}
+	if item != nil && newerOutboxEntry(r.Context(), a.db, uid, *item, kind, epoch, id) {
+		writeError(w, http.StatusConflict, "outbox_retry_superseded", "Für dieses Feld gibt es eine neuere Änderung. Der alte Eintrag wird nicht erneut gesendet.")
+		return
+	}
+	tag, err := a.db.Exec(r.Context(), `UPDATE discogs_outbox SET state = 'pending', dry_run = NULL, dry_run_at = NULL, updated_at = NOW()
+		WHERE id = $1 AND user_id = $2 AND state = 'failed'`, id, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return

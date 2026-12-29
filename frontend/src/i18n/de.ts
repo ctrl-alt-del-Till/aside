@@ -1321,6 +1321,8 @@ export const de = {
   'bulk.discogsRatingNoChange': "Bewertung nicht ändern",
   'bulk.sum.discogs': "{n} Änderungen zu Discogs eingereiht, {skipped} nicht verknüpfte übersprungen",
   'srv.record_no_instance': "Dieses Exemplar ist nicht mit einem Exemplar bei Discogs verknüpft.",
+  'srv.outbox_retry_superseded': "Für dieses Feld gibt es eine neuere Änderung. Der alte Eintrag wird nicht erneut gesendet.",
+  'outbox.showAll': "Alle {n} offenen Einträge zeigen",
   // @@ENDE
 }
 
