@@ -423,6 +423,9 @@ CREATE TABLE IF NOT EXISTS discogs_outbox (
 	sent_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_discogs_outbox_user_state ON discogs_outbox(user_id, state, id);
+-- Nach dem Senden nachlesen: „wird geprüft“ (verifying) bis der Wert bei Discogs stimmt.
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS verify_checks INT NOT NULL DEFAULT 0;
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS next_check_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_discogs_outbox_item ON discogs_outbox(item_id, kind);
 -- Konflikte: dasselbe Feld in der App und bei Discogs geändert, oder Exemplar bei Discogs verschwunden.
 CREATE TABLE IF NOT EXISTS discogs_conflicts (

@@ -52,6 +52,22 @@ type fakeDiscogs struct {
 	writeBodies     []map[string]any
 	beforeReply     func() // nach dem Ändern, vor der Antwort (ohne Sperre)
 	noRateHeaders   bool   // keine X-Discogs-Ratelimit-Header (Massentests ohne Bremse)
+
+	// Wie das echte Discogs: POST mit rating 0 antwortet 204 ohne Wirkung;
+	// DELETE /releases/{r}/rating/{u} entfernt die Bewertung aller Exemplare
+	// des Release. applyMode für angenommene Schreibanfragen:
+	//   "":        sofort umsetzen
+	//   "ignore":  angenommen (2xx), aber nicht übernommen
+	//   "delayed": erst nach applyDelayReads weiteren Lesezugriffen auf
+	//              collection/releases/{r} sichtbar
+	applyMode       string
+	applyDelayReads int
+	delayed         []delayedWrite
+}
+
+type delayedWrite struct {
+	reads int
+	apply func()
 }
 
 func newFakeDiscogs(t *testing.T) *fakeDiscogs {
@@ -318,6 +334,16 @@ func (f *fakeDiscogs) matchReleaseInstances(path string) (int64, bool) {
 // serveReleaseInstances: GET /users/{u}/collection/releases/{r}
 func (f *fakeDiscogs) serveReleaseInstances(w http.ResponseWriter, rid int64) {
 	fault := takeFault(&f.readFault, &f.readFaultCount)
+	var still []delayedWrite
+	for _, d := range f.delayed {
+		if d.reads <= 0 {
+			d.apply()
+			continue
+		}
+		d.reads--
+		still = append(still, d)
+	}
+	f.delayed = still
 	var list []dcInstance
 	for _, in := range f.instances {
 		if in.ID == rid {
@@ -372,6 +398,23 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 	n, _ := fmt.Sscanf(r.URL.Path, "/users/%s", &user)
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/users/"+f.user+"/collection/folders/"), "/")
 	status := http.StatusCreated
+	var apply func()
+	if r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/releases/") {
+		// DELETE /releases/{r}/rating/{u}: Bewertung je Release und Nutzer
+		rp := strings.Split(strings.TrimPrefix(r.URL.Path, "/releases/"), "/")
+		status = http.StatusNotFound
+		if len(rp) == 3 && rp[1] == "rating" && rp[2] == f.user {
+			rid, _ = strconv.ParseInt(rp[0], 10, 64)
+			status = http.StatusNoContent
+			apply = func() {
+				for i := range f.instances {
+					if f.instances[i].ID == rid {
+						f.instances[i].Rating = 0
+					}
+				}
+			}
+		}
+	}
 	if n == 1 && r.Method == http.MethodPost && len(parts) == 5 && parts[1] == "releases" && parts[3] == "instances" {
 		folder, _ = strconv.ParseInt(parts[0], 10, 64)
 		rid, _ = strconv.ParseInt(parts[2], 10, 64)
@@ -382,13 +425,27 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 			if in.InstanceID != iid || in.ID != rid || int64(in.FolderID) != folder {
 				continue
 			}
-			if v, ok := body["rating"].(float64); ok {
-				in.Rating = int(v)
-			}
-			if v, ok := body["folder_id"].(float64); ok {
-				in.FolderID = int(v)
+			idx := i
+			apply = func() {
+				in := &f.instances[idx]
+				// rating 0 nimmt Discogs an, setzt es aber nicht um.
+				if v, ok := body["rating"].(float64); ok && v != 0 {
+					in.Rating = int(v)
+				}
+				if v, ok := body["folder_id"].(float64); ok {
+					in.FolderID = int(v)
+				}
 			}
 			status = http.StatusNoContent
+		}
+	}
+	if apply != nil {
+		switch f.applyMode {
+		case "ignore":
+		case "delayed":
+			f.delayed = append(f.delayed, delayedWrite{reads: f.applyDelayReads, apply: apply})
+		default:
+			apply()
 		}
 	}
 	hook := f.beforeReply
