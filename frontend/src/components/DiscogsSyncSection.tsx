@@ -38,7 +38,7 @@ const shelfText = (l: SyncLocalSummary) => (l.shelf_location ? t('sync.shelf', {
 const localSub = (reason: Parameters<typeof tm>[0], l: SyncLocalSummary) =>
   [tm(reason), shelfText(l), l.local_data.length ? t('sync.ownData', { list: localDataText(l) }) : ''].filter(Boolean).join(' · ')
 
-function Notice({ tone, children }: { tone: 'warn' | 'error' | 'info'; children: ReactNode }) {
+export function Notice({ tone, children }: { tone: 'warn' | 'error' | 'info'; children: ReactNode }) {
   return (
     <div style={box(tone)} role={tone === 'error' ? 'alert' : undefined}>
       {tone !== 'info' && <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />}

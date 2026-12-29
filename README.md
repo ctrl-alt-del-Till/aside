@@ -229,6 +229,12 @@ Die Fotodateien selbst stehen nicht in der Sicherung, sondern im Docker-Volume
 - **Neu einlesen** und **Alles verwerfen** (Bestätigungswort VERWERFEN),
   jeweils mit automatischer Sicherung vorher.
 - `DISCOGS_WRITE_MODE=off` (Standard) sperrt jeden Schreibzugriff zu Discogs.
+  Mit `dry-run` sammelt die App Änderungen an Bewertung und Discogs-Ordner und
+  zeigt unter Einstellungen → „Änderungen zu Discogs“, was sie senden würde.
+  Mit `on` sendet sie erst nach „Senden starten“; die Bestätigung verfällt bei
+  jedem Start mit `off` oder `dry-run` und nach „Alles verwerfen“ oder einer
+  Wiederherstellung. Vor dem ersten echten Senden siehe CLAUDE.md
+  („Neuaufbau vor dem ersten echten Schreiben“).
 - Höchstens 60 Anfragen pro Minute; `X-Discogs-Ratelimit-*` und 429 werden
   beachtet.
 - **Release-Details** (Land, Format mit „Ausführung“, Tracklist, Barcodes,

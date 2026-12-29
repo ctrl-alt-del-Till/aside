@@ -40,6 +40,8 @@ import { WantlistView } from './components/WantlistView'
 import { albumKey, discogsStatusLabel, groupByAlbum, groupSummary, locationsText, versionLabel } from './versions'
 import { getLocale, isLocale, setLocale, t, tp, useI18n } from './i18n'
 import { DiscogsDataNotice } from './components/DiscogsAttribution'
+import { WriteStatePill } from './components/DiscogsValues'
+import { useOutboxItems, type WriteState } from './outbox'
 
 type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
 
@@ -191,6 +193,12 @@ function AuthenticatedApp() {
     }
   }, [])
 
+  // Status je Platte in der Warteschlange zu Discogs (wartet, Fehler)
+  const writeStates = useOutboxItems()
+  const groupWriteState = (group: CollectionItem[]): WriteState | undefined => {
+    const states = group.map((g) => writeStates[g.id]).filter(Boolean)
+    return states.includes('failed') ? 'failed' : states[0]
+  }
   const dupMap = useMemo(() => {
     const source = allItems.length > 0 ? allItems : items
     const map = new Map<string, { kind: 'copy' | 'pressing'; index: number; total: number }>()
@@ -1604,6 +1612,11 @@ function AuthenticatedApp() {
                           {isStack && <Copy size={10} style={{ marginRight: 4, verticalAlign: '-1px' }} />}
                           {stackMediaLabel}
                         </span>
+                        {groupWriteState(group) && (
+                          <span className="write-badge">
+                            <WriteStatePill state={groupWriteState(group)!} />
+                          </span>
+                        )}
                         {anySigned && (
                           <span className="signed-badge">
                             <PenTool size={11} /> {t('filters.signed')}
@@ -1735,6 +1748,7 @@ function AuthenticatedApp() {
                               <PenTool size={10} /> {t('filters.signed')}
                             </span>
                           )}
+                          {writeStates[it.id] && <WriteStatePill state={writeStates[it.id]} />}
                           {dup && (
                             <span className={`dup-pill ${dup.kind === 'pressing' ? 'dup-pill-pressing' : ''}`}>
                               <Copy size={10} />

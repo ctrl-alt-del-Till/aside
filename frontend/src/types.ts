@@ -648,3 +648,56 @@ export interface LocationList {
   // Orte mit ähnlicher Schreibweise auf derselben Ebene (nur Vorschlag)
   similar: Array<{ paths: string[] }>
 }
+
+// Warteschlange zu Discogs (Phase 3)
+export type OutboxState = 'pending' | 'sending' | 'unclear' | 'done' | 'failed' | 'cancelled'
+export type OutboxKind = 'rating' | 'folder'
+
+export interface OutboxDryRun {
+  outcome: 'send' | 'nothing' | 'gone'
+  method?: string
+  path?: string
+  body?: Record<string, unknown>
+  discogs_value?: unknown
+  conflict?: boolean
+}
+
+export interface OutboxEntry {
+  id: number
+  item_id: string | null
+  kind: OutboxKind
+  label: string
+  value: unknown
+  base: unknown
+  state: OutboxState
+  attempts: number
+  error: ServerMsg | null
+  dry_run: OutboxDryRun | null
+  dry_run_at: string | null
+  created_at: string
+  updated_at: string
+  sent_at: string | null
+}
+
+export interface OutboxConflict {
+  id: number
+  item_id: string | null
+  kind: OutboxKind
+  label: string
+  reason: 'both_changed' | 'instance_gone'
+  local_value: unknown
+  discogs_value: unknown
+  base_value: unknown
+  created_at: string
+}
+
+export interface OutboxStatus {
+  mode: 'off' | 'dry-run' | 'on'
+  confirmed: boolean
+  confirmed_at: string | null
+  entries: OutboxEntry[]
+  conflicts: OutboxConflict[]
+  counts: { pending: number; failed: number; done: number }
+  paused: { until: string; reason: ServerMsg } | null
+  confirm_fingerprint: string
+}

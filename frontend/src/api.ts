@@ -14,6 +14,7 @@ import type {
   ItemPhoto,
   LocationList,
   LookupResult,
+  OutboxStatus,
   Playlist,
   PortfolioStats,
   ReleaseDetail,
@@ -242,8 +243,10 @@ export const api = {
     shelf_location?: string
     add_circle?: string
     remove_circle?: string
+    discogs_rating?: number
+    discogs_folder_id?: number
   }) {
-    return request<{ updated: number }>('/api/collection/bulk-update', {
+    return request<{ updated: number; discogs_queued?: number; discogs_skipped?: number }>('/api/collection/bulk-update', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
@@ -411,6 +414,34 @@ export const api = {
   },
   setDetailPause(paused: boolean) {
     return request<{ paused: boolean }>('/api/discogs/details/pause', { method: 'PUT', body: JSON.stringify({ paused }) })
+  },
+  // Warteschlange zu Discogs
+  setItemDiscogs(itemId: string, change: { rating?: number; folder_id?: number }) {
+    return request<CollectionItem>(`/api/collection/${encodeURIComponent(itemId)}/discogs`, {
+      method: 'PUT',
+      body: JSON.stringify(change),
+    })
+  },
+  outboxStatus() {
+    return request<OutboxStatus>('/api/discogs/outbox')
+  },
+  outboxItems() {
+    return request<{ items: Record<string, 'pending' | 'failed'>; mode: string }>('/api/discogs/outbox/items')
+  },
+  outboxConfirm(fingerprint: string) {
+    return request<{ confirmed: boolean; count: number }>('/api/discogs/outbox/confirm', { method: 'POST', body: JSON.stringify({ fingerprint }) })
+  },
+  outboxCancel(id: number) {
+    return request<{ cancelled: boolean }>(`/api/discogs/outbox/${id}/cancel`, { method: 'POST' })
+  },
+  outboxRetry(id: number) {
+    return request<{ retry: boolean }>(`/api/discogs/outbox/${id}/retry`, { method: 'POST' })
+  },
+  conflictTakeDiscogs(id: number) {
+    return request<{ resolved: boolean }>(`/api/discogs/conflicts/${id}/take-discogs`, { method: 'POST' })
+  },
+  conflictDismiss(id: number) {
+    return request<{ resolved: boolean }>(`/api/discogs/conflicts/${id}/dismiss`, { method: 'POST' })
   },
   setDiscogsStatus(itemId: string, status: 'pending' | 'local') {
     return request<{ status: string }>(`/api/collection/${encodeURIComponent(itemId)}/discogs-status`, {

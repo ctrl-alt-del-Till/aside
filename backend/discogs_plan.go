@@ -66,6 +66,9 @@ type localItem struct {
 	ShelfLocation string
 	PendingSince  *time.Time // lokal angelegt, wartet auf Discogs
 	KeepLocal     bool       // dauerhaft nur lokal: nie zuordnen, nie vorschlagen
+	// OpenWrites: Felder mit offenem Eintrag in der Warteschlange zu Discogs.
+	// Der Abgleich überschreibt sie nicht (lokale Änderung gewinnt).
+	OpenWrites map[string]bool
 }
 
 type localWant struct {
@@ -518,8 +521,11 @@ type syncPlan struct {
 	// oder Notizen überschreiben würden; zurückgehalten bis zur Bestätigung
 	PendingConfirm []planPendingMatch `json:"pending_confirm"`
 	DeleteBlocked  *msg               `json:"delete_blocked"` // Grund, warum Löschungen zurückgehalten werden
-	FieldMap       resolvedFieldMap   `json:"field_map"`
-	Wants          *wantPlan          `json:"wants,omitempty"`
+	// WriteHeld: Felder, die der Abgleich nicht überschreibt, weil eine lokale
+	// Änderung noch auf das Senden wartet.
+	WriteHeld int              `json:"write_held"`
+	FieldMap  resolvedFieldMap `json:"field_map"`
+	Wants     *wantPlan        `json:"wants,omitempty"`
 	// Nur für „Alles verwerfen“
 	DiscardPlaylists int `json:"discard_playlists,omitempty"`
 	DiscardPhotos    int `json:"discard_photos,omitempty"`
@@ -624,6 +630,14 @@ func computePlan(in planInput) *syncPlan {
 		pairedLocal[l.ID] = true
 		cur := l.Owned
 		n := ownedFromInstance(insts[idx], fm, &cur)
+		if l.OpenWrites[outboxKindRating] && fmtIntPtr(n.Rating) != fmtIntPtr(cur.Rating) {
+			n.Rating = cur.Rating
+			p.WriteHeld++
+		}
+		if l.OpenWrites[outboxKindFolder] && fmtIntPtr(n.FolderID) != fmtIntPtr(cur.FolderID) {
+			n.FolderID = cur.FolderID
+			p.WriteHeld++
+		}
 		ch := diffOwned(l.Owned, n)
 		if len(ch) == 0 && reason.IsZero() {
 			p.Unchanged++

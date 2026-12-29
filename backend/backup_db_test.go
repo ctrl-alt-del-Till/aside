@@ -268,7 +268,8 @@ func snapshot(t *testing.T, db dbConn, uid string) map[string]string {
 		out[tbl] = s
 	}
 	var u string
-	if err := db.QueryRow(ctx, `SELECT to_jsonb(u)::text FROM users u WHERE id = $1`, uid).Scan(&u); err != nil {
+	// discogs_write_epoch steigt mit jeder Wiederherstellung (Schutz der Warteschlange).
+	if err := db.QueryRow(ctx, `SELECT (to_jsonb(u) - 'discogs_write_epoch')::text FROM users u WHERE id = $1`, uid).Scan(&u); err != nil {
 		t.Fatal(err)
 	}
 	out["users"] = u
@@ -398,7 +399,7 @@ func TestBackupRoundtrip(t *testing.T) {
 	// 2. Testdatenbank vollständig leeren. Das Konto wird neu angelegt
 	//    (wie nach einer Neuinstallation), die Einstellungen auf Standard.
 	resetSchema(t, pool)
-	if _, err := pool.Exec(ctx, `INSERT INTO users SELECT * FROM jsonb_populate_record(NULL::users, $1::jsonb)`, before["users"]); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO users SELECT * FROM jsonb_populate_record(NULL::users, $1::jsonb || '{"discogs_write_epoch": 1}')`, before["users"]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE users SET username = 'neu', currency = 'GBP', custom_folders = '[]', custom_locations = '[]', default_folder = '' WHERE id = $1`, s.uid); err != nil {

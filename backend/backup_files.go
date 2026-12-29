@@ -645,7 +645,7 @@ func (a *App) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	lock := a.userLock(uid)
-	if !lock.TryLock() {
+	if !lockWithin(r.Context(), lock, handlerLockWait) {
 		writeErrorErr(w, http.StatusConflict, "sync_busy", errSyncBusy)
 		return
 	}

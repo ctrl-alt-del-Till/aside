@@ -157,6 +157,15 @@ func buildPlan(ctx context.Context, db dbConn, uid, mode string, snap *discogsSn
 	if err != nil {
 		return nil, err
 	}
+	if mode != syncModeDiscard {
+		open, err := loadOpenWriteKinds(ctx, db, uid)
+		if err != nil {
+			return nil, err
+		}
+		for i := range local {
+			local[i].OpenWrites = open[local[i].ID]
+		}
+	}
 	in := planInput{Mode: mode, Snap: snap, Local: local, FieldMap: resolveFieldMap(snap.Fields, um), ConfirmDeletes: confirmDeletes}
 	if len(confirmPending) > 0 {
 		in.ConfirmPending = confirmPending[0]
@@ -226,6 +235,11 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 		if plan.DeleteBlocked != nil {
 			return nil, errDiscardEmpty
 		}
+		// Neuaufbau: alle wartenden Änderungen verwerfen, neue epoch. Es wird
+		// nichts zu Discogs gesendet.
+		if err := startNewWriteEpoch(ctx, tx, uid, newMsg("outbox_cancelled_rebuild", "verworfen durch „Alles verwerfen“")); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM playlists WHERE user_id = $1`, uid); err != nil {
 			return nil, err
 		}
@@ -259,6 +273,10 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 	}
 	if opts.Mode != syncModeDiscard && plan.DeleteBlocked == nil {
 		for _, d := range plan.Deletes {
+			// Bei Discogs verschwunden, während Änderungen warten: als Konflikt verwerfen.
+			if err := cancelOutboxForGoneItem(ctx, tx, uid, d.Local.ItemID); err != nil {
+				return nil, err
+			}
 			if err := trashCollectionItem(ctx, tx, uid, d.Local.ItemID, d.Reason); err != nil {
 				return nil, err
 			}
@@ -488,10 +506,4 @@ func recordSyncRun(ctx context.Context, db dbConn, uid, mode, trigger, status st
 		DELETE FROM discogs_sync_runs WHERE user_id = $1 AND id NOT IN (
 			SELECT id FROM discogs_sync_runs WHERE user_id = $1 ORDER BY started_at DESC LIMIT 50)`, uid)
 	return err
-}
-
-// pendingDiscogsWrites: Anzahl ungesendeter Änderungen in der Warteschlange.
-// Platzhalter bis Phase 3: Dort sperrt ein Wert > 0 das Neueinlesen.
-func (a *App) pendingDiscogsWrites(ctx context.Context, uid string) (int, error) {
-	return 0, nil
 }

@@ -394,6 +394,52 @@ CREATE TABLE IF NOT EXISTS sessions (
 	expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- Phase 3: Warteschlange für Änderungen zu Discogs (discogs_outbox.go).
+-- discogs_write_epoch steigt bei „Alles verwerfen“ und jeder Wiederherstellung;
+-- gesendet wird nur, was zur aktuellen epoch gehört.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS discogs_write_epoch BIGINT NOT NULL DEFAULT 1;
+-- „Senden starten“: gilt nur für diese epoch und verfällt bei jedem Start mit off oder dry-run.
+ALTER TABLE discogs_sync_state ADD COLUMN IF NOT EXISTS send_confirmed_epoch BIGINT;
+ALTER TABLE discogs_sync_state ADD COLUMN IF NOT EXISTS send_confirmed_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS discogs_outbox (
+	id BIGSERIAL PRIMARY KEY,
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	item_id UUID REFERENCES collection_items(id) ON DELETE SET NULL,
+	kind TEXT NOT NULL,
+	instance_id BIGINT NOT NULL,
+	release_id BIGINT NOT NULL,
+	label TEXT NOT NULL DEFAULT '',
+	value JSONB NOT NULL,
+	base JSONB,
+	state TEXT NOT NULL DEFAULT 'pending',
+	epoch BIGINT NOT NULL,
+	attempts INT NOT NULL DEFAULT 0,
+	last_error_msg JSONB,
+	dry_run JSONB,
+	dry_run_at TIMESTAMPTZ,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	sent_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_discogs_outbox_user_state ON discogs_outbox(user_id, state, id);
+CREATE INDEX IF NOT EXISTS idx_discogs_outbox_item ON discogs_outbox(item_id, kind);
+-- Konflikte: dasselbe Feld in der App und bei Discogs geändert, oder Exemplar bei Discogs verschwunden.
+CREATE TABLE IF NOT EXISTS discogs_conflicts (
+	id BIGSERIAL PRIMARY KEY,
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	item_id UUID REFERENCES collection_items(id) ON DELETE SET NULL,
+	outbox_id BIGINT,
+	kind TEXT NOT NULL,
+	label TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL,
+	local_value JSONB,
+	discogs_value JSONB,
+	base_value JSONB,
+	resolved_at TIMESTAMPTZ,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_discogs_conflicts_user ON discogs_conflicts(user_id, resolved_at, id);
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err

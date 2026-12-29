@@ -37,6 +37,21 @@ type fakeDiscogs struct {
 	releaseHits   map[int64]int
 	writes        int
 	srv           *httptest.Server
+
+	// Schreiben: Fehler einspielen. writeFault gilt für die nächsten
+	// writeFaultCount Schreibanfragen (0 = alle).
+	//   drop-after:  Änderung ausführen, dann Verbindung ohne Antwort schließen
+	//   drop-before: Verbindung schließen, ohne etwas zu ändern
+	//   500, 429, 401, 404, 422: so antworten, ohne etwas zu ändern
+	writeFault      string
+	writeFaultCount int
+	readFault       string // dasselbe für GET collection/releases/{r}
+	readFaultCount  int
+	readMissing404  bool // GET collection/releases/{r} ohne Exemplar antwortet 404 statt leerer Liste
+	writeLog        []string
+	writeBodies     []map[string]any
+	beforeReply     func() // nach dem Ändern, vor der Antwort (ohne Sperre)
+	noRateHeaders   bool   // keine X-Discogs-Ratelimit-Header (Massentests ohne Bremse)
 }
 
 func newFakeDiscogs(t *testing.T) *fakeDiscogs {
@@ -64,9 +79,11 @@ func (f *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
-	w.Header().Set("X-Discogs-Ratelimit", "60")
-	w.Header().Set("X-Discogs-Ratelimit-Used", "1")
-	w.Header().Set("X-Discogs-Ratelimit-Remaining", "59")
+	if !f.noRateHeaders {
+		w.Header().Set("X-Discogs-Ratelimit", "60")
+		w.Header().Set("X-Discogs-Ratelimit-Used", "1")
+		w.Header().Set("X-Discogs-Ratelimit-Remaining", "59")
+	}
 	if f.send429 > 0 {
 		f.send429--
 		f.mu.Unlock()
@@ -76,9 +93,11 @@ func (f *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet {
 		f.writes++
-		f.mu.Unlock()
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{}`))
+		f.serveWrite(w, r) // gibt f.mu frei
+		return
+	}
+	if rid, ok := f.matchReleaseInstances(r.URL.Path); ok {
+		f.serveReleaseInstances(w, rid) // gibt f.mu frei
 		return
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
@@ -253,4 +272,157 @@ func (f *fakeDiscogs) releaseHitCount(rid int64) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.releaseHits[rid]
+}
+
+// --- Schreiben (Phase 3) ---
+
+// takeFault liefert den einzuspielenden Fehler und zählt ihn herunter.
+func takeFault(fault *string, count *int) string {
+	if *fault == "" {
+		return ""
+	}
+	f := *fault
+	if *count > 0 {
+		*count--
+		if *count == 0 {
+			*fault = ""
+		}
+	}
+	return f
+}
+
+func hijackClose(w http.ResponseWriter) {
+	if hj, ok := w.(http.Hijacker); ok {
+		if c, _, err := hj.Hijack(); err == nil {
+			_ = c.Close()
+			return
+		}
+	}
+	panic(http.ErrAbortHandler)
+}
+
+func faultStatus(f string) int {
+	n, _ := strconv.Atoi(f)
+	return n
+}
+
+func (f *fakeDiscogs) matchReleaseInstances(path string) (int64, bool) {
+	pre := "/users/" + f.user + "/collection/releases/"
+	if !strings.HasPrefix(path, pre) {
+		return 0, false
+	}
+	rid, err := strconv.ParseInt(strings.TrimPrefix(path, pre), 10, 64)
+	return rid, err == nil
+}
+
+// serveReleaseInstances: GET /users/{u}/collection/releases/{r}
+func (f *fakeDiscogs) serveReleaseInstances(w http.ResponseWriter, rid int64) {
+	fault := takeFault(&f.readFault, &f.readFaultCount)
+	var list []dcInstance
+	for _, in := range f.instances {
+		if in.ID == rid {
+			list = append(list, in)
+		}
+	}
+	missing404 := f.readMissing404
+	f.mu.Unlock()
+	switch {
+	case fault == "drop-before" || fault == "drop-after":
+		hijackClose(w)
+		return
+	case fault != "":
+		w.Header().Set("Retry-After", "0")
+		http.Error(w, `{"message":"fehler"}`, faultStatus(fault))
+		return
+	}
+	if len(list) == 0 && missing404 {
+		http.Error(w, `{"message":"The requested resource was not found."}`, http.StatusNotFound)
+		return
+	}
+	if list == nil {
+		list = []dcInstance{}
+	}
+	data, _ := json.Marshal(map[string]any{"pagination": map[string]any{"page": 1, "pages": 1, "items": len(list)}, "releases": list})
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}
+
+// serveWrite: POST /users/{u}/collection/folders/{f}/releases/{r}/instances/{i}
+// ändert Bewertung oder Ordner. Andere Schreibanfragen werden nur gezählt.
+func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.writeLog = append(f.writeLog, r.Method+" "+r.URL.Path)
+	f.writeBodies = append(f.writeBodies, body)
+	fault := takeFault(&f.writeFault, &f.writeFaultCount)
+	switch fault {
+	case "drop-before":
+		f.mu.Unlock()
+		hijackClose(w)
+		return
+	case "", "drop-after":
+	default:
+		f.mu.Unlock()
+		w.Header().Set("Retry-After", "0")
+		http.Error(w, `{"message":"fehler"}`, faultStatus(fault))
+		return
+	}
+	var user string
+	var folder, rid, iid int64
+	n, _ := fmt.Sscanf(r.URL.Path, "/users/%s", &user)
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/users/"+f.user+"/collection/folders/"), "/")
+	status := http.StatusCreated
+	if n == 1 && r.Method == http.MethodPost && len(parts) == 5 && parts[1] == "releases" && parts[3] == "instances" {
+		folder, _ = strconv.ParseInt(parts[0], 10, 64)
+		rid, _ = strconv.ParseInt(parts[2], 10, 64)
+		iid, _ = strconv.ParseInt(parts[4], 10, 64)
+		status = http.StatusNotFound
+		for i := range f.instances {
+			in := &f.instances[i]
+			if in.InstanceID != iid || in.ID != rid || int64(in.FolderID) != folder {
+				continue
+			}
+			if v, ok := body["rating"].(float64); ok {
+				in.Rating = int(v)
+			}
+			if v, ok := body["folder_id"].(float64); ok {
+				in.FolderID = int(v)
+			}
+			status = http.StatusNoContent
+		}
+	}
+	hook := f.beforeReply
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if fault == "drop-after" {
+		hijackClose(w)
+		return
+	}
+	if status == http.StatusNotFound {
+		http.Error(w, `{"message":"The requested resource was not found."}`, status)
+		return
+	}
+	w.WriteHeader(status)
+	if status != http.StatusNoContent {
+		_, _ = w.Write([]byte(`{}`))
+	}
+}
+
+func (f *fakeDiscogs) instance(iid int64) dcInstance {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, in := range f.instances {
+		if in.InstanceID == iid {
+			return in
+		}
+	}
+	return dcInstance{}
+}
+
+func (f *fakeDiscogs) writeLines() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.writeLog...)
 }

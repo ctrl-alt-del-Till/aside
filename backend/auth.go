@@ -433,6 +433,8 @@ func (a *App) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusInternalServerError, "discogs_token_save_failed", "Failed to save Discogs token")
 				return
 			}
+			// Neues Token: eine wegen 401 pausierte Warteschlange sofort fortsetzen.
+			a.resumeOutbox(uid)
 		}
 	}
 

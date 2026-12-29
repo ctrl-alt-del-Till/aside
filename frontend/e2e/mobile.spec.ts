@@ -45,6 +45,21 @@ async function expectTappable(page: Page, selector: string) {
   expect(hit, `${selector} ist verdeckt`).toBe(true)
 }
 
+// iPhone zoomt beim Antippen in Eingabefelder mit weniger als 16 px Schrift.
+async function expectInputs16(page: Page) {
+  const small = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('input, select, textarea'))
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        const type = (el as HTMLInputElement).type
+        return r.width > 0 && r.height > 0 && !['checkbox', 'radio', 'range', 'file', 'hidden'].includes(type)
+      })
+      .map((el) => ({ el: `${el.tagName.toLowerCase()}[${(el as HTMLInputElement).type || ''}] ${(el as HTMLInputElement).placeholder || (el as HTMLInputElement).name || ''}`, px: parseFloat(getComputedStyle(el).fontSize) }))
+      .filter((x) => x.px < 16),
+  )
+  expect(small, `Eingabefelder unter 16 px: ${JSON.stringify(small)}`).toEqual([])
+}
+
 const nav = (key: Parameters<typeof tx>[0]) => `nav.bottom-nav button[aria-label="${tx(key)}"]`
 const countText = () => `${txp('collection.albums', 20)}, ${txp('collection.items', 66)}`
 
@@ -198,4 +213,33 @@ test('Wiederherstellung einer deutschen Sicherung bei englischer Oberfläche', a
   const origin = new URL(page.url()).origin
   const back = await page.request.post('/api/backup/restore', { headers: { Origin: origin, 'Content-Type': 'application/json' }, data: original })
   expect(back.ok(), await back.text()).toBe(true)
+})
+
+test('Eingabefelder mit mindestens 16 px Schrift', async ({ page }) => {
+  await expectInputs16(page)
+  await page.locator(nav('nav.scanAdd')).click()
+  await page.getByRole('button', { name: tx('add.tab.search') }).click()
+  await expect(page.getByPlaceholder(tx('add.queryPlaceholder'))).toBeVisible()
+  await expectInputs16(page)
+  await page.keyboard.press('Escape')
+  await page.goto('/')
+  await page.locator('.record-card').first().click()
+  await page.locator('.modal-panel').getByRole('button', { name: tx('common.edit'), exact: true }).click()
+  await expectInputs16(page)
+  await page.goto('/')
+  await page.locator(nav('nav.settings')).click()
+  await page.waitForTimeout(800)
+  await expectInputs16(page)
+})
+
+test('Schreiben aus: Bewertung und Ordner nur lesbar, Hinweis in den Einstellungen', async ({ page }) => {
+  await page.locator('.record-card').first().click()
+  await expect(page.getByText(tx('record.discogsReadOnly')).first()).toBeVisible()
+  await expect(page.locator('.modal-panel .rating-star')).toHaveCount(0)
+  await expect(page.locator('.modal-panel').getByText(tx('record.writeState.synced'))).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.goto('/')
+  await page.locator(nav('nav.settings')).click()
+  await expect(page.getByTestId('outbox-section')).toContainText(tx('outbox.mode.off'))
+  await expectNoHorizontalScroll(page)
 })

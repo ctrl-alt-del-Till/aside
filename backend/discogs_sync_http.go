@@ -92,6 +92,13 @@ func (a *App) updateJob(uid, id string, fn func(j *syncJob)) {
 	}
 }
 
+// Wie lange ein Aufruf auf die Sperre wartet, die die Warteschlange zu Discogs
+// jeweils nur für einen Eintrag hält.
+var (
+	handlerLockWait   = 5 * time.Second
+	schedulerLockWait = 30 * time.Second
+)
+
 var errSyncBusy = errCode("sync_busy", "Es läuft bereits ein Abgleich, ein Neueinlesen oder eine Wiederherstellung.")
 
 func (a *App) recordSyncFailure(ctx context.Context, uid, mode, trigger string, m msg) {
@@ -172,6 +179,9 @@ func (a *App) discogsSchedulerTick(ctx context.Context, now time.Time) {
 	if _, err := a.db.Exec(ctx, `DELETE FROM trash_items WHERE created_at < $1`, now.Add(-trashRetention)); err != nil {
 		log.Printf("Papierkorb aufräumen: %v", err)
 	}
+	if err := a.cleanupOutbox(ctx, now); err != nil {
+		log.Printf("Warteschlange aufräumen: %v", err)
+	}
 	rows, err := a.db.Query(ctx, `
 		SELECT s.user_id::text FROM discogs_sync_state s
 		WHERE s.auto_enabled AND (s.last_run_at IS NULL OR s.last_run_at < $1)`, now.Add(-syncInterval))
@@ -184,8 +194,10 @@ func (a *App) discogsSchedulerTick(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, uid := range uids {
+		// Hält gerade die Warteschlange die Sperre: kurz warten, sonst beim
+		// nächsten Durchlauf nachholen (last_run_at bleibt unverändert).
 		lock := a.userLock(uid)
-		if !lock.TryLock() {
+		if !lockWithin(ctx, lock, schedulerLockWait) {
 			continue
 		}
 		jctx, cancel := context.WithTimeout(ctx, syncJobTimeout)
@@ -220,6 +232,7 @@ func planCounts(p *syncPlan) map[string]int {
 		"deletes": len(p.Deletes), "local_only": len(p.LocalOnly), "issues": len(p.Issues),
 		"changes": p.changeCount(),
 		"waiting": len(p.Waiting), "pending_confirm": len(p.PendingConfirm),
+		"write_held": p.WriteHeld,
 	}
 	if p.Wants != nil {
 		c["wants_total"] = p.Wants.DiscogsTotal
@@ -366,14 +379,15 @@ func (a *App) handleSyncPreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Bitte zuerst Discogs verbinden")
 		return
 	}
-	if req.Mode != syncModeSync {
+	// Nur „Neu einlesen“ ist gesperrt; „Alles verwerfen“ leert die Warteschlange.
+	if req.Mode == syncModeReimport {
 		if n, err := a.pendingDiscogsWrites(r.Context(), uid); err != nil || n > 0 {
 			writeError(w, http.StatusConflict, "reimport_locked", "Neu einlesen ist gesperrt, solange ungesendete Änderungen warten.")
 			return
 		}
 	}
 	lock := a.userLock(uid)
-	if !lock.TryLock() {
+	if !lockWithin(r.Context(), lock, handlerLockWait) {
 		writeErrorErr(w, http.StatusConflict, "sync_busy", errSyncBusy)
 		return
 	}
@@ -395,7 +409,7 @@ func (a *App) handleSyncRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lock := a.userLock(uid)
-	if !lock.TryLock() {
+	if !lockWithin(r.Context(), lock, handlerLockWait) {
 		writeErrorErr(w, http.StatusConflict, "sync_busy", errSyncBusy)
 		return
 	}
@@ -421,7 +435,7 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lock := a.userLock(uid)
-	if !lock.TryLock() {
+	if !lockWithin(r.Context(), lock, handlerLockWait) {
 		writeErrorErr(w, http.StatusConflict, "sync_busy", errSyncBusy)
 		return
 	}
@@ -440,7 +454,7 @@ func (a *App) handleSyncApply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "discard_confirm_required", "Zum Bestätigen bitte VERWERFEN eintippen.")
 		return
 	}
-	if j.Mode != syncModeSync {
+	if j.Mode == syncModeReimport {
 		if n, err := a.pendingDiscogsWrites(r.Context(), uid); err != nil || n > 0 {
 			writeError(w, http.StatusConflict, "reimport_locked", "Neu einlesen ist gesperrt, solange ungesendete Änderungen warten.")
 			return
