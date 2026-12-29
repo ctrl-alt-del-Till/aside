@@ -428,8 +428,8 @@ export const api = {
   outboxItems() {
     return request<{ items: Record<string, 'pending' | 'failed'>; mode: string }>('/api/discogs/outbox/items')
   },
-  outboxConfirm(ids: number[]) {
-    return request<{ confirmed: boolean; count: number }>('/api/discogs/outbox/confirm', { method: 'POST', body: JSON.stringify({ ids }) })
+  outboxConfirm(fingerprint: string) {
+    return request<{ confirmed: boolean; count: number }>('/api/discogs/outbox/confirm', { method: 'POST', body: JSON.stringify({ fingerprint }) })
   },
   outboxCancel(id: number) {
     return request<{ cancelled: boolean }>(`/api/discogs/outbox/${id}/cancel`, { method: 'POST' })

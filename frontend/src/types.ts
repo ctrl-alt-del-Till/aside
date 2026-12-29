@@ -699,4 +699,5 @@ export interface OutboxStatus {
   conflicts: OutboxConflict[]
   counts: { pending: number; failed: number; done: number }
   paused: { until: string; reason: ServerMsg } | null
+  confirm_fingerprint: string
 }

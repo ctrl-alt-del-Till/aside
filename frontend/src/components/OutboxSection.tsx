@@ -12,11 +12,13 @@ import { outboxValueText } from './DiscogsValues'
 
 const muted = { fontSize: '0.84rem', color: 'var(--text-muted)' }
 const OPEN = new Set(['pending', 'sending', 'unclear', 'failed'])
+const SHOW_FIRST = 20
 
 export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; notify: (msg: string) => void }) {
   const [st, setSt] = useState<OutboxStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const meta = useDiscogsMeta()
   const folders = meta?.folders || {}
 
@@ -66,7 +68,8 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
 
   const open = st.entries.filter((e) => OPEN.has(e.state))
   const recent = st.entries.filter((e) => !OPEN.has(e.state))
-  const sendable = open.filter((e) => e.state !== 'failed')
+  const sendable = st.counts.pending
+  const visible = showAll ? open : open.slice(0, SHOW_FIRST)
   const needConfirm = st.mode === 'on' && !st.confirmed
 
   return (
@@ -85,18 +88,18 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
 
       {needConfirm && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Notice tone="warn">{sendable.length ? t('outbox.confirmIntro') : t('outbox.confirmEmpty')}</Notice>
+          <Notice tone="warn">{sendable ? t('outbox.confirmIntro') : t('outbox.confirmEmpty')}</Notice>
           <button
             type="button"
             className="btn btn-primary"
             style={{ minHeight: 44 }}
             disabled={busy}
             onClick={() => {
-              if (!window.confirm(t('outbox.confirmAsk', { n: sendable.length }))) return
-              void act(() => api.outboxConfirm(sendable.map((e) => e.id)), t('outbox.confirmDone'))
+              if (!window.confirm(t('outbox.confirmAsk', { n: sendable }))) return
+              void act(() => api.outboxConfirm(st.confirm_fingerprint), t('outbox.confirmDone'))
             }}
           >
-            <Send size={15} /> {t('outbox.confirmBtn', { n: sendable.length })}
+            <Send size={15} /> {t('outbox.confirmBtn', { n: sendable })}
           </button>
         </div>
       )}
@@ -106,7 +109,7 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
 
       <div style={muted}>{t('outbox.counts', { pending: st.counts.pending, failed: st.counts.failed })}</div>
       {open.length === 0 && <div style={muted}>{t('outbox.empty')}</div>}
-      {open.map((e) => (
+      {visible.map((e) => (
         <EntryRow
           key={e.id}
           e={e}
@@ -120,6 +123,12 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
           onRetry={() => void act(() => api.outboxRetry(e.id))}
         />
       ))}
+
+      {visible.length < open.length && (
+        <button type="button" className="btn btn-sm btn-secondary" onClick={() => setShowAll(true)}>
+          {t('outbox.showAll', { n: open.length })}
+        </button>
+      )}
 
       {st.conflicts.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
