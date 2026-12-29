@@ -1212,6 +1212,12 @@ export const de = {
   'settings.insecure.title': "Verbindung ohne HTTPS",
   'settings.insecure.text': "Die App ist über eine unverschlüsselte Adresse geöffnet. Scanner, Kamera und Teilen funktionieren hier nicht, und die Verbindung ist nicht verschlüsselt. Über die Tailscale-Adresse mit HTTPS geht alles.",
   'srv.request_too_large': "Die Anfrage ist zu groß.",
+  'srv.not_found': "Nicht gefunden.",
+  'srv.location_not_found': "Diesen Standort gibt es nicht.",
+  'srv.location_into_itself': "Ein Ort kann nicht in sich selbst oder eines seiner Unterfächer verschoben werden.",
+  'srv.location_exists': "Den Ort „{target}“ gibt es schon. Zusammenführen?",
+  'srv.location_target_unknown': "Den Zielort gibt es nicht.",
+  'srv.location_order_invalid': "Die Reihenfolge der Orte ist ungültig.",
   // @@ENDE
 }
 

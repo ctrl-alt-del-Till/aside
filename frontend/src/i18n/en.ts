@@ -1212,5 +1212,11 @@ export const en: Record<MessageKey, string> = {
   'settings.insecure.title': "Connection without HTTPS",
   'settings.insecure.text': "The app is open over an unencrypted address. The scanner, camera and sharing do not work here, and the connection is not encrypted. Everything works via the Tailscale address with HTTPS.",
   'srv.request_too_large': "The request is too large.",
+  'srv.not_found': "Not found.",
+  'srv.location_not_found': "This location does not exist.",
+  'srv.location_into_itself': "A location cannot be moved into itself or one of its sub-locations.",
+  'srv.location_exists': "The location “{target}” already exists. Merge?",
+  'srv.location_target_unknown': "The target location does not exist.",
+  'srv.location_order_invalid': "The order of locations is invalid.",
   // @@ENDE
 }

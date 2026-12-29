@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,8 @@ var expectedRoutes = map[string]routeExpect{
 	"GET /api/collection/locations":                   {accessAuth, false},
 	"POST /api/collection/locations":                  {accessAuth, false},
 	"PUT /api/collection/locations/rename":            {accessAuth, false},
+	"PUT /api/collection/locations/order":             {accessAuth, false},
+	"DELETE /api/collection/locations":                {accessAuth, false},
 	"POST /api/collection/bulk-update":                {accessAuth, false},
 	"POST /api/collection/auto-detect-surnames":       {accessAuth, false},
 	"GET /api/collection/auto-detect-surnames-status": {accessAuth, false},
@@ -98,6 +101,8 @@ var expectedRoutes = map[string]routeExpect{
 	"PUT /api/admin/users/{id}/role":                  {accessAdmin, false},
 	"DELETE /api/admin/users/{id}":                    {accessAdmin, false},
 }
+
+var regexpBraces = regexp.MustCompile(`\{[^}]+\}`)
 
 // TestRouteAccess fragt jede Route ohne Anmeldung und mit fremdem Konto ab.
 func TestRouteAccess(t *testing.T) {
@@ -208,6 +213,16 @@ func TestRouteAccess(t *testing.T) {
 		}
 		if strings.Contains(rec.Body.String(), marker) {
 			t.Errorf("%s mit fremdem Konto liefert Daten von A", rt.Pattern)
+		}
+
+		// Ungültige IDs: 4xx, nie 500.
+		if strings.Contains(rt.Pattern, "{") {
+			bad := regexpBraces.ReplaceAllString(strings.SplitN(rt.Pattern, " ", 2)[1], "kein-gueltiger-wert")
+			tok, _ := app.createSession(ctx, b.uid)
+			rec = doReq(h, method, bad, body, reqOpts{way: wayLAN, cookie: &http.Cookie{Name: authCookieName, Value: tok}})
+			if rt.Access != accessAdmin && (rec.Code < 400 || rec.Code >= 500) {
+				t.Errorf("%s mit ungültiger ID: %d, erwartet 4xx (%s)", rt.Pattern, rec.Code, rec.Body.String())
+			}
 		}
 	}
 	for p := range expectedRoutes {

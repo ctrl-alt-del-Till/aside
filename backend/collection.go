@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,6 +122,26 @@ func normalizeOptionalCondition(c string) string {
 	default:
 		return ""
 	}
+}
+
+// safeImageURL: Bildadressen nur über https oder als eigener Pfad
+// („/api/…“), sonst leer.
+func safeImageURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "/") {
+		if strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "/\\") || strings.ContainsAny(raw, "\\\n\r\t") {
+			return ""
+		}
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
 }
 
 // safeDiscogsURL: Links auf Discogs nur über https://www.discogs.com/ oder
@@ -534,14 +553,14 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		uid, req.MediaType, req.Artist, req.Title, req.ReleaseYear, req.Label,
 		req.CatalogNumber, req.MatrixRunout, req.Barcode, req.Country,
 		req.DiscCount, strings.TrimSpace(req.VinylSize), strings.TrimSpace(req.ReleaseFormat), strings.TrimSpace(req.RPM), req.FormatDetails,
-		genresJSON, stylesJSON, tracklistJSON, req.CoverURL, req.ThumbURL,
+		genresJSON, stylesJSON, tracklistJSON, safeImageURL(req.CoverURL), safeImageURL(req.ThumbURL),
 		req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
 		req.MediaCondition, req.SleeveCondition,
 		req.PurchasePrice, req.PurchaseCurrency, purchaseDate, req.PurchaseSource,
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,
 		req.ValueCurrency, req.ValueSource, valUpdatedAt,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON, req.Notes, req.ArtistSort,
-		req.CommunityHave, req.CommunityWant, req.OriginalYear, strings.TrimSpace(req.ShelfLocation),
+		req.CommunityHave, req.CommunityWant, req.OriginalYear, a.canonicalLocation(r.Context(), a.db, uid, req.ShelfLocation),
 		req.DiscogsKeepLocal,
 	)
 
@@ -678,14 +697,14 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		req.MediaType, req.Artist, req.Title, req.ReleaseYear, req.Label,
 		req.CatalogNumber, req.MatrixRunout, req.Barcode, req.Country,
 		req.DiscCount, strings.TrimSpace(req.VinylSize), strings.TrimSpace(req.ReleaseFormat), strings.TrimSpace(req.RPM), req.FormatDetails,
-		genresJSON, stylesJSON, tracklistJSON, req.CoverURL, req.ThumbURL,
+		genresJSON, stylesJSON, tracklistJSON, safeImageURL(req.CoverURL), safeImageURL(req.ThumbURL),
 		req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
 		req.MediaCondition, req.SleeveCondition,
 		req.PurchasePrice, req.PurchaseCurrency, purchaseDate, req.PurchaseSource,
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,
 		req.ValueCurrency, req.ValueSource,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON,
-		req.Notes, id, uid, strings.TrimSpace(req.ArtistSort), strings.TrimSpace(req.ShelfLocation),
+		req.Notes, id, uid, strings.TrimSpace(req.ArtistSort), a.canonicalLocation(r.Context(), a.db, uid, req.ShelfLocation),
 	)
 
 	item, err := scanCollectionRow(row)
@@ -872,240 +891,6 @@ func (a *App) handlePortfolioStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
-func normalizeLocationPath(raw string) string {
-	raw = strings.ReplaceAll(raw, ">", "/")
-	parts := strings.Split(raw, "/")
-	clean := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if s := strings.TrimSpace(p); s != "" {
-			clean = append(clean, s)
-		}
-	}
-	return strings.Join(clean, " / ")
-}
-
-type LocationSummary struct {
-	Path       string `json:"path"`
-	Depth      int    `json:"depth"`
-	DirectCnt  int    `json:"direct_count"`
-	TotalCount int    `json:"total_count"`
-}
-
-func (a *App) loadCustomLocations(ctx context.Context, uid string) []string {
-	var raw []byte
-	if err := a.db.QueryRow(ctx, `SELECT COALESCE(custom_locations, '[]'::jsonb) FROM users WHERE id = $1`, uid).Scan(&raw); err != nil {
-		return []string{}
-	}
-	var locs []string
-	_ = json.Unmarshal(raw, &locs)
-	if locs == nil {
-		return []string{}
-	}
-	return locs
-}
-
-func (a *App) saveCustomLocations(ctx context.Context, uid string, locs []string) error {
-	seen := make(map[string]bool)
-	cleaned := make([]string, 0, len(locs))
-	for _, l := range locs {
-		norm := normalizeLocationPath(l)
-		if norm == "" {
-			continue
-		}
-		k := strings.ToLower(norm)
-		if !seen[k] {
-			seen[k] = true
-			cleaned = append(cleaned, norm)
-		}
-	}
-	b, _ := json.Marshal(cleaned)
-	_, err := a.db.Exec(ctx, `UPDATE users SET custom_locations = $1::jsonb, updated_at = NOW() WHERE id = $2`, string(b), uid)
-	return err
-}
-
-func (a *App) handleAddLocation(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	var req struct {
-		Path string `json:"path"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
-		return
-	}
-	norm := normalizeLocationPath(req.Path)
-	if norm == "" {
-		writeError(w, http.StatusBadRequest, "location_required", "Location name is required")
-		return
-	}
-	locs := a.loadCustomLocations(r.Context(), uid)
-	locs = append(locs, norm)
-	if err := a.saveCustomLocations(r.Context(), uid, locs); err != nil {
-		writeError(w, http.StatusInternalServerError, "location_save_failed", "Failed to save location")
-		return
-	}
-	updatedLocs := a.loadCustomLocations(r.Context(), uid)
-	writeJSON(w, http.StatusOK, map[string]any{"path": norm, "custom_locations": updatedLocs})
-}
-
-func (a *App) handleListLocations(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	rows, err := a.db.Query(r.Context(), `
-		SELECT COALESCE(shelf_location, ''), COUNT(*)
-		FROM collection_items
-		WHERE user_id = $1 AND TRIM(COALESCE(shelf_location, '')) <> ''
-		GROUP BY COALESCE(shelf_location, '')
-	`, uid)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "locations_load_failed", "Failed to load locations")
-		return
-	}
-	defer rows.Close()
-
-	byKey := make(map[string]*LocationSummary)
-	for rows.Next() {
-		var raw string
-		var cnt int
-		if rows.Scan(&raw, &cnt) != nil {
-			continue
-		}
-		norm := normalizeLocationPath(raw)
-		if norm == "" {
-			continue
-		}
-		segs := strings.Split(norm, " / ")
-		for i := range segs {
-			p := strings.Join(segs[:i+1], " / ")
-			k := strings.ToLower(p)
-			entry, ok := byKey[k]
-			if !ok {
-				entry = &LocationSummary{Path: p, Depth: i}
-				byKey[k] = entry
-			}
-			entry.TotalCount += cnt
-			if i == len(segs)-1 {
-				entry.DirectCnt += cnt
-			}
-		}
-	}
-
-	// Merge pre-created custom locations (even if 0 records are assigned yet)
-	for _, raw := range a.loadCustomLocations(r.Context(), uid) {
-		norm := normalizeLocationPath(raw)
-		if norm == "" {
-			continue
-		}
-		segs := strings.Split(norm, " / ")
-		for i := range segs {
-			p := strings.Join(segs[:i+1], " / ")
-			k := strings.ToLower(p)
-			if _, ok := byKey[k]; !ok {
-				byKey[k] = &LocationSummary{Path: p, Depth: i}
-			}
-		}
-	}
-
-	out := make([]LocationSummary, 0, len(byKey))
-	for _, v := range byKey {
-		out = append(out, *v)
-	}
-	// Sort alphabetically (case-insensitive) so parent precedes children naturally
-	for i := 0; i < len(out); i++ {
-		for j := i + 1; j < len(out); j++ {
-			if strings.ToLower(out[j].Path) < strings.ToLower(out[i].Path) {
-				out[i], out[j] = out[j], out[i]
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"locations": out})
-}
-
-func (a *App) handleRenameLocation(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	var req struct {
-		From string `json:"from"`
-		To   string `json:"to"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
-		return
-	}
-	fromNorm := normalizeLocationPath(req.From)
-	if fromNorm == "" {
-		writeError(w, http.StatusBadRequest, "source_location_required", "Source location is required")
-		return
-	}
-	toNorm := normalizeLocationPath(req.To)
-	fromLower := strings.ToLower(fromNorm)
-	prefixLower := fromLower + " / "
-
-	rows, err := a.db.Query(r.Context(), `
-		SELECT id, COALESCE(shelf_location, '')
-		FROM collection_items
-		WHERE user_id = $1 AND TRIM(COALESCE(shelf_location, '')) <> ''
-	`, uid)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "locations_load_failed", "Failed to query locations")
-		return
-	}
-	type upd struct {
-		id  string
-		loc string
-	}
-	var updates []upd
-	for rows.Next() {
-		var id, raw string
-		if rows.Scan(&id, &raw) != nil {
-			continue
-		}
-		norm := normalizeLocationPath(raw)
-		normLower := strings.ToLower(norm)
-		if normLower == fromLower {
-			updates = append(updates, upd{id: id, loc: toNorm})
-		} else if strings.HasPrefix(normLower, prefixLower) {
-			suffix := norm[len(fromNorm)+3:]
-			newLoc := ""
-			if toNorm != "" {
-				newLoc = toNorm + " / " + suffix
-			}
-			updates = append(updates, upd{id: id, loc: newLoc})
-		}
-	}
-	rows.Close()
-
-	updated := 0
-	for _, u := range updates {
-		if _, err := a.db.Exec(r.Context(), `
-			UPDATE collection_items SET shelf_location = $1, updated_at = NOW()
-			WHERE id = $2 AND user_id = $3
-		`, u.loc, u.id, uid); err == nil {
-			updated++
-		}
-	}
-
-	// Also update or prune matching entries in users.custom_locations
-	curCustom := a.loadCustomLocations(r.Context(), uid)
-	nextCustom := make([]string, 0, len(curCustom))
-	for _, raw := range curCustom {
-		norm := normalizeLocationPath(raw)
-		normLower := strings.ToLower(norm)
-		if normLower == fromLower {
-			if toNorm != "" {
-				nextCustom = append(nextCustom, toNorm)
-			}
-		} else if strings.HasPrefix(normLower, prefixLower) {
-			if toNorm != "" {
-				suffix := norm[len(fromNorm)+3:]
-				nextCustom = append(nextCustom, toNorm+" / "+suffix)
-			}
-		} else if norm != "" {
-			nextCustom = append(nextCustom, norm)
-		}
-	}
-	_ = a.saveCustomLocations(r.Context(), uid, nextCustom)
-
-	writeJSON(w, http.StatusOK, map[string]any{"updated": updated, "custom_locations": a.loadCustomLocations(r.Context(), uid)})
-}
-
 func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	var req struct {
@@ -1132,7 +917,7 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 
 	updated := 0
 	if req.ShelfLocation != nil {
-		norm := normalizeLocationPath(*req.ShelfLocation)
+		norm := a.canonicalLocation(r.Context(), a.db, uid, *req.ShelfLocation)
 		tag, err := a.db.Exec(r.Context(), `
 			UPDATE collection_items
 			SET shelf_location = $1, updated_at = NOW()
