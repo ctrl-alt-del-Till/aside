@@ -1,0 +1,153 @@
+package main
+
+import (
+	"net/http"
+	"time"
+)
+
+// Zugriffsklassen der API-Routen. TestRouteAccess fragt jede Route ohne
+// Anmeldung und mit fremdem Konto ab und scheitert bei Routen, die dort
+// nicht eingeordnet sind.
+type routeAccess string
+
+const (
+	accessPublic routeAccess = "public" // ohne Anmeldung erreichbar
+	accessAuth   routeAccess = "auth"   // Anmeldung nötig, nur eigene Daten
+	accessAdmin  routeAccess = "admin"  // Anmeldung und Admin-Rechte nötig
+)
+
+type routeInfo struct {
+	Pattern string
+	Access  routeAccess
+}
+
+type router struct {
+	a      *App
+	mux    *http.ServeMux
+	routes []routeInfo
+}
+
+func (rt *router) add(pattern string, access routeAccess, h http.HandlerFunc) {
+	rt.mux.HandleFunc(pattern, h)
+	rt.routes = append(rt.routes, routeInfo{Pattern: pattern, Access: access})
+}
+
+func (rt *router) public(pattern string, h http.HandlerFunc) { rt.add(pattern, accessPublic, h) }
+func (rt *router) auth(pattern string, h http.HandlerFunc) {
+	rt.add(pattern, accessAuth, rt.a.requireAuth(h))
+}
+func (rt *router) admin(pattern string, h http.HandlerFunc) {
+	rt.add(pattern, accessAdmin, rt.a.requireAdmin(h))
+}
+
+// routes baut den vollständigen Handler der App und liefert die Liste aller
+// API-Routen mit ihrer Zugriffsklasse.
+func (a *App) routes() (http.Handler, []routeInfo) {
+	rt := &router{a: a, mux: http.NewServeMux()}
+
+	rt.public("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "ok",
+			"time":   time.Now().UTC().Format(time.RFC3339),
+		})
+	})
+
+	// Je IP begrenzt (Schutz gegen Durchprobieren)
+	authLimiter := newIPRateLimiter(10, 10)
+
+	rt.public("POST /api/auth/register", authLimiter.wrap(a.handleRegister))
+	rt.public("POST /api/auth/login", authLimiter.wrap(a.handleLogin))
+	rt.public("POST /api/auth/logout", a.handleLogout)
+	rt.public("POST /api/auth/forgot-password", authLimiter.wrap(a.handleForgotPassword))
+	rt.public("POST /api/auth/reset-password", authLimiter.wrap(a.handleResetPassword))
+	rt.public("GET /api/auth/verify-email", a.handleVerifyEmail)
+	rt.auth("POST /api/auth/resend-verification", a.handleResendVerification)
+	rt.auth("POST /api/auth/request-email-change", a.handleRequestEmailChange)
+	rt.public("GET /api/auth/confirm-email-change", a.handleConfirmEmailChange)
+	rt.auth("GET /api/auth/me", a.handleMe)
+	rt.auth("PUT /api/auth/profile", a.handleUpdateProfile)
+	rt.auth("PUT /api/auth/password", a.handleChangePassword)
+	rt.auth("DELETE /api/auth/account", a.handleDeleteAccount)
+	rt.auth("GET /api/collection", a.handleListCollection)
+	rt.auth("POST /api/collection", a.handleCreateItem)
+	rt.auth("GET /api/collection/artists", a.handleListArtists)
+	rt.auth("PUT /api/collection/artist-sort", a.handleSetArtistSort)
+	rt.auth("GET /api/collection/locations", a.handleListLocations)
+	rt.auth("POST /api/collection/locations", a.handleAddLocation)
+	rt.auth("PUT /api/collection/locations/rename", a.handleRenameLocation)
+	rt.auth("POST /api/collection/bulk-update", a.handleBulkUpdateItems)
+	rt.auth("POST /api/collection/auto-detect-surnames", a.handleAutoDetectSurnames)
+	rt.auth("GET /api/collection/auto-detect-surnames-status", a.handleAutoDetectSurnamesStatus)
+	rt.auth("GET /api/collection/export", a.handleExportCollection)
+	rt.auth("GET /api/collection/{id}", a.handleGetItem)
+	rt.auth("PUT /api/collection/{id}", a.handleUpdateItem)
+	rt.auth("DELETE /api/collection/{id}", a.handleDeleteItem)
+	rt.auth("POST /api/collection/{id}/refresh-value", a.handleRefreshItemValue)
+	rt.auth("POST /api/collection/{id}/relink", a.handleRelinkItem)
+	rt.auth("POST /api/collection/{id}/spin", a.handleLogSpin)
+	rt.auth("GET /api/collection/{id}/photos", a.handleListPhotos)
+	rt.auth("POST /api/collection/{id}/photos", a.handleUploadPhoto)
+	rt.auth("GET /api/photos", a.handleListAllPhotos)
+	rt.auth("GET /api/photos/{photoId}", a.handleServePhoto)
+	rt.auth("PUT /api/photos/{photoId}", a.handleUpdatePhoto)
+	rt.auth("DELETE /api/photos/{photoId}", a.handleDeletePhoto)
+	rt.auth("GET /api/image-proxy", a.handleImageProxy)
+	rt.auth("GET /api/stats", a.handlePortfolioStats)
+	rt.auth("GET /api/backup/status", a.handleBackupStatus)
+	rt.auth("GET /api/backup/files", a.handleListBackups)
+	rt.auth("GET /api/backup/files/{name}", a.handleDownloadBackup)
+	rt.auth("POST /api/backup/restore/preview", a.handleRestorePreview)
+	rt.auth("POST /api/backup/restore", a.handleRestore)
+	rt.auth("GET /api/wantlist", a.handleListWantlist)
+	rt.auth("POST /api/wantlist", a.handleCreateWantlistItem)
+	rt.auth("PUT /api/wantlist/{id}", a.handleUpdateWantlistItem)
+	rt.auth("DELETE /api/wantlist/{id}", a.handleDeleteWantlistItem)
+	rt.auth("POST /api/wantlist/{id}/refresh-value", a.handleRefreshWantlistValue)
+	rt.auth("POST /api/wantlist/{id}/move-to-vault", a.handleMoveWantToVault)
+	rt.auth("POST /api/discogs/import-wantlist", a.handleDiscogsImportRemoved)
+	rt.auth("GET /api/playlists", a.handleListPlaylists)
+	rt.auth("POST /api/playlists", a.handleCreatePlaylist)
+	rt.auth("PUT /api/playlists/{id}", a.handleUpdatePlaylist)
+	rt.auth("DELETE /api/playlists/{id}", a.handleDeletePlaylist)
+	rt.auth("POST /api/playlists/{id}/items/{itemId}", a.handleAddPlaylistItem)
+	rt.auth("DELETE /api/playlists/{id}/items/{itemId}", a.handleRemovePlaylistItem)
+	rt.auth("GET /api/discogs/connect", a.handleDiscogsConnect)
+	rt.public("GET /api/discogs/callback", a.handleDiscogsCallback)
+	rt.auth("POST /api/discogs/disconnect", a.handleDiscogsDisconnect)
+	rt.auth("POST /api/discogs/import", a.handleDiscogsImportRemoved)
+	rt.auth("GET /api/discogs/sync/status", a.handleSyncStatus)
+	rt.auth("GET /api/discogs/sync/plan", a.handleSyncPlan)
+	rt.auth("POST /api/discogs/sync/preview", a.handleSyncPreview)
+	rt.auth("POST /api/discogs/sync/apply", a.handleSyncApply)
+	rt.auth("POST /api/discogs/sync/run", a.handleSyncRun)
+	rt.auth("POST /api/discogs/sync/decisions", a.handleSyncDecision)
+	rt.auth("PUT /api/discogs/field-map", a.handleSetFieldMap)
+	rt.auth("GET /api/trash", a.handleListTrash)
+	rt.auth("GET /api/discogs/releases/{id}", a.handleReleaseDetails)
+	rt.auth("GET /api/discogs/details/status", a.handleReleaseDetailStatus)
+	rt.auth("PUT /api/discogs/details/pause", a.handleReleaseDetailPause)
+	rt.auth("PUT /api/collection/{id}/discogs-status", a.handleSetDiscogsStatus)
+	rt.auth("POST /api/trash/{id}/restore", a.handleRestoreTrash)
+	rt.auth("GET /api/discogs/push-preview", a.handleDiscogsPushPreview)
+	rt.auth("POST /api/discogs/push", a.handleDiscogsImportRemoved)
+	rt.auth("GET /api/discogs/push-status", a.handleDiscogsPushStatus)
+	rt.auth("POST /api/discogs/sync-conditions", a.handleDiscogsImportRemoved)
+	rt.auth("GET /api/discogs/sync-conditions-status", a.handleDiscogsSyncConditionsStatus)
+	rt.auth("POST /api/discogs/refresh-all", a.handleDiscogsImportRemoved)
+	rt.auth("GET /api/discogs/refresh-status", a.handleDiscogsRefreshStatus)
+	rt.auth("GET /api/discogs/collection-value", a.handleDiscogsCollectionValue)
+	rt.auth("GET /api/discogs/audit", a.handleDiscogsAudit)
+	rt.auth("GET /api/lookup/search", a.handleLookupSearch)
+	rt.auth("GET /api/lookup/discogs/{id}", a.handleLookupDiscogsRelease)
+	rt.auth("GET /api/lookup/musicbrainz/{mbid}", a.handleLookupMusicBrainzRelease)
+	rt.admin("GET /api/admin/users", a.handleAdminListUsers)
+	rt.admin("POST /api/admin/users/{id}/reset-password", a.handleAdminResetPassword)
+	rt.admin("POST /api/admin/users/{id}/disconnect-discogs", a.handleAdminDisconnectDiscogs)
+	rt.admin("PUT /api/admin/users/{id}/role", a.handleAdminSetRole)
+	rt.admin("DELETE /api/admin/users/{id}", a.handleAdminDeleteUser)
+
+	if a.cfg.StaticDir != "" {
+		rt.mux.Handle("/", a.spaHandler(a.cfg.StaticDir))
+	}
+	return gzipMiddleware(rt.mux), rt.routes
+}
