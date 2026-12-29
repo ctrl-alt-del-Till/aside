@@ -523,11 +523,6 @@ func (a *App) handleSetFieldMap(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"field_map": clean})
 }
 
-// handleDiscogsImportRemoved: alte Import-, Push- und Zustandsabgleich-Endpunkte.
-func (a *App) handleDiscogsImportRemoved(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusGone, "endpoint_disabled", "Abgeschaltet: ersetzt durch den Discogs-Abgleich in den Einstellungen.")
-}
-
 // --- Papierkorb ---
 
 func (a *App) handleListTrash(w http.ResponseWriter, r *http.Request) {

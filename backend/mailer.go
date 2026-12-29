@@ -53,7 +53,7 @@ func (a *App) sendEmail(toEmail, subject, textBody, htmlBody string) error {
 	port := a.cfg.SMTPPort
 	addr := net.JoinHostPort(host, port)
 
-	boundary := "vv-boundary-" + randomNonce()
+	boundary := "aside-boundary-" + randomHex(12)
 	fromHeader := fmt.Sprintf("%s <%s>", a.cfg.SMTPFromName, a.cfg.SMTPFromEmail)
 
 	var sb strings.Builder
@@ -152,7 +152,26 @@ func (a *App) sendWelcomeEmailAsync(userID, toEmail, username, lang string) {
 		verifyURL := a.cfg.AppBaseURL + "/api/auth/verify-email?token=" + tok
 		m := welcomeMail(lang, username, verifyURL)
 		if err := a.sendEmail(toEmail, m.Subject, m.Plain, m.html(verifyURL)); err != nil {
-			log.Printf("Welcome email send failed to %s: %v", toEmail, err)
+			log.Printf("Willkommensmail nicht gesendet (Konto %s): %s", userID, scrubAddress(err, toEmail))
 		}
 	}()
+}
+
+// randomHex: n zufällige Bytes als Hex-Text.
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// scrubAddress entfernt die Empfängeradresse aus einer Fehlermeldung des
+// Mailservers, damit sie nicht im Log steht.
+func scrubAddress(err error, addr string) string {
+	if err == nil {
+		return ""
+	}
+	if addr == "" {
+		return err.Error()
+	}
+	return strings.ReplaceAll(err.Error(), addr, "<Adresse>")
 }

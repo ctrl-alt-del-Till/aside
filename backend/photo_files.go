@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -87,6 +89,7 @@ func (a *App) servePhotoFile(w http.ResponseWriter, r *http.Request, uid, photoI
 	defer f.Close()
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", mediaCSP)
 	http.ServeContent(w, r, name, st.ModTime(), f)
 }
 
@@ -130,4 +133,20 @@ func stripForeignPlaylistItems(ctx context.Context, db dbConn, uid string) error
 			SELECT 1 FROM jsonb_array_elements(p.item_ids) e(v)
 			JOIN collection_items c ON c.id::text = e.v #>> '{}' AND c.user_id <> p.user_id)`, uid)
 	return err
+}
+
+// removeUserFiles löscht Fotos und Sicherungen eines gelöschten Kontos.
+func (a *App) removeUserFiles(uid string) {
+	uid = strings.ToLower(uid)
+	if !uuidRe.MatchString(uid) {
+		return
+	}
+	for _, dir := range []string{a.cfg.UploadsDir, a.cfg.BackupDir} {
+		if dir == "" {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, uid)); err != nil {
+			log.Printf("Dateien des gelöschten Kontos %s nicht entfernt: %v", uid, err)
+		}
+	}
 }

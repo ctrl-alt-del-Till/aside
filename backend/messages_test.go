@@ -123,11 +123,12 @@ func TestErrorResponseHasCode(t *testing.T) {
 		t.Fatalf("Ursache fehlt: %+v", body.Params)
 	}
 
+	// Fehler ohne Code: nur der Ersatzcode geht an den Browser, der interne
+	// Text bleibt im Log.
 	rec = httptest.NewRecorder()
 	writeErrorErr(rec, 500, "internal", os.ErrClosed)
-	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	if body.Code != "internal" || body.Error != os.ErrClosed.Error() {
-		t.Fatalf("Ersatzcode fehlt: %+v", body)
+	if strings.Contains(rec.Body.String(), os.ErrClosed.Error()) || !strings.Contains(rec.Body.String(), `"code":"internal"`) {
+		t.Fatalf("Ersatzcode fehlt oder interner Text sichtbar: %s", rec.Body.String())
 	}
 }
 

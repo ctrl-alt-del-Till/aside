@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -124,6 +125,20 @@ func normalizeOptionalCondition(c string) string {
 	}
 }
 
+// safeDiscogsURL: Links auf Discogs nur über https://www.discogs.com/ oder
+// https://discogs.com/, alles andere (etwa javascript:) wird leer.
+func safeDiscogsURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return ""
+	}
+	switch strings.ToLower(u.Host) {
+	case "www.discogs.com", "discogs.com":
+		return u.String()
+	}
+	return ""
+}
+
 func normalizeCondition(c string) string {
 	if norm := normalizeOptionalCondition(c); norm != "" {
 		return norm
@@ -188,6 +203,7 @@ func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 	item.DiscogsFields = map[string]string{}
 	_ = json.Unmarshal(discogsFieldsJSON, &item.DiscogsFields)
 	computeProfitLoss(&item)
+	item.DiscogsURL = safeDiscogsURL(item.DiscogsURL)
 	return &item, nil
 }
 
@@ -519,7 +535,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		req.CatalogNumber, req.MatrixRunout, req.Barcode, req.Country,
 		req.DiscCount, strings.TrimSpace(req.VinylSize), strings.TrimSpace(req.ReleaseFormat), strings.TrimSpace(req.RPM), req.FormatDetails,
 		genresJSON, stylesJSON, tracklistJSON, req.CoverURL, req.ThumbURL,
-		req.DiscogsReleaseID, req.DiscogsMasterID, req.DiscogsURL,
+		req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
 		req.MediaCondition, req.SleeveCondition,
 		req.PurchasePrice, req.PurchaseCurrency, purchaseDate, req.PurchaseSource,
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,
@@ -663,7 +679,7 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		req.CatalogNumber, req.MatrixRunout, req.Barcode, req.Country,
 		req.DiscCount, strings.TrimSpace(req.VinylSize), strings.TrimSpace(req.ReleaseFormat), strings.TrimSpace(req.RPM), req.FormatDetails,
 		genresJSON, stylesJSON, tracklistJSON, req.CoverURL, req.ThumbURL,
-		req.DiscogsReleaseID, req.DiscogsMasterID, req.DiscogsURL,
+		req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
 		req.MediaCondition, req.SleeveCondition,
 		req.PurchasePrice, req.PurchaseCurrency, purchaseDate, req.PurchaseSource,
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,

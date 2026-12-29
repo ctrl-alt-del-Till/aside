@@ -16,6 +16,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:18092',
     trace: 'retain-on-failure',
+    // Kamera für den Scanner: Chromium liefert ein Testbild statt einer echten Kamera.
+    permissions: ['camera'],
+    launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
   },
   // Je Breite beide Sprachen: eigenes Konto mit Sprache im Konto, passende Browsersprache.
   projects: (['de', 'en'] as const).flatMap((lang) => [

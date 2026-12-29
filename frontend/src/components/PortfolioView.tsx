@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Disc3, Download, FileText, LayoutGrid, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react'
+import { Disc3, Download, FileText, LayoutGrid } from 'lucide-react'
 import { api, saveFile } from '../api'
-import { features } from '../features'
 import { formatBadge, formatMoney, type CollectionItem, type PortfolioStats } from '../types'
 import { CoverWallModal } from './CoverWallModal'
 import { fmtDate, getLocale, t } from '../i18n'
@@ -20,9 +19,6 @@ interface Props {
   items: CollectionItem[]
   ownerName: string
   customFolders?: string[]
-  discogsConnected: boolean
-  refreshStatus: RefreshStatus | null
-  onRefreshAll: () => void
   onSelectRecord: (item: CollectionItem) => void
 }
 
@@ -35,7 +31,7 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
-export function PortfolioView({ stats, items, ownerName, customFolders = [], discogsConnected, refreshStatus, onRefreshAll, onSelectRecord }: Props) {
+export function PortfolioView({ stats, items, ownerName, customFolders = [], onSelectRecord }: Props) {
   const [coverWallOpen, setCoverWallOpen] = useState(false)
 
   const insights = useMemo(() => {
@@ -140,7 +136,7 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
 </head>
 <body>
   <div class="no-print">
-    <button class="print-btn" onclick="window.print()">${escapeHtml(t('ins.print'))}</button>
+    <button class="print-btn" type="button">${escapeHtml(t('ins.print'))}</button>
   </div>
   <header>
     <div>
@@ -204,10 +200,10 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
     win.document.open()
     win.document.write(html)
     win.document.close()
+    // Kein Inline-Skript im Bericht (Content-Security-Policy): Knopf von hier aus belegen.
+    win.document.querySelector('.print-btn')?.addEventListener('click', () => win.print())
     setTimeout(() => win.print(), 250)
   }
-
-  const plPos = stats.total_profit_loss >= 0
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -219,18 +215,6 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {features.legacyDiscogsSync && discogsConnected && (
-            <button
-              className="btn btn-primary btn-sm"
-              disabled={Boolean(refreshStatus?.running)}
-              onClick={onRefreshAll}
-            >
-              <RefreshCw size={15} />
-              {refreshStatus?.running
-                ? `Syncing ${refreshStatus.processed} / ${refreshStatus.total}…`
-                : 'Sync Prices & Tracklists'}
-            </button>
-          )}
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => setCoverWallOpen(true)}
@@ -262,69 +246,14 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
         </div>
       </div>
 
-      {refreshStatus?.running && (
-        <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
-            <span>
-              Updating valuations from Discogs… ({refreshStatus.processed} / {refreshStatus.total})
-            </span>
-            <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-              {refreshStatus.updated} updated
-            </span>
-          </div>
-          <div style={{ height: 6, background: 'var(--bg-input)', borderRadius: 999, overflow: 'hidden' }}>
-            <div
-              style={{
-                height: '100%',
-                width: `${refreshStatus.total > 0 ? Math.round((refreshStatus.processed / refreshStatus.total) * 100) : 0}%`,
-                background: 'linear-gradient(90deg, #f59e0b, #ea580c)',
-                transition: 'width 0.3s ease',
-              }}
-            />
-          </div>
-          {refreshStatus.last_item && (
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-              Latest: {refreshStatus.last_item}
-            </div>
-          )}
-        </div>
-      )}
 
       <div className="stats-grid">
-        {features.profitLoss && (
-        <div className="stat-card">
-          <div className="stat-label">Total Spent</div>
-          <div className="stat-value">{formatMoney(stats.total_invested, stats.currency)}</div>
-        </div>
-        )}
         <div className="stat-card">
           <div className="stat-label">{t('stats.marketValue')}</div>
           <div className="stat-value" style={{ color: 'var(--accent)' }}>
             {formatMoney(stats.total_estimated_value, stats.currency)}
           </div>
         </div>
-        {features.profitLoss && (
-        <div className="stat-card">
-          <div className="stat-label">Net Profit / Loss</div>
-          <div
-            className="stat-value"
-            style={{ color: plPos ? 'var(--green)' : '#f87171', display: 'flex', alignItems: 'center', gap: 6 }}
-          >
-            {plPos ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
-            {plPos ? '+' : ''}
-            {formatMoney(stats.total_profit_loss, stats.currency)}
-          </div>
-        </div>
-        )}
-        {features.profitLoss && (
-        <div className="stat-card">
-          <div className="stat-label">Return %</div>
-          <div className="stat-value" style={{ color: plPos ? 'var(--green)' : '#f87171' }}>
-            {plPos ? '+' : ''}
-            {stats.total_profit_loss_pct.toFixed(1)}%
-          </div>
-        </div>
-        )}
       </div>
 
       <div className="card">
@@ -388,47 +317,6 @@ export function PortfolioView({ stats, items, ownerName, customFolders = [], dis
           )}
         </div>
 
-        {features.profitLoss && (
-        <div className="card">
-          <h3 style={{ fontSize: '0.96rem', fontWeight: 700, marginBottom: 12 }}>Top Gainers</h3>
-          {stats.top_gainers.length === 0 ? (
-            <p style={{ color: 'var(--text-dim)', fontSize: '0.86rem' }}>
-              Add both purchase price and valuation to see P&amp;L leaders.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {stats.top_gainers.map((it) => {
-                const pos = (it.profit_loss ?? 0) >= 0
-                return (
-                  <button
-                    key={it.id}
-                    type="button"
-                    className="record-row"
-                    style={{ background: 'var(--bg-input)' }}
-                    onClick={() => onSelectRecord(it)}
-                  >
-                    <div className="record-row-thumb" style={{ width: 42, height: 42 }}>
-                      {it.thumb_url || it.cover_url ? (
-                        <img src={it.thumb_url || it.cover_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <Disc3 size={20} color="#6b7280" />
-                      )}
-                    </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="record-title">{it.title}</div>
-                      <div className="record-artist">{it.artist}</div>
-                    </div>
-                    <span className={`pl-badge ${pos ? 'pl-pos' : 'pl-neg'}`}>
-                      {pos ? '+' : ''}
-                      {formatMoney(it.profit_loss, it.value_currency)}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
-        )}
       </div>
 
       {/* Collection Insights: Listening Progress + Decade Breakdown */}

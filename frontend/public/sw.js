@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinylvault-shell-v2';
+const CACHE_NAME = 'vinylvault-shell-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -19,6 +19,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
+  // Fremde Adressen (z. B. Cover von i.discogs.com) nie anfassen: Der Browser
+  // lädt sie selbst. Ein fetch() aus dem Service Worker fiele unter
+  // connect-src 'self' der CSP und würde blockiert.
+  if (url.origin !== self.location.origin) {
+    return;
+  }
   // Always bypass cache for API calls and non-GET requests
   if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) {
     return;
@@ -35,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        if (res && res.status === 200 && url.origin === self.location.origin) {
+        if (res && res.status === 200) {
           const ct = res.headers.get('content-type') || '';
           // Guard against caching HTML fallback under JS/CSS URLs
           if (!(url.pathname.startsWith('/assets/') && ct.includes('text/html'))) {

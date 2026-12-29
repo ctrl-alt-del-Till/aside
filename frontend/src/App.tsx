@@ -21,58 +21,29 @@ import {
   Shuffle,
   SlidersHorizontal,
   Sparkles,
-  Tag,
   TrendingUp,
   X,
 } from 'lucide-react'
 import { api } from './api'
-import { formatBadge, formatMoney, getDemandInfo, variantLabel, type CollectionItem, type DemandTier, type Playlist, type PortfolioStats, type User, type WantlistItem } from './types'
+import { formatBadge, formatMoney, variantLabel, type CollectionItem, type Playlist, type PortfolioStats, type User, type WantlistItem } from './types'
 import { applyVaultFilter, countDrawerFilters, EMPTY_FILTER, extractFilterFacets, type VaultFilter } from './filters'
 import { AuthView } from './components/AuthView'
 import { AddRecordModal } from './components/AddRecordModal'
 import { RecordDetailModal } from './components/RecordDetailModal'
-import { PortfolioView, type RefreshStatus } from './components/PortfolioView'
+import { PortfolioView } from './components/PortfolioView'
 import { SettingsView } from './components/SettingsView'
 import { AdminView } from './components/AdminView'
-import { PublicCollectionView } from './components/PublicCollectionView'
-import { PublicForSaleView } from './components/PublicForSaleView'
-import { VaultQuizModal } from './components/VaultQuizModal'
 import { CoverWallModal } from './components/CoverWallModal'
 import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
-import { features } from './features'
 import { albumKey, discogsStatusLabel, groupByAlbum, groupSummary, locationsText, versionLabel } from './versions'
 import { getLocale, isLocale, setLocale, t, tp, useI18n } from './i18n'
 import { DiscogsDataNotice } from './components/DiscogsAttribution'
 
 type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
 
-function getPublicShareSlug(): string | null {
-  if (typeof window === 'undefined') return null
-  const m = window.location.pathname.match(/^\/share\/([^/]+)\/?$/)
-  return m ? decodeURIComponent(m[1]) : null
-}
-
-function getForSaleRoute(): { slug: string; itemId: string | null } | null {
-  if (typeof window === 'undefined') return null
-  const m = window.location.pathname.match(/^\/for-sale\/([^/]+)\/?$/)
-  if (!m) return null
-  const sp = new URLSearchParams(window.location.search)
-  return { slug: decodeURIComponent(m[1]), itemId: sp.get('item') }
-}
-
 export function App() {
-  // Öffentliche Seiten sind ausgeblendet (CLAUDE.md, Phase 2c und 6)
-  const publicSlug = features.publicPages ? getPublicShareSlug() : null
-  if (publicSlug) {
-    return <PublicCollectionView slug={publicSlug} />
-  }
-  const forSale = features.publicPages && features.sale ? getForSaleRoute() : null
-  if (forSale) {
-    return <PublicForSaleView slug={forSale.slug} initialItemId={forSale.itemId} />
-  }
-
   return <AuthenticatedApp />
 }
 
@@ -123,7 +94,6 @@ function AuthenticatedApp() {
   useI18n()
   const [initialPrefs] = useState(loadPrefs)
   const [user, setUser] = useState<User | null>(null)
-  const [discogsOAuthConfigured, setDiscogsOAuthConfigured] = useState(false)
   const [booting, setBooting] = useState(true)
 
   const [activeTab, setActiveTab] = useState<ViewTab>('collection')
@@ -149,8 +119,6 @@ function AuthenticatedApp() {
   const [signedOnly, setSignedOnly] = useState(initialPrefs.signedOnly)
   const [duplicatesOnly, setDuplicatesOnly] = useState(false)
   const [neverSpunOnly, setNeverSpunOnly] = useState(false)
-  const [forSaleOnly, setForSaleOnly] = useState(false)
-  const [demandFilter, setDemandFilter] = useState<'all' | DemandTier>('all')
   const [locationFilter, setLocationFilter] = useState<string>('all')
   const [artistFilter, setArtistFilter] = useState<string>('all')
   const [labelFilter, setLabelFilter] = useState<string>('all')
@@ -193,23 +161,19 @@ function AuthenticatedApp() {
   const [selectedItem, setSelectedItem] = useState<CollectionItem | null>(null)
   const [openSelectedInEdit, setOpenSelectedInEdit] = useState(false)
   const [stackChooser, setStackChooser] = useState<CollectionItem[] | null>(null)
-  const [quizOpen, setQuizOpen] = useState(false)
-  // Das Quiz braucht Tracklists: beim Öffnen die vollständige Liste laden
-  const [quizItems, setQuizItems] = useState<CollectionItem[] | null>(null)
-  useEffect(() => {
-    if (!quizOpen) return
-    api
-      .listCollection({})
-      .then((res) => setQuizItems(res.items || []))
-      .catch(() => setQuizItems(null))
-  }, [quizOpen])
   const [coverWallOpen, setCoverWallOpen] = useState(false)
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
-  const [refreshStatus, setRefreshStatus] = useState<RefreshStatus | null>(null)
   const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null)
+  // Token zum Zurücksetzen einmal lesen und sofort aus der Adresszeile
+  // entfernen (Verlauf, Lesezeichen, Weitergabe).
   const [resetToken, setResetToken] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search)
-    return params.get('reset_token')
+    const url = new URL(window.location.href)
+    const tok = url.searchParams.get('reset_token')
+    if (tok) {
+      url.searchParams.delete('reset_token')
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+    }
+    return tok
   })
   const [toast, setToast] = useState<string | null>(null)
 
@@ -292,7 +256,7 @@ function AuthenticatedApp() {
   }, [allItems, items])
   const filterCounts = useMemo(() => {
     const source = allItems.length > 0 ? allItems : items
-    const counts = { all: source.length, vinyl: 0, cd: 0, cassette: 0, other: 0, signed: 0, neverSpun: 0, forSale: 0 }
+    const counts = { all: source.length, vinyl: 0, cd: 0, cassette: 0, other: 0, signed: 0, neverSpun: 0 }
     for (const it of source) {
       if (it.media_type === 'vinyl') counts.vinyl++
       else if (it.media_type === 'cd') counts.cd++
@@ -300,13 +264,6 @@ function AuthenticatedApp() {
       else counts.other++
       if (it.is_signed) counts.signed++
       if (!it.play_count || it.play_count === 0) counts.neverSpun++
-      if (
-        it.discogs_listing_status === 'For Sale' ||
-        it.discogs_listing_status === 'Draft' ||
-        (it.folders || []).some((c) => c.trim().toLowerCase() === 'for sale')
-      ) {
-        counts.forSale++
-      }
     }
     return counts
   }, [allItems, items])
@@ -326,14 +283,12 @@ function AuthenticatedApp() {
       label: labelFilter,
       country: countryFilter,
       decade: decadeFilter,
-      demand: demandFilter,
       minGrade: minGradeFilter,
       location: locationFilter,
       circles: selectedCircles,
       circleMatchMode,
       signedOnly,
       neverSpunOnly,
-      forSaleOnly,
       duplicatesOnly,
     }),
     [
@@ -345,14 +300,12 @@ function AuthenticatedApp() {
       labelFilter,
       countryFilter,
       decadeFilter,
-      demandFilter,
       minGradeFilter,
       locationFilter,
       selectedCircles,
       circleMatchMode,
       signedOnly,
       neverSpunOnly,
-      forSaleOnly,
       duplicatesOnly,
     ]
   )
@@ -432,8 +385,6 @@ function AuthenticatedApp() {
     setSignedOnly(false)
     setDuplicatesOnly(false)
     setNeverSpunOnly(false)
-    setForSaleOnly(false)
-    setDemandFilter('all')
     setLocationFilter('all')
     setSelectedCircles([])
     setActivePlaylistId(null)
@@ -527,7 +478,6 @@ function AuthenticatedApp() {
       .me()
       .then((res) => {
         setUser(res.user)
-        setDiscogsOAuthConfigured(res.discogs_oauth_configured)
       })
       .catch(() => setUser(null))
       .finally(() => setBooting(false))
@@ -549,22 +499,11 @@ function AuthenticatedApp() {
     }
   }, [userId, userLocale])
 
-  // Handle Discogs OAuth & Email verification/change redirect toasts
+  // Hinweise nach Bestätigungslinks aus E-Mails
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    const d = params.get('discogs')
     const notice = params.get('notice')
-    if (d) {
-      if (d === 'connected') {
-        notify(t('app.discogsConnected'))
-        setActiveTab('settings')
-      } else if (d === 'cancelled') {
-        notify(t('app.discogsCancelled'))
-      } else {
-        notify(t('app.discogsFailed'))
-      }
-      window.history.replaceState({}, '', '/')
-    } else if (notice) {
+    if (notice) {
       if (notice === 'email_verified') {
         notify(t('app.emailConfirmed'))
       } else if (notice === 'email_changed') {
@@ -611,38 +550,6 @@ function AuthenticatedApp() {
     loadWantlist()
     loadPlaylists()
   }, [user, loadStats, loadWantlist, loadPlaylists])
-
-  const startRefreshAll = useCallback(async () => {
-    try {
-      const st = await api.discogsRefreshAll()
-      setRefreshStatus(st)
-      if (st.total === 0) {
-        notify(t('app.refreshNone'))
-      } else {
-        notify(t('app.refreshStarted', { n: st.total }))
-      }
-    } catch (err) {
-      notify(err instanceof Error ? err.message : t('app.refreshFailed'))
-    }
-  }, [notify])
-
-  useEffect(() => {
-    if (!refreshStatus?.running) return
-    const timer = window.setInterval(async () => {
-      try {
-        const st = await api.discogsRefreshStatus()
-        setRefreshStatus(st)
-        if (!st.running) {
-          loadCollection()
-          loadStats()
-          notify(t('app.refreshDone', { updated: st.updated, total: st.total }))
-        }
-      } catch {
-        // ignore transient poll errors
-      }
-    }, 1500)
-    return () => window.clearInterval(timer)
-  }, [refreshStatus?.running, loadCollection, loadStats, notify])
 
   if (booting) {
     return (
@@ -711,14 +618,6 @@ function AuthenticatedApp() {
         >
           <TrendingUp size={18} /> {t('nav.stats')}
         </button>
-        {features.quiz && (allItems.length >= 4 || items.length >= 4) && (
-          <button
-            className="nav-item"
-            onClick={() => setQuizOpen(true)}
-          >
-            <Sparkles size={18} /> {t('nav.quiz')}
-          </button>
-        )}
         {(allItems.length > 0 || items.length > 0) && (
           <button
             className="nav-item"
@@ -760,16 +659,6 @@ function AuthenticatedApp() {
             {t('app.name')}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {features.quiz && (allItems.length >= 4 || items.length >= 4) && (
-              <button
-                className="pill"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 10px', fontSize: '0.78rem' }}
-                onClick={() => setQuizOpen(true)}
-                title={t('nav.quiz')}
-              >
-                <Sparkles size={13} /> {t('nav.quiz')}
-              </button>
-            )}
             {user.is_admin && (
               <button
                 className={`pill ${activeTab === 'admin' ? 'active' : ''}`}
@@ -1076,8 +965,6 @@ function AuthenticatedApp() {
                       <option value="year_desc">{t('sort.year_desc')}</option>
                       <option value="year_asc">{t('sort.year_asc')}</option>
                       <option value="value_desc">{t('sort.value_desc')}</option>
-                      {features.demand && <option value="demand_desc">{t('sort.demand_desc')}</option>}
-                      {features.profitLoss && <option value="pl_desc">{t('sort.pl_desc')}</option>}
                       <option value="played_desc">{t('sort.played_desc')}</option>
                       <option value="plays_desc">{t('sort.plays_desc')}</option>
                     </select>
@@ -1171,12 +1058,6 @@ function AuthenticatedApp() {
                 }
                 if (minGradeFilter !== 'all')
                   chips.push({ key: 'grade', label: t('chip.grade', { v: minGradeFilter }), onRemove: () => setMinGradeFilter('all') })
-                if (demandFilter !== 'all')
-                  chips.push({
-                    key: 'demand',
-                    label: t('chip.demand', { v: demandFilter[0].toUpperCase() + demandFilter.slice(1) }),
-                    onRemove: () => setDemandFilter('all'),
-                  })
                 if (locationFilter !== 'all')
                   chips.push({
                     key: 'loc',
@@ -1187,8 +1068,6 @@ function AuthenticatedApp() {
                   chips.push({ key: 'signed', label: t('filters.signed'), onRemove: () => setSignedOnly(false) })
                 if (neverSpunOnly)
                   chips.push({ key: 'unspun', label: t('filters.neverSpun'), onRemove: () => setNeverSpunOnly(false) })
-                if (forSaleOnly)
-                  chips.push({ key: 'forsale', label: t('filters.forSale'), onRemove: () => setForSaleOnly(false) })
                 if (duplicatesOnly)
                   chips.push({ key: 'dups', label: t('filters.duplicates'), onRemove: () => setDuplicatesOnly(false) })
                 for (const c of selectedCircles) {
@@ -1506,90 +1385,6 @@ function AuthenticatedApp() {
                       {t('filters.status')}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      {(() => {
-                        const dCounts = facets.demandCounts
-                        const totalWithDemand =
-                          dCounts.grail + dCounts.sought + dCounts.steady + dCounts.common
-                        if (!features.demand || totalWithDemand === 0) return null
-                        const tiers: Array<{
-                          key: DemandTier
-                          label: string
-                          color: string
-                          bg: string
-                          border: string
-                        }> = [
-                          {
-                            key: 'grail',
-                            label: 'Grail',
-                            color: '#fef08a',
-                            bg: 'linear-gradient(135deg, rgba(250, 204, 21, 0.26), rgba(245, 158, 11, 0.16))',
-                            border: 'rgba(250, 204, 21, 0.72)',
-                          },
-                          {
-                            key: 'sought',
-                            label: 'Sought',
-                            color: '#7dd3fc',
-                            bg: 'rgba(56, 189, 248, 0.18)',
-                            border: 'rgba(56, 189, 248, 0.52)',
-                          },
-                          {
-                            key: 'steady',
-                            label: 'Steady',
-                            color: '#6ee7b7',
-                            bg: 'rgba(16, 185, 129, 0.15)',
-                            border: 'rgba(52, 211, 153, 0.44)',
-                          },
-                          {
-                            key: 'common',
-                            label: 'Common',
-                            color: '#cbd5e1',
-                            bg: 'rgba(148, 163, 184, 0.14)',
-                            border: 'rgba(148, 163, 184, 0.38)',
-                          },
-                        ]
-                        return (
-                          <>
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginRight: 2 }}>
-                              Demand:
-                            </span>
-                            <button
-                              type="button"
-                              className={`pill ${demandFilter === 'all' ? 'active' : ''}`}
-                              style={{ padding: '4px 10px', fontSize: '0.76rem' }}
-                              onClick={() => setDemandFilter('all')}
-                            >
-                              All
-                            </button>
-                            {tiers.map((t) => {
-                              const active = demandFilter === t.key
-                              return (
-                                <button
-                                  key={t.key}
-                                  type="button"
-                                  className="pill"
-                                  style={{
-                                    padding: '4px 10px',
-                                    fontSize: '0.76rem',
-                                    ...(active
-                                      ? {
-                                          background: t.bg,
-                                          borderColor: t.border,
-                                          color: t.color,
-                                          fontWeight: 700,
-                                        }
-                                      : {}),
-                                  }}
-                                  onClick={() => setDemandFilter(active ? 'all' : t.key)}
-                                >
-                                  {t.label}{' '}
-                                  <span style={{ opacity: 0.72, marginLeft: 2 }}>{dCounts[t.key]}</span>
-                                </button>
-                              )
-                            })}
-                            <span className="pill-divider" aria-hidden="true" />
-                          </>
-                        )
-                      })()}
 
                       <button
                         type="button"
@@ -1615,17 +1410,6 @@ function AuthenticatedApp() {
                         </button>
                       )}
 
-                      {features.sale && filterCounts.forSale > 0 && (
-                        <button
-                          type="button"
-                          className={`pill ${forSaleOnly ? 'active' : ''}`}
-                          style={{ padding: '4px 10px', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                          onClick={() => setForSaleOnly((v) => !v)}
-                        >
-                          <Tag size={12} /> {t('filters.forSale')}
-                          <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{filterCounts.forSale}</span>
-                        </button>
-                      )}
 
                       {dupCount > 0 && (
                         <button
@@ -1783,7 +1567,6 @@ function AuthenticatedApp() {
                 {stackedGridGroups.slice(0, renderLimit).map((group) => {
                   const it = group[0]
                   const isStack = group.length > 1
-                  const plPos = (it.profit_loss ?? 0) >= 0
                   const anySigned = group.some((g) => g.is_signed)
                   const totalValue = group.reduce((acc, g) => acc + (g.estimated_value ?? 0), 0)
                   const hasAnyValue = group.some((g) => g.estimated_value !== undefined)
@@ -1860,47 +1643,6 @@ function AuthenticatedApp() {
                                 </span>
                               )
                             })()}
-                            {(() => {
-                              const rank: Record<DemandTier, number> = { grail: 4, sought: 3, steady: 2, common: 1 }
-                              let best = features.demand ? getDemandInfo(it.community_want, it.community_have) : null
-                              let mixed = false
-                              if (isStack) {
-                                const tiers = new Set<string>()
-                                for (const c of group) {
-                                  const d = getDemandInfo(c.community_want, c.community_have)
-                                  if (!d) continue
-                                  tiers.add(d.tier)
-                                  if (!best || rank[d.tier] > rank[best.tier] || (rank[d.tier] === rank[best.tier] && d.ratio > best.ratio)) {
-                                    best = d
-                                  }
-                                }
-                                mixed = tiers.size > 1
-                              }
-                              if (!best) return null
-                              return (
-                                <span
-                                  title={
-                                    mixed
-                                      ? `${best.label} (${best.want}W · ${best.have}H)`
-                                      : `${best.label} (${best.want}W · ${best.have}H)`
-                                  }
-                                  style={{
-                                    background: best.bg,
-                                    border: `1px solid ${best.border}`,
-                                    color: best.color,
-                                    fontSize: '0.62rem',
-                                    fontWeight: 800,
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.02em',
-                                    padding: '1px 5px',
-                                    borderRadius: 5,
-                                    lineHeight: 1.2,
-                                  }}
-                                >
-                                  {best.label}
-                                </span>
-                              )
-                            })()}
                           </span>
                           {isStack ? (
                             hasAnyValue ? (
@@ -1910,11 +1652,6 @@ function AuthenticatedApp() {
                             ) : (
                               <span>{tp('collection.items', group.length)}</span>
                             )
-                          ) : features.profitLoss && it.profit_loss !== undefined ? (
-                            <span className={`pl-badge ${plPos ? 'pl-pos' : 'pl-neg'}`}>
-                              {plPos ? '+' : ''}
-                              {formatMoney(it.profit_loss, it.value_currency)}
-                            </span>
                           ) : it.estimated_value !== undefined ? (
                             <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
                               {formatMoney(it.estimated_value, it.value_currency)}
@@ -1980,7 +1717,6 @@ function AuthenticatedApp() {
                     )
                   }
                   const it = group[0]
-                  const plPos = (it.profit_loss ?? 0) >= 0
                   const dup = dupMap.get(it.id)
                   return (
                     <button key={it.id} className="record-row" onClick={() => setSelectedItem(it)}>
@@ -1999,29 +1735,6 @@ function AuthenticatedApp() {
                               <PenTool size={10} /> {t('filters.signed')}
                             </span>
                           )}
-                          {(() => {
-                            const di = features.demand ? getDemandInfo(it.community_want, it.community_have) : null
-                            if (!di) return null
-                            return (
-                              <span
-                                title={`${di.label} (${di.want}W · ${di.have}H)`}
-                                style={{
-                                  flexShrink: 0,
-                                  background: di.bg,
-                                  border: `1px solid ${di.border}`,
-                                  color: di.color,
-                                  fontSize: '0.64rem',
-                                  fontWeight: 800,
-                                  textTransform: 'uppercase',
-                                  letterSpacing: '0.02em',
-                                  padding: '1px 6px',
-                                  borderRadius: 6,
-                                }}
-                              >
-                                {di.label} · {di.want}W/{di.have}H
-                              </span>
-                            )
-                          })()}
                           {dup && (
                             <span className={`dup-pill ${dup.kind === 'pressing' ? 'dup-pill-pressing' : ''}`}>
                               <Copy size={10} />
@@ -2050,12 +1763,6 @@ function AuthenticatedApp() {
                         <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--accent)' }}>
                           {formatMoney(it.estimated_value, it.value_currency)}
                         </div>
-                        {features.profitLoss && it.profit_loss !== undefined && (
-                          <span className={`pl-badge ${plPos ? 'pl-pos' : 'pl-neg'}`}>
-                            {plPos ? '+' : ''}
-                            {formatMoney(it.profit_loss, it.value_currency)}
-                          </span>
-                        )}
                       </div>
                     </button>
                   )
@@ -2078,7 +1785,6 @@ function AuthenticatedApp() {
             items={wantlistItems}
             collectionItems={allItems.length > 0 ? allItems : items}
             defaultCurrency={user.currency}
-            discogsConnected={user.discogs_connected}
             customFolders={user.custom_folders || []}
             defaultFolder={user.default_folder || ''}
             onChanged={loadWantlist}
@@ -2101,9 +1807,6 @@ function AuthenticatedApp() {
             items={allItems.length > 0 ? allItems : items}
             ownerName={user.username}
             customFolders={user.custom_folders || []}
-            discogsConnected={user.discogs_connected}
-            refreshStatus={refreshStatus}
-            onRefreshAll={startRefreshAll}
             onSelectRecord={(it) => setSelectedItem(it)}
           />
         )}
@@ -2111,9 +1814,6 @@ function AuthenticatedApp() {
         {activeTab === 'settings' && (
           <SettingsView
             user={user}
-            discogsOAuthConfigured={discogsOAuthConfigured}
-            refreshStatus={refreshStatus}
-            onRefreshAll={startRefreshAll}
             onUserUpdated={(u) => setUser(u)}
             onLoggedOut={() => {
               setUser(null)
@@ -2226,28 +1926,6 @@ function AuthenticatedApp() {
                           <PenTool size={10} /> {t('filters.signed')}
                         </span>
                       )}
-                      {(() => {
-                        const di = features.demand ? getDemandInfo(copy.community_want, copy.community_have) : null
-                        if (!di) return null
-                        return (
-                          <span
-                            title={`${di.label} (${di.want}W · ${di.have}H)`}
-                            style={{
-                              background: di.bg,
-                              border: `1px solid ${di.border}`,
-                              color: di.color,
-                              fontSize: '0.66rem',
-                              fontWeight: 800,
-                              textTransform: 'uppercase',
-                              letterSpacing: '0.02em',
-                              padding: '1px 6px',
-                              borderRadius: 6,
-                            }}
-                          >
-                            {di.label} · {di.want}W/{di.have}H
-                          </span>
-                        )
-                      })()}
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4 }}>
                       {versionLabel(copy) || [copy.release_year, copy.country, copy.label, copy.catalog_number].filter(Boolean).join(' · ')}
@@ -2278,13 +1956,6 @@ function AuthenticatedApp() {
         </div>
       )}
 
-      {quizOpen && (
-        <VaultQuizModal
-          items={quizItems || (allItems.length > 0 ? allItems : items)}
-          onClose={() => setQuizOpen(false)}
-          onOpenRecord={(it) => setSelectedItem(it)}
-        />
-      )}
 
       {coverWallOpen && (
         <CoverWallModal
@@ -2361,7 +2032,6 @@ function AuthenticatedApp() {
                 .filter(Boolean),
             ])
           ).sort()}
-          publicShareSlug={user.public_for_sale_enabled ? user.public_share_slug : ''}
           initialEditing={openSelectedInEdit}
           onClose={() => {
             setSelectedItem(null)

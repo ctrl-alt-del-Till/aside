@@ -15,8 +15,6 @@ import type {
   LookupResult,
   Playlist,
   PortfolioStats,
-  PublicCollectionItem,
-  PublicForSaleItem,
   ReleaseDetail,
   User,
   UserPhoto,
@@ -41,30 +39,6 @@ function apiError(data: { error?: string; code?: string; params?: Record<string,
   return new ApiError(text || t('common.requestFailed', { status }), status, data.code)
 }
 
-// When running inside Capacitor Android WebView, point to the live HTTPS backend.
-// When running in browser / Vite dev, use relative /api paths.
-export function getApiBase(): string {
-  const envBase = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE
-  if (envBase) return envBase.replace(/\/$/, '')
-  if (
-    typeof window !== 'undefined' &&
-    (window.location.protocol === 'capacitor:' ||
-      window.location.hostname === 'localhost' && window.location.port === '')
-  ) {
-    return ''
-  }
-  return ''
-}
-
-export function getPublicOrigin(): string {
-  const base = getApiBase()
-  if (base) return base
-  if (typeof window !== 'undefined' && window.location.origin.startsWith('http')) {
-    return window.location.origin
-  }
-  return ''
-}
-
 // Die Anmeldung läuft nur noch über ein HttpOnly-Cookie. Ein früher im
 // Browser gespeichertes Token wird entfernt.
 try {
@@ -77,7 +51,7 @@ try {
 // damit sie über das Teilen-Menü (navigator.share) oder als Download
 // weitergegeben werden kann.
 async function fetchFile(path: string, fallbackName: string): Promise<File> {
-  const res = await fetch(`${getApiBase()}${path}`, { credentials: 'same-origin' })
+  const res = await fetch(`${path}`, { credentials: 'same-origin' })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
     throw apiError(data, res.status)
@@ -104,7 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     'Content-Type': 'application/json',
     ...(init.headers as Record<string, string> | undefined),
   }
-  const res = await fetch(`${getApiBase()}${path}`, {
+  const res = await fetch(`${path}`, {
     ...init,
     headers,
     credentials: 'same-origin',
@@ -138,7 +112,7 @@ export const api = {
     await request('/api/auth/logout', { method: 'POST' })
   },
   me() {
-    return request<{ user: User; discogs_oauth_configured: boolean }>('/api/auth/me')
+    return request<{ user: User }>('/api/auth/me')
   },
   updateProfile(payload: {
     username?: string
@@ -154,27 +128,6 @@ export const api = {
       body: JSON.stringify(payload),
     })
   },
-  updateShareSettings(payload: { enabled?: boolean; for_sale_enabled?: boolean; regenerate?: boolean }) {
-    return request<{ user: User }>('/api/auth/share', {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    })
-  },
-  getPublicCollection(
-    slug: string,
-    params: { q?: string; media_type?: string; vinyl_format?: string; genre?: string; signed?: boolean; sort?: string }
-  ) {
-    const sp = new URLSearchParams()
-    if (params.q) sp.set('q', params.q)
-    if (params.media_type && params.media_type !== 'all') sp.set('media_type', params.media_type)
-    if (params.vinyl_format && params.vinyl_format !== 'all') sp.set('vinyl_format', params.vinyl_format)
-    if (params.genre && params.genre !== 'all') sp.set('genre', params.genre)
-    if (params.signed) sp.set('signed', 'true')
-    if (params.sort) sp.set('sort', params.sort)
-    return request<{ owner_name: string; slug: string; count: number; items: PublicCollectionItem[] }>(
-      `/api/public/${encodeURIComponent(slug)}?${sp.toString()}`
-    )
-  },
   changePassword(payload: { current_password: string; new_password: string }) {
     return request<{ ok: boolean }>('/api/auth/password', {
       method: 'PUT',
@@ -182,7 +135,7 @@ export const api = {
     })
   },
   forgotPassword(email: string) {
-    return request<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
+    return request<{ ok: boolean }>('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
     })
@@ -197,7 +150,7 @@ export const api = {
     return request<{ ok: boolean }>('/api/auth/resend-verification', { method: 'POST' })
   },
   requestEmailChange(payload: { current_password: string; new_email: string }) {
-    return request<{ ok: boolean; message: string }>('/api/auth/request-email-change', {
+    return request<{ ok: boolean }>('/api/auth/request-email-change', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
@@ -308,30 +261,6 @@ export const api = {
       body: JSON.stringify({ side, undo }),
     })
   },
-  upsertDiscogsListing(
-    id: string,
-    payload: {
-      price: number
-      media_condition: string
-      sleeve_condition: string
-      comments: string
-      allow_offers: boolean
-      status: 'Draft' | 'For Sale'
-      location: string
-      add_to_for_sale_circle: boolean
-    }
-  ) {
-    return request<CollectionItem>(`/api/collection/${id}/discogs-listing`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
-  },
-  deleteDiscogsListing(id: string, removeCircle = false) {
-    return request<CollectionItem>(
-      `/api/collection/${id}/discogs-listing${removeCircle ? '?remove_circle=1' : ''}`,
-      { method: 'DELETE' }
-    )
-  },
   listPhotos(itemId: string) {
     return request<{ photos: ItemPhoto[] }>(`/api/collection/${itemId}/photos`)
   },
@@ -343,7 +272,7 @@ export const api = {
     fd.append('photo', blob, 'photo.jpg')
     if (caption.trim()) fd.append('caption', caption.trim())
     if (isSignature) fd.append('is_signature', 'true')
-    const res = await fetch(`${getApiBase()}/api/collection/${itemId}/photos`, {
+    const res = await fetch(`/api/collection/${itemId}/photos`, {
       method: 'POST',
       body: fd,
       credentials: 'same-origin',
@@ -362,10 +291,10 @@ export const api = {
     return request<{ deleted: boolean }>(`/api/photos/${photoId}`, { method: 'DELETE' })
   },
   photoSrc(url: string): string {
-    return `${getApiBase()}${url}`
+    return url
   },
   proxyImageSrc(externalUrl: string): string {
-    return `${getApiBase()}/api/image-proxy?url=${encodeURIComponent(externalUrl)}`
+    return `/api/image-proxy?url=${encodeURIComponent(externalUrl)}`
   },
   stats() {
     return request<PortfolioStats>('/api/stats')
@@ -406,9 +335,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
-  },
-  importDiscogsWantlist() {
-    return request<{ imported: number; skipped: number }>('/api/discogs/import-wantlist', { method: 'POST' })
   },
   // Export & Sicherung (nur lokal, nichts an Discogs)
   exportCollection(format: 'csv' | 'json', sep: CsvSeparator = 'semicolon') {
@@ -484,133 +410,8 @@ export const api = {
     return request<{ restored: boolean }>(`/api/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' })
   },
 
-  // Discogs & Lookup
-  discogsConnect() {
-    return request<{ authorize_url: string }>('/api/discogs/connect')
-  },
   discogsDisconnect() {
     return request<{ user: User }>('/api/discogs/disconnect', { method: 'POST' })
-  },
-  discogsImport() {
-    return request<{ imported: number; skipped: number; total: number }>('/api/discogs/import', {
-      method: 'POST',
-    })
-  },
-  discogsPushPreview() {
-    return request<{
-      already_on_discogs: number
-      skipped_no_id: number
-      candidates: Array<{
-        release_id: number
-        artist: string
-        title: string
-        year?: number
-        format_details: string
-        other_pressing_on_discogs: boolean
-      }>
-    }>('/api/discogs/push-preview')
-  },
-  discogsPush(releaseIds?: number[]) {
-    return request<{
-      running: boolean
-      total: number
-      processed: number
-      pushed: number
-      already_on_discogs: number
-      skipped_no_id: number
-      failed: number
-      last_item?: string
-    }>('/api/discogs/push', {
-      method: 'POST',
-      body: JSON.stringify(releaseIds ? { release_ids: releaseIds } : {}),
-    })
-  },
-  discogsPushStatus() {
-    return request<{
-      running: boolean
-      total: number
-      processed: number
-      pushed: number
-      already_on_discogs: number
-      skipped_no_id: number
-      failed: number
-      last_item?: string
-    }>('/api/discogs/push-status')
-  },
-  discogsSyncConditions() {
-    return request<{
-      running: boolean
-      total: number
-      processed: number
-      updated: number
-      pulled: number
-      failed: number
-      last_item?: string
-    }>('/api/discogs/sync-conditions', { method: 'POST' })
-  },
-  discogsSyncConditionsStatus() {
-    return request<{
-      running: boolean
-      total: number
-      processed: number
-      updated: number
-      pulled: number
-      failed: number
-      last_item?: string
-    }>('/api/discogs/sync-conditions-status')
-  },
-  discogsAudit() {
-    return request<{
-      discogs_total: number
-      local_total: number
-      only_on_discogs: Array<{
-        release_id: number
-        artist: string
-        title: string
-        year: number
-        discogs_count: number
-        local_count: number
-        url: string
-      }>
-      only_in_vault: Array<{
-        release_id: number
-        artist: string
-        title: string
-        year: number
-        discogs_count: number
-        local_count: number
-        url: string
-      }>
-      count_mismatches: Array<{
-        release_id: number
-        artist: string
-        title: string
-        year: number
-        discogs_count: number
-        local_count: number
-        url: string
-      }>
-    }>('/api/discogs/audit')
-  },
-  discogsRefreshAll() {
-    return request<{
-      running: boolean
-      total: number
-      processed: number
-      updated: number
-      failed: number
-      last_item?: string
-    }>('/api/discogs/refresh-all', { method: 'POST' })
-  },
-  discogsRefreshStatus() {
-    return request<{
-      running: boolean
-      total: number
-      processed: number
-      updated: number
-      failed: number
-      last_item?: string
-    }>('/api/discogs/refresh-status')
   },
   lookupSearch(params: { barcode?: string; catno?: string; q?: string; media_type?: string }) {
     const sp = new URLSearchParams()
@@ -627,17 +428,6 @@ export const api = {
   },
   lookupMusicBrainzRelease(mbid: string) {
     return request<ReleaseDetail>(`/api/lookup/musicbrainz/${encodeURIComponent(mbid)}`)
-  },
-
-  publicForSale(slug: string) {
-    return request<{
-      owner_name: string
-      slug: string
-      currency: string
-      collection_enabled?: boolean
-      count: number
-      items: PublicForSaleItem[]
-    }>(`/api/public/${encodeURIComponent(slug)}/for-sale`)
   },
 
   // Playlists

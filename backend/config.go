@@ -22,22 +22,20 @@ type Config struct {
 	EncryptionKey []byte
 	// LegacyEncryptionKey: früherer Ersatzschlüssel aus JWT_SECRET, nur zum
 	// Umschlüsseln alter Tokens.
-	LegacyEncryptionKey   []byte
-	DiscogsConsumerKey    string
-	DiscogsConsumerSecret string
-	DiscogsPersonalToken  string
-	DiscogsUserAgent      string
-	DiscogsAPIBase        string
-	DiscogsWriteMode      string
-	StaticDir             string
-	UploadsDir            string
-	BackupDir             string
-	SMTPHost              string
-	SMTPPort              string
-	SMTPUser              string
-	SMTPPass              string
-	SMTPFromName          string
-	SMTPFromEmail         string
+	LegacyEncryptionKey  []byte
+	DiscogsPersonalToken string
+	DiscogsUserAgent     string
+	DiscogsAPIBase       string
+	DiscogsWriteMode     string
+	StaticDir            string
+	UploadsDir           string
+	BackupDir            string
+	SMTPHost             string
+	SMTPPort             string
+	SMTPUser             string
+	SMTPPass             string
+	SMTPFromName         string
+	SMTPFromEmail        string
 	// Net: erlaubte Adressen (APP_BASE_URL, ALLOWED_ORIGINS) und
 	// vertrauenswürdige Proxys (TRUSTED_PROXIES), siehe netpolicy.go
 	Net *netPolicy
@@ -127,7 +125,7 @@ func LoadConfig() (*Config, error) {
 	}
 	smtpFromName := strings.TrimSpace(os.Getenv("SMTP_FROM_NAME"))
 	if smtpFromName == "" {
-		smtpFromName = "VinylVault"
+		smtpFromName = "aside"
 	}
 	smtpFromEmail := strings.TrimSpace(os.Getenv("SMTP_FROM_EMAIL"))
 	if smtpFromEmail == "" {
@@ -135,28 +133,26 @@ func LoadConfig() (*Config, error) {
 	}
 
 	return &Config{
-		Port:                  port,
-		AppBaseURL:            baseURL,
-		DatabaseURL:           dbURL,
-		JWTSecret:             []byte(jwtSecret),
-		EncryptionKey:         encKey,
-		LegacyEncryptionKey:   legacyKey,
-		Net:                   netPol,
-		DiscogsConsumerKey:    strings.TrimSpace(os.Getenv("DISCOGS_CONSUMER_KEY")),
-		DiscogsConsumerSecret: strings.TrimSpace(os.Getenv("DISCOGS_CONSUMER_SECRET")),
-		DiscogsPersonalToken:  strings.TrimSpace(os.Getenv("DISCOGS_PERSONAL_TOKEN")),
-		DiscogsUserAgent:      ua,
-		DiscogsAPIBase:        strings.TrimRight(strings.TrimSpace(os.Getenv("DISCOGS_API_BASE")), "/"),
-		DiscogsWriteMode:      writeMode,
-		StaticDir:             staticDir,
-		UploadsDir:            uploadsDir,
-		BackupDir:             backupDir,
-		SMTPHost:              strings.TrimSpace(os.Getenv("SMTP_HOST")),
-		SMTPPort:              smtpPort,
-		SMTPUser:              strings.TrimSpace(os.Getenv("SMTP_USER")),
-		SMTPPass:              strings.TrimSpace(os.Getenv("SMTP_PASS")),
-		SMTPFromName:          smtpFromName,
-		SMTPFromEmail:         smtpFromEmail,
+		Port:                 port,
+		AppBaseURL:           baseURL,
+		DatabaseURL:          dbURL,
+		JWTSecret:            []byte(jwtSecret),
+		EncryptionKey:        encKey,
+		LegacyEncryptionKey:  legacyKey,
+		Net:                  netPol,
+		DiscogsPersonalToken: strings.TrimSpace(os.Getenv("DISCOGS_PERSONAL_TOKEN")),
+		DiscogsUserAgent:     ua,
+		DiscogsAPIBase:       strings.TrimRight(strings.TrimSpace(os.Getenv("DISCOGS_API_BASE")), "/"),
+		DiscogsWriteMode:     writeMode,
+		StaticDir:            staticDir,
+		UploadsDir:           uploadsDir,
+		BackupDir:            backupDir,
+		SMTPHost:             strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		SMTPPort:             smtpPort,
+		SMTPUser:             strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:             strings.TrimSpace(os.Getenv("SMTP_PASS")),
+		SMTPFromName:         smtpFromName,
+		SMTPFromEmail:        smtpFromEmail,
 	}, nil
 }
 

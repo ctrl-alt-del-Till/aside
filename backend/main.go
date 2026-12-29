@@ -110,7 +110,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	log.Printf("VinylVault API listening on :%s", cfg.Port)
+	log.Printf("aside lauscht auf :%s", cfg.Port)
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("Server stopped: %v", err)
 	}

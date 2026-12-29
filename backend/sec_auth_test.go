@@ -495,16 +495,19 @@ func TestLegacyEncryptionMigration(t *testing.T) {
 	cfg := &Config{EncryptionKey: newKey, LegacyEncryptionKey: legacy}
 
 	oldEnc, _ := oldCfg.EncryptString("persoenliches-token")
-	curEnc, _ := cfg.EncryptString("oauth-secret")
+	curEnc, _ := cfg.EncryptString("anderes-token")
 	uid := userWithPassword(t, app, "a@example.invalid", true)
-	_, _ = app.db.Exec(context.Background(), `UPDATE users SET discogs_personal_token_enc = $2, discogs_oauth_secret_enc = $3 WHERE id = $1`, uid, oldEnc, curEnc)
+	uid2 := userWithPassword(t, app, "b@example.invalid", false)
+	_, _ = app.db.Exec(context.Background(), `UPDATE users SET discogs_personal_token_enc = $2 WHERE id = $1`, uid, oldEnc)
+	_, _ = app.db.Exec(context.Background(), `UPDATE users SET discogs_personal_token_enc = $2 WHERE id = $1`, uid2, curEnc)
 
 	n, err := migrateLegacyEncryption(context.Background(), app.db, cfg)
 	if err != nil || n != 1 {
 		t.Fatalf("umgeschlüsselt: %d, %v", n, err)
 	}
 	var p, s string
-	_ = app.db.QueryRow(context.Background(), `SELECT discogs_personal_token_enc, discogs_oauth_secret_enc FROM users WHERE id = $1`, uid).Scan(&p, &s)
+	_ = app.db.QueryRow(context.Background(), `SELECT discogs_personal_token_enc FROM users WHERE id = $1`, uid).Scan(&p)
+	_ = app.db.QueryRow(context.Background(), `SELECT discogs_personal_token_enc FROM users WHERE id = $1`, uid2).Scan(&s)
 	if v, err := cfg.DecryptString(p); err != nil || v != "persoenliches-token" {
 		t.Errorf("Token nach Migration: %q, %v", v, err)
 	}

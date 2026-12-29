@@ -1,10 +1,8 @@
 import { DuplicateHint } from './DuplicateHint'
-import { features } from '../features'
 import { FormEvent, useMemo, useState } from 'react'
 import {
   Check,
   Disc3,
-  Download,
   ExternalLink,
   Heart,
   Pencil,
@@ -31,12 +29,12 @@ import {
   type WantlistItem,
 } from '../types'
 import { t } from '../i18n'
+import { safeHref } from '../links'
 
 interface Props {
   items: WantlistItem[]
   collectionItems: CollectionItem[]
   defaultCurrency: Currency
-  discogsConnected: boolean
   customFolders: string[]
   defaultFolder: string
   onChanged: () => void
@@ -48,7 +46,6 @@ export function WantlistView({
   items,
   collectionItems,
   defaultCurrency,
-  discogsConnected,
   customFolders,
   defaultFolder,
   onChanged,
@@ -59,7 +56,6 @@ export function WantlistView({
   const [searchQ, setSearchQ] = useState('')
   const [filterMode, setFilterMode] = useState<'all' | 'high' | 'vinyl' | 'cd'>('all')
   const [circleFilter, setCircleFilter] = useState<string>('all')
-  const [importing, setImporting] = useState(false)
   const [refreshingId, setRefreshingId] = useState<string | null>(null)
 
   // Add to Wantlist modal
@@ -205,19 +201,6 @@ export function WantlistView({
     }
   }
 
-  async function handleImportDiscogs() {
-    setImporting(true)
-    try {
-      const res = await api.importDiscogsWantlist()
-      onChanged()
-      notify(t('want.imported', { imported: res.imported, skipped: res.skipped }))
-    } catch (err) {
-      notify(err instanceof Error ? err.message : t('want.importFailed'))
-    } finally {
-      setImporting(false)
-    }
-  }
-
   async function handleRefreshPrice(it: WantlistItem) {
     setRefreshingId(it.id)
     try {
@@ -317,11 +300,6 @@ export function WantlistView({
           >
             <Sparkles size={14} /> {t('dig.short')}
           </button>
-          {features.legacyDiscogsSync && discogsConnected && (
-            <button type="button" className="btn btn-secondary btn-sm" disabled={importing} onClick={handleImportDiscogs}>
-              <Download size={14} /> {importing ? t('want.importing') : t('want.import')}
-            </button>
-          )}
           <button type="button" className="btn btn-primary btn-sm" onClick={openAddModal}>
             <Plus size={15} /> {t('want.add')}
           </button>
@@ -435,11 +413,6 @@ export function WantlistView({
               <button type="button" className="btn btn-primary btn-sm" onClick={openAddModal}>
                 <Plus size={15} /> {t('want.add')}
               </button>
-              {discogsConnected && (
-                <button type="button" className="btn btn-secondary btn-sm" disabled={importing} onClick={handleImportDiscogs}>
-                  <Download size={14} /> {t('want.import')}
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -531,7 +504,7 @@ export function WantlistView({
                     <div>
                       {it.discogs_url || it.discogs_release_id ? (
                         <a
-                          href={it.discogs_url || `https://www.discogs.com/release/${it.discogs_release_id}`}
+                          href={safeHref(it.discogs_url) || `https://www.discogs.com/release/${it.discogs_release_id}`}
                           target="_blank"
                           rel="noreferrer"
                           className="filter-link"
@@ -587,7 +560,7 @@ export function WantlistView({
                     )}
                     {it.discogs_url && (
                       <a
-                        href={it.discogs_url}
+                        href={safeHref(it.discogs_url)}
                         target="_blank"
                         rel="noreferrer"
                         className="btn btn-secondary btn-sm"

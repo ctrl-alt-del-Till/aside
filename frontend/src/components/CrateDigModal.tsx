@@ -15,7 +15,6 @@ import { api } from '../api'
 import {
   formatBadge,
   formatMoney,
-  getDemandInfo,
   vinylRpmInfo,
   type CollectionItem,
   type Currency,
@@ -24,7 +23,6 @@ import {
   type WantlistItem,
 } from '../types'
 import { t } from '../i18n'
-import { features } from '../features'
 import { BarcodeScanner } from './BarcodeScanner'
 import { QuickVaultModal, type QuickVaultValues } from './QuickVaultModal'
 import { ReleaseInspector } from './ReleaseInspector'
@@ -62,7 +60,7 @@ export function CrateDigModal({
   const [results, setResults] = useState<LookupResult[]>([])
   const [formatFilter, setFormatFilter] = useState<'all' | 'vinyl' | 'cd' | 'cassette' | 'other'>('all')
   const [countryFilter, setCountryFilter] = useState<string>('all')
-  const [sortBy, setSortBy] = useState<'default' | 'demand' | 'have' | 'year_asc' | 'year_desc'>('default')
+  const [sortBy, setSortBy] = useState<'default' | 'have' | 'year_asc' | 'year_desc'>('default')
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [detail, setDetail] = useState<ReleaseDetail | null>(null)
   const [buyModalOpen, setBuyModalOpen] = useState(false)
@@ -258,9 +256,6 @@ export function CrateDigModal({
     other: results.filter((r) => r.media_type === 'other').length,
   }
 
-  const demandRatio = (r: LookupResult) =>
-    r.community_have > 0 ? r.community_want / r.community_have : r.community_want > 0 ? 9.9 : 0
-
   const visibleResults = results
     .filter((r) => {
       if (formatFilter !== 'all' && r.media_type !== formatFilter) return false
@@ -269,10 +264,6 @@ export function CrateDigModal({
     })
     .slice()
     .sort((a, b) => {
-      if (sortBy === 'demand') {
-        const diff = demandRatio(b) - demandRatio(a)
-        return diff !== 0 ? diff : (b.community_want || 0) - (a.community_want || 0)
-      }
       if (sortBy === 'have') {
         return (b.community_have || 0) - (a.community_have || 0)
       }
@@ -486,7 +477,6 @@ export function CrateDigModal({
                       style={{ padding: '4px 8px', fontSize: '0.74rem', minWidth: 132 }}
                     >
                       <option value="default">{t('dig.sortNotes')}</option>
-                      {features.demand && <option value="demand">{t('dig.sortDemand')}</option>}
                       <option value="have">{t('dig.sortHave')}</option>
                       <option value="year_asc">{t('dig.sortOld')}</option>
                       <option value="year_desc">{t('dig.sortNew')}</option>
@@ -514,22 +504,6 @@ export function CrateDigModal({
                   visibleResults.map((r) => {
                     const vm = matchVault(r)
                     const wm = matchWantlist(r)
-                    const di = getDemandInfo(r.community_want, r.community_have)
-                    const hasStats = Boolean(di)
-                    const ratio = di?.ratio || 0
-                    const ratioText = ratio >= 10 ? '10+×' : `${ratio.toFixed(1)}×`
-                    const dLabel = di?.label || 'Common'
-                    const dStyle = di
-                      ? {
-                          background: di.bg,
-                          border: `1px solid ${di.border}`,
-                          color: di.color,
-                        }
-                      : {
-                          background: 'rgba(148, 163, 184, 0.12)',
-                          border: '1px solid rgba(148, 163, 184, 0.28)',
-                          color: '#cbd5e1',
-                        }
                     return (
                       <button
                         key={r.discogs_release_id}
@@ -598,30 +572,11 @@ export function CrateDigModal({
                           )}
                         </div>
 
-                        {/* Fixed-width right-aligned Demand Metric & Discogs ID */}
+                        {/* Discogs-ID rechts */}
                         <div style={{ width: 92, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
                           {r.discogs_release_id && (
                             <div style={{ fontSize: '0.66rem', color: 'var(--text-dim)', fontFamily: 'monospace', textAlign: 'right' }}>
                               #{r.discogs_release_id}
-                            </div>
-                          )}
-                          {hasStats && (
-                            <div
-                              title={`${ratioText} (${r.community_want}W · ${r.community_have}H)`}
-                              style={{
-                                ...dStyle,
-                                borderRadius: 8,
-                                padding: '4px 6px',
-                                textAlign: 'center',
-                                lineHeight: 1.15,
-                              }}
-                            >
-                              <div style={{ fontSize: '0.74rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                                {dLabel}
-                              </div>
-                              <div style={{ fontSize: '0.62rem', opacity: 0.82, marginTop: 2 }}>
-                                {r.community_want}W · {r.community_have}H
-                              </div>
                             </div>
                           )}
                         </div>

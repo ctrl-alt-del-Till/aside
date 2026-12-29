@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { safeHref } from '../links'
 
 // Hinweise laut Discogs-API-Bedingungen. Wortlaut an einer Stelle, damit er
 // bei Bedarf leicht angepasst werden kann.
@@ -12,7 +13,7 @@ export const DISCOGS_AFFILIATION_NOTICE =
 export function DiscogsDataNotice({ style, href }: { style?: CSSProperties; href?: string }) {
   return (
     <div style={{ fontSize: '0.72rem', color: 'var(--text-dim, var(--text-muted))', ...style }}>
-      <a href={href || 'https://www.discogs.com/'} target="_blank" rel="noreferrer">
+      <a href={safeHref(href) || 'https://www.discogs.com/'} target="_blank" rel="noreferrer">
         {DISCOGS_DATA_NOTICE}
       </a>
     </div>

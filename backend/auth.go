@@ -139,19 +139,17 @@ func getUserID(r *http.Request) string {
 
 func (a *App) loadUser(ctx context.Context, userID string) (*User, error) {
 	var u User
-	var oauthTokenEnc, personalTokenEnc string
+	var personalTokenEnc string
 	var foldersJSON, locationsJSON []byte
 	err := a.db.QueryRow(ctx, `
 		SELECT id, email, COALESCE(email_verified, TRUE), username, currency, locale, COALESCE(is_admin, FALSE), COALESCE(discogs_username, ''),
-		       COALESCE(discogs_oauth_token_enc, ''), COALESCE(discogs_personal_token_enc, ''),
-		       discogs_connected_at, COALESCE(public_share_enabled, FALSE), COALESCE(public_for_sale_enabled, FALSE), COALESCE(public_share_slug, ''),
+		       COALESCE(discogs_personal_token_enc, ''), discogs_connected_at,
 		       COALESCE(custom_folders, '[]'::jsonb), COALESCE(custom_locations, '[]'::jsonb), COALESCE(default_folder, ''),
 		       created_at
 		FROM users WHERE id = $1
 	`, userID).Scan(
 		&u.ID, &u.Email, &u.EmailVerified, &u.Username, &u.Currency, &u.Locale, &u.IsAdmin, &u.DiscogsUsername,
-		&oauthTokenEnc, &personalTokenEnc, &u.DiscogsConnectedAt,
-		&u.PublicShareEnabled, &u.PublicForSaleEnabled, &u.PublicShareSlug, &foldersJSON, &locationsJSON, &u.DefaultFolder, &u.CreatedAt,
+		&personalTokenEnc, &u.DiscogsConnectedAt, &foldersJSON, &locationsJSON, &u.DefaultFolder, &u.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -164,7 +162,7 @@ func (a *App) loadUser(ctx context.Context, userID string) (*User, error) {
 	if u.CustomLocations == nil {
 		u.CustomLocations = []string{}
 	}
-	u.DiscogsConnected = oauthTokenEnc != "" || personalTokenEnc != ""
+	u.DiscogsConnected = personalTokenEnc != ""
 	u.HasPersonalToken = personalTokenEnc != ""
 	return &u, nil
 }
@@ -353,8 +351,7 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user":                     user,
-		"discogs_oauth_configured": a.cfg.DiscogsConsumerKey != "" && a.cfg.DiscogsConsumerSecret != "",
+		"user": user,
 	})
 }
 
@@ -556,6 +553,7 @@ func (a *App) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "account_delete_failed", "Failed to delete account")
 		return
 	}
+	a.removeUserFiles(uid)
 	a.clearAuthCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
@@ -587,17 +585,14 @@ func (a *App) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 			m := resetMail(a.mailLocale(r.Context(), userID), username, resetURL)
 			go func() {
 				if sendErr := a.sendEmail(email, m.Subject, m.Plain, m.html(resetURL)); sendErr != nil {
-					log.Printf("Password reset email failed for %s: %v", email, sendErr)
+					log.Printf("Mail zum Zurücksetzen des Passworts nicht gesendet (Konto %s): %s", userID, scrubAddress(sendErr, email))
 				}
 			}()
 		}
 	}
 
 	// Always return 200 OK to prevent email enumeration
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"message": "If an account exists for that email, a password reset link has been sent.",
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) handleResetPassword(w http.ResponseWriter, r *http.Request) {
@@ -734,15 +729,12 @@ func (a *App) handleRequestEmailChange(w http.ResponseWriter, r *http.Request) {
 	confirmURL := a.cfg.AppBaseURL + "/api/auth/confirm-email-change?token=" + tok
 	m := emailChangeMail(a.mailLocale(r.Context(), uid), username, newEmail, confirmURL)
 	if err := a.sendEmail(newEmail, m.Subject, m.Plain, m.html(confirmURL)); err != nil {
-		log.Printf("Email change confirmation failed to %s: %v", newEmail, err)
+		log.Printf("Bestätigungsmail für neue Adresse nicht gesendet (Konto %s): %s", uid, scrubAddress(err, newEmail))
 		writeErrorMsg(w, http.StatusBadGateway, newMsg("email_send_failed", "Bestätigungsmail konnte nicht gesendet werden: "+err.Error(), "detail", msgOf(err)))
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"message": "Confirmation link sent to " + newEmail,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *App) handleConfirmEmailChange(w http.ResponseWriter, r *http.Request) {

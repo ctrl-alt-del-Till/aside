@@ -412,6 +412,15 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 	if _, err := pool.Exec(ctx, `ALTER TABLE item_photos VALIDATE CONSTRAINT item_photos_filename_check`); err != nil {
 		log.Printf("WARNUNG: Es gibt Foto-Zeilen mit ungültigem Dateinamen; sie werden nicht ausgeliefert: %v", err)
 	}
+	// Discogs-Anmeldung per OAuth gibt es nicht mehr, nur noch das persönliche
+	// Token: gespeicherte OAuth-Zugänge und Zwischenstände verwerfen.
+	if _, err := pool.Exec(ctx, `UPDATE users SET discogs_oauth_token_enc = '', discogs_oauth_secret_enc = ''
+		WHERE COALESCE(discogs_oauth_token_enc, '') <> '' OR COALESCE(discogs_oauth_secret_enc, '') <> ''`); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM discogs_oauth_states`); err != nil {
+		return err
+	}
 	// Öffentliche Seiten und Verkauf gibt es nicht mehr: Freigaben abschalten.
 	if _, err := pool.Exec(ctx, `UPDATE users SET public_share_enabled = FALSE, public_for_sale_enabled = FALSE
 		WHERE public_share_enabled OR public_for_sale_enabled`); err != nil {

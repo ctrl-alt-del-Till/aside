@@ -6,24 +6,21 @@ import (
 )
 
 type User struct {
-	ID                   string     `json:"id"`
-	Email                string     `json:"email"`
-	EmailVerified        bool       `json:"email_verified"`
-	Username             string     `json:"username"`
-	Currency             string     `json:"currency"`
-	Locale               string     `json:"locale"` // "de", "en" oder "" (noch nicht gewählt)
-	IsAdmin              bool       `json:"is_admin"`
-	DiscogsUsername      string     `json:"discogs_username"`
-	DiscogsConnected     bool       `json:"discogs_connected"`
-	HasPersonalToken     bool       `json:"has_personal_token"`
-	DiscogsConnectedAt   *time.Time `json:"discogs_connected_at,omitempty"`
-	PublicShareEnabled   bool       `json:"public_share_enabled"`
-	PublicForSaleEnabled bool       `json:"public_for_sale_enabled"`
-	PublicShareSlug      string     `json:"public_share_slug"`
-	CustomFolders        []string   `json:"custom_folders"`
-	CustomLocations      []string   `json:"custom_locations"`
-	DefaultFolder        string     `json:"default_folder"`
-	CreatedAt            time.Time  `json:"created_at"`
+	ID                 string     `json:"id"`
+	Email              string     `json:"email"`
+	EmailVerified      bool       `json:"email_verified"`
+	Username           string     `json:"username"`
+	Currency           string     `json:"currency"`
+	Locale             string     `json:"locale"` // "de", "en" oder "" (noch nicht gewählt)
+	IsAdmin            bool       `json:"is_admin"`
+	DiscogsUsername    string     `json:"discogs_username"`
+	DiscogsConnected   bool       `json:"discogs_connected"`
+	HasPersonalToken   bool       `json:"has_personal_token"`
+	DiscogsConnectedAt *time.Time `json:"discogs_connected_at,omitempty"`
+	CustomFolders      []string   `json:"custom_folders"`
+	CustomLocations    []string   `json:"custom_locations"`
+	DefaultFolder      string     `json:"default_folder"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 type Track struct {

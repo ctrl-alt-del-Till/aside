@@ -7,7 +7,6 @@ import {
   currencySymbol,
   formatBadge,
   formatMoney,
-  getDemandInfo,
   sectionDiscLabel,
   vinylRpmInfo,
   type CollectionItem,
@@ -21,13 +20,12 @@ import { fmtDate, fmtNumber, t, tp } from '../i18n'
 import { tn } from '../i18n/rich'
 import { PhotoCropModal } from './PhotoCropModal'
 import { CameraCaptureModal } from './CameraCaptureModal'
-import { DiscogsListingModal } from './DiscogsListingModal'
 import { ReleaseInspector } from './ReleaseInspector'
 import { DiscogsDataNotice } from './DiscogsAttribution'
-import { features } from '../features'
 import { useDiscogsMeta } from '../discogsMeta'
 import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
 import type { ReleaseDetails } from '../types'
+import { safeHref } from '../links'
 
 interface Props {
   item: CollectionItem
@@ -35,7 +33,6 @@ interface Props {
   playlists?: Playlist[]
   onPlaylistUpdated?: (playlist: Playlist) => void
   knownLocations?: string[]
-  publicShareSlug?: string
   initialEditing?: boolean
   onClose: () => void
   onUpdated: (item: CollectionItem) => void
@@ -51,7 +48,7 @@ function savableItem(it: CollectionItem): Partial<CollectionItem> {
   return rest
 }
 
-export function RecordDetailModal({ item: listItem, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], publicShareSlug = '', initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
+export function RecordDetailModal({ item: listItem, customFolders = [], playlists = [], onPlaylistUpdated, knownLocations = [], initialEditing = false, onClose, onUpdated, onDeleted, onQuickFilter, notify }: Props) {
   // Die Liste ist schlank (ohne Tracklist): vollständiges Exemplar nachladen.
   const [fullItem, setFullItem] = useState<CollectionItem | null>(null)
   useEffect(() => {
@@ -83,7 +80,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   const [refreshing, setRefreshing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [listingModalOpen, setListingModalOpen] = useState(false)
 
   // Photos & Signatures
   const [photos, setPhotos] = useState<ItemPhoto[]>([])
@@ -226,7 +222,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   const [signedBy, setSignedBy] = useState(item.signed_by || '')
   const [lockValue, setLockValue] = useState(Boolean(item.lock_value))
   const [folders, setFolders] = useState<string[]>(item.folders || [])
-  const [savingFolder, setSavingFolder] = useState(false)
   const [loggingSpin, setLoggingSpin] = useState(false)
   const [spinPickerOpen, setSpinPickerOpen] = useState(false)
   const [contentsOpen, setContentsOpen] = useState(false)
@@ -237,7 +232,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   const discogsMeta = useDiscogsMeta()
   // Release-Details: beim Öffnen laden; ältere als sechs Stunden lädt der Server sofort neu.
   const [relDetails, setRelDetails] = useState<ReleaseDetails | undefined>(item.discogs_details)
-  const [relStale, setRelStale] = useState(Boolean(item.discogs_details_stale))
   const [relLoading, setRelLoading] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
   useEffect(() => {
@@ -247,11 +241,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
     api
       .releaseDetails(item.discogs_release_id)
       .then((r) => {
-        if (!alive) return
-        setRelDetails(r.details)
-        setRelStale(r.stale)
+        if (alive) setRelDetails(r.details)
       })
-      .catch(() => alive && setRelStale(true))
+      .catch(() => {})
       .finally(() => alive && setRelLoading(false))
     return () => {
       alive = false
@@ -331,22 +323,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       notify(err instanceof Error ? err.message : t('srv.spin_failed'))
     } finally {
       setLoggingSpin(false)
-    }
-  }
-
-  async function handleToggleFolder(name: string) {
-    const current = item.folders || []
-    const next = current.includes(name) ? current.filter((f) => f !== name) : [...current, name]
-    setFolders(next)
-    setSavingFolder(true)
-    try {
-      const updated = await api.updateItem(item.id, { ...savableItem(item), folders: next })
-      onUpdated(updated)
-    } catch (err) {
-      setFolders(current)
-      notify(err instanceof Error ? err.message : t('srv.categories_save_failed'))
-    } finally {
-      setSavingFolder(false)
     }
   }
 
@@ -517,8 +493,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       notify(err instanceof Error ? err.message : t('srv.record_delete_failed'))
     }
   }
-
-  const plPos = (item.profit_loss ?? 0) >= 0
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -1053,7 +1027,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 <div className="detail-hero-actions">
                   {item.discogs_url && (
                     <a
-                      href={item.discogs_url}
+                      href={safeHref(item.discogs_url)}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-secondary btn-sm"
@@ -1225,7 +1199,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               {detailTab === 'overview' && (
                 <>
               {/* Financial & P/L Card */}
-              <div className="card" style={{ background: 'var(--bg-input)', display: 'grid', gridTemplateColumns: features.profitLoss ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: 10, textAlign: 'center' }}>
+              <div className="card" style={{ background: 'var(--bg-input)', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, textAlign: 'center' }}>
                 <div>
                   <div className="stat-label">{t('record.paidLabel')}</div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>
@@ -1243,36 +1217,15 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     </div>
                   )}
                 </div>
-                {features.profitLoss && (
-                <div>
-                  <div className="stat-label">{t('record.profitLoss')}</div>
-                  <div style={{ fontSize: '1.15rem', fontWeight: 700, color: item.profit_loss === undefined ? 'var(--text-dim)' : plPos ? 'var(--green)' : '#f87171' }}>
-                    {item.profit_loss !== undefined ? (
-                      <>
-                        {plPos ? '+' : ''}
-                        {formatMoney(item.profit_loss, item.value_currency)}
-                        {item.profit_loss_pct !== undefined && (
-                          <span style={{ fontSize: '0.78rem', marginLeft: 4 }}>
-                            ({plPos ? '+' : ''}{item.profit_loss_pct.toFixed(0)}%)
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      '—'
-                    )}
-                  </div>
-                </div>
-                )}
               </div>
 
               {/* Discogs Market Price Scale & Demand (Detail view only) */}
               {(() => {
-                const demand = features.demand ? getDemandInfo(item.community_want, item.community_have) : null
                 const hasScale =
                   item.value_low !== undefined ||
                   item.value_median !== undefined ||
                   item.value_high !== undefined
-                if (!hasScale && !demand) return null
+                if (!hasScale) return null
                 return (
                 <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
@@ -1280,28 +1233,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       {t('record.marketScale')}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      {demand && (
-                        <span
-                          title={`${demand.label} (${demand.want}W · ${demand.have}H)`}
-                          style={{
-                            background: demand.bg,
-                            border: `1px solid ${demand.border}`,
-                            color: demand.color,
-                            borderRadius: 999,
-                            padding: '2px 9px',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                          }}
-                        >
-                          <span style={{ textTransform: 'uppercase', letterSpacing: '0.03em' }}>{demand.label}</span>
-                          <span style={{ opacity: 0.85, fontWeight: 600 }}>
-                            {demand.want.toLocaleString()}W · {demand.have.toLocaleString()}H
-                          </span>
-                        </span>
-                      )}
                       {item.value_source === 'discogs_stats' && item.value_high === undefined && (
                         <a
                           href="https://www.discogs.com/settings/seller"
@@ -1490,7 +1421,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                             .join(' · ')}
                         </div>
                       )}
-                      <DiscogsDataNotice href={item.discogs_url || `https://www.discogs.com/release/${item.discogs_release_id}`} />
+                      <DiscogsDataNotice href={safeHref(item.discogs_url) || `https://www.discogs.com/release/${item.discogs_release_id}`} />
                     </>
                   ) : (
                     <div style={{ color: 'var(--text-muted)' }}>{relLoading ? t('record.updating') : t('record.detailsStale')}</div>
@@ -1562,7 +1493,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         {t('record.discogsReadOnly')}
                       </div>
                       <DiscogsDataNotice
-                        href={item.discogs_url || (item.discogs_release_id ? `https://www.discogs.com/release/${item.discogs_release_id}` : undefined)}
+                        href={safeHref(item.discogs_url) || (item.discogs_release_id ? `https://www.discogs.com/release/${item.discogs_release_id}` : undefined)}
                       />
                     </>
                   ) : (
@@ -1742,7 +1673,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       {links.map((l) => (
                         <a
                           key={l.label}
-                          href={l.href}
+                          href={safeHref(l.href)}
                           target="_blank"
                           rel="noreferrer"
                           className="btn"
@@ -1878,7 +1809,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         </div>
                       ),
                     )}
-                    <DiscogsDataNotice style={{ marginTop: 8 }} href={item.discogs_url || `https://www.discogs.com/release/${item.discogs_release_id}`} />
+                    <DiscogsDataNotice style={{ marginTop: 8 }} href={safeHref(item.discogs_url) || `https://www.discogs.com/release/${item.discogs_release_id}`} />
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
@@ -2569,34 +2500,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   <RefreshCw size={14} /> {refreshing ? t('record.refreshing') : t('record.refreshValue')}
                 </button>
               )}
-              {features.sale && item.discogs_release_id && (
-                <button
-                  className="btn btn-secondary btn-sm"
-                  style={
-                    item.discogs_listing_id
-                      ? item.discogs_listing_status === 'For Sale'
-                        ? {
-                            background: 'rgba(16, 185, 129, 0.18)',
-                            borderColor: 'rgba(52, 211, 153, 0.55)',
-                            color: '#6ee7b7',
-                            fontWeight: 700,
-                          }
-                        : {
-                            background: 'rgba(245, 158, 11, 0.16)',
-                            borderColor: 'rgba(251, 191, 36, 0.5)',
-                            color: '#fcd34d',
-                            fontWeight: 700,
-                          }
-                      : undefined
-                  }
-                  onClick={() => setListingModalOpen(true)}
-                >
-                  <Tag size={14} />{' '}
-                  {item.discogs_listing_id
-                    ? `${item.discogs_listing_status || 'Listed'}${item.discogs_listing_price ? ` · ${formatMoney(item.discogs_listing_price, item.value_currency)}` : ''}`
-                    : 'Sell on Discogs'}
-                </button>
-              )}
               {!linked && (
                 <button className="btn btn-secondary btn-sm" onClick={openSwitchPressing}>
                   <ArrowLeftRight size={14} /> {t('record.switchPressing')}
@@ -2645,16 +2548,6 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         />
       </div>
 
-      {listingModalOpen && (
-        <DiscogsListingModal
-          item={item}
-          photos={photos}
-          publicShareSlug={publicShareSlug}
-          onClose={() => setListingModalOpen(false)}
-          onUpdated={onUpdated}
-          notify={notify}
-        />
-      )}
 
       {cameraOpen && (
         <CameraCaptureModal

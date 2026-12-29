@@ -61,3 +61,13 @@ describe('Übersetzen', () => {
     expect(tm({ code: 'sync_load_failed', params: { detail: { code: 'sync_busy' } }, text: 'x' })).toContain(t('srv.sync_busy'))
   })
 })
+
+describe('Fehler ohne Ursache', () => {
+  it('lässt den Platzhalter samt Doppelpunkt weg', () => {
+    setLocale('de')
+    expect(tm({ code: 'record_save_failed', text: 'x' })).toBe('Exemplar konnte nicht gespeichert werden')
+    expect(tm({ code: 'restore_invalid', text: 'x', params: { detail: { code: 'backup_table_missing', text: 'y', params: { table: 'playlists' } } } })).toContain('Die Sicherung ist ungültig: ')
+    setLocale('en')
+    expect(tm({ code: 'record_save_failed', text: 'x' })).not.toContain('{detail}')
+  })
+})

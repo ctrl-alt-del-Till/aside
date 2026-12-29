@@ -7,8 +7,6 @@ import { DiscogsAttribution } from './DiscogsAttribution'
 
 // Abgleich mit Discogs: liest nur, schreibt nie zu Discogs.
 
-const formatDate = (iso?: string | null) => fmtDateTime(iso)
-
 const box = (tone: 'warn' | 'error' | 'info'): CSSProperties => ({
   display: 'flex',
   gap: 8,
@@ -274,12 +272,12 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
           {/* Status */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: '0.9rem' }}>
-              {t('sync.lastSuccess')} <strong>{status.last_success_at ? formatDate(status.last_success_at) : t('sync.never')}</strong>
+              {t('sync.lastSuccess')} <strong>{status.last_success_at ? fmtDateTime(status.last_success_at) : t('sync.never')}</strong>
             </div>
             <div style={muted}>
               {status.auto_enabled
                 ? status.next_auto_at
-                  ? t('sync.autoNext', { h: status.interval_h, next: formatDate(status.next_auto_at) })
+                  ? t('sync.autoNext', { h: status.interval_h, next: fmtDateTime(status.next_auto_at) })
                   : t('sync.auto', { h: status.interval_h })
                 : t('sync.autoAfterConfirm')}
             </div>
@@ -291,7 +289,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
               <div style={muted}>
                 {t('sync.lastRun', {
                   trigger: t(lr.trigger === 'auto' ? 'sync.trigger.auto' : 'sync.trigger.manual'),
-                  date: formatDate(lr.finished_at),
+                  date: fmtDateTime(lr.finished_at),
                   total: lr.counts.discogs_total,
                   creates: lr.counts.creates,
                   updates: lr.counts.updates,
@@ -432,7 +430,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                     {iss.instances.map((inst) => (
                       <div key={inst.instance_id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ fontSize: '0.78rem' }}>
-                          {t('sync.discogsCopy', { id: inst.instance_id, date: formatDate(inst.date_added), cond: cond(inst.media_condition, inst.sleeve_condition, inst.notes) })}
+                          {t('sync.discogsCopy', { id: inst.instance_id, date: fmtDateTime(inst.date_added), cond: cond(inst.media_condition, inst.sleeve_condition, inst.notes) })}
                         </div>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <select
@@ -571,13 +569,13 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                 ]
                   .filter(Boolean)
                   .join(', ')}
-                .{details.last_fetch_at ? ` ${t('sync.details.lastFetch', { date: formatDate(details.last_fetch_at) })}` : ''}
+                .{details.last_fetch_at ? ` ${t('sync.details.lastFetch', { date: fmtDateTime(details.last_fetch_at) })}` : ''}
               </div>
               <div style={{ ...muted, fontSize: '0.76rem' }}>{t('sync.details.text')}</div>
               {details.last_error && (
                 <Notice tone="warn">
                   {details.last_error_at
-                    ? t('sync.lastErrorAt', { date: formatDate(details.last_error_at), error: tm(details.last_error) })
+                    ? t('sync.lastErrorAt', { date: fmtDateTime(details.last_error_at), error: tm(details.last_error) })
                     : t('sync.lastError', { error: tm(details.last_error) })}
                 </Notice>
               )}
@@ -638,7 +636,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                       {item.label}
                     </div>
                     <div style={{ ...muted, fontSize: '0.74rem' }}>
-                      {[tm(item.reason), t('sync.trash.dates', { deleted: formatDate(item.deleted_at), expires: formatDate(item.expires_at) })].filter(Boolean).join(' · ')}
+                      {[tm(item.reason), t('sync.trash.dates', { deleted: fmtDateTime(item.deleted_at), expires: fmtDateTime(item.expires_at) })].filter(Boolean).join(' · ')}
                     </div>
                   </div>
                   <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 36 }} onClick={() => restoreFromTrash(item.id)}>

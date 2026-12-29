@@ -14,37 +14,10 @@ export interface User {
   discogs_connected: boolean
   has_personal_token: boolean
   discogs_connected_at?: string
-  public_share_enabled: boolean
-  public_for_sale_enabled: boolean
-  public_share_slug: string
   custom_folders: string[]
   custom_locations?: string[]
   default_folder: string
   created_at: string
-}
-
-export interface PublicCollectionItem {
-  id: string
-  media_type: MediaType
-  disc_count: number
-  vinyl_size: string
-  release_format: string
-  rpm: string
-  artist: string
-  title: string
-  release_year?: number
-  original_year?: number
-  label: string
-  catalog_number: string
-  country: string
-  format_details: string
-  genres: string[]
-  styles: string[]
-  tracklist: Track[]
-  cover_url: string
-  thumb_url: string
-  is_signed: boolean
-  signed_by: string
 }
 
 export interface Track {
@@ -233,38 +206,6 @@ export interface PublicPhoto {
   url: string
   caption: string
   is_signature: boolean
-}
-
-export interface PublicForSaleItem {
-  id: string
-  media_type: MediaType
-  disc_count: number
-  vinyl_size: string
-  release_format: string
-  rpm: string
-  artist: string
-  title: string
-  release_year?: number
-  original_year?: number
-  label: string
-  catalog_number: string
-  country: string
-  format_details: string
-  genres: string[]
-  styles: string[]
-  tracklist: Track[]
-  cover_url: string
-  thumb_url: string
-  media_condition: string
-  sleeve_condition: string
-  asking_price?: number
-  value_currency: Currency
-  discogs_listing_status?: string
-  discogs_listing_url?: string
-  discogs_listing_allow_offers?: boolean
-  is_signed: boolean
-  signed_by: string
-  photos: PublicPhoto[]
 }
 
 export interface PortfolioStats {
@@ -500,72 +441,6 @@ export function vinylRpmInfo(
   if (has78) return { label: '78 RPM', isHighlight: true }
   if (has33) return { label: '33⅓ RPM', isHighlight: false }
   return null
-}
-
-export type DemandTier = 'grail' | 'sought' | 'steady' | 'common'
-
-export interface DemandInfo {
-  tier: DemandTier
-  label: 'Grail' | 'Sought' | 'Steady' | 'Common'
-  ratio: number
-  want: number
-  have: number
-  bg: string
-  border: string
-  color: string
-}
-
-export function getDemandInfo(want?: number, have?: number): DemandInfo | null {
-  const w = want || 0
-  const h = have || 0
-  if (w === 0 && h === 0) return null
-  const ratio = h > 0 ? w / h : 99
-  if (ratio >= 2.0 && w >= 20) {
-    return {
-      tier: 'grail',
-      label: 'Grail',
-      ratio,
-      want: w,
-      have: h,
-      bg: 'linear-gradient(135deg, rgba(250, 204, 21, 0.26), rgba(245, 158, 11, 0.16))',
-      border: 'rgba(250, 204, 21, 0.72)',
-      color: '#fef08a',
-    }
-  }
-  if (ratio >= 1.0 && w >= 10) {
-    return {
-      tier: 'sought',
-      label: 'Sought',
-      ratio,
-      want: w,
-      have: h,
-      bg: 'rgba(56, 189, 248, 0.18)',
-      border: 'rgba(56, 189, 248, 0.52)',
-      color: '#7dd3fc',
-    }
-  }
-  if (ratio >= 0.5) {
-    return {
-      tier: 'steady',
-      label: 'Steady',
-      ratio,
-      want: w,
-      have: h,
-      bg: 'rgba(16, 185, 129, 0.15)',
-      border: 'rgba(52, 211, 153, 0.44)',
-      color: '#6ee7b7',
-    }
-  }
-  return {
-    tier: 'common',
-    label: 'Common',
-    ratio,
-    want: w,
-    have: h,
-    bg: 'rgba(148, 163, 184, 0.12)',
-    border: 'rgba(148, 163, 184, 0.28)',
-    color: '#cbd5e1',
-  }
 }
 
 export interface Playlist {

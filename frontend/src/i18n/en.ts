@@ -1211,5 +1211,6 @@ export const en: Record<MessageKey, string> = {
   'srv.origin_forbidden': "Request from an address that is not allowed was rejected.",
   'settings.insecure.title': "Connection without HTTPS",
   'settings.insecure.text': "The app is open over an unencrypted address. The scanner, camera and sharing do not work here, and the connection is not encrypted. Everything works via the Tailscale address with HTTPS.",
+  'srv.request_too_large': "The request is too large.",
   // @@ENDE
 }

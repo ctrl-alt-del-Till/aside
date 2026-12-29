@@ -184,7 +184,8 @@ Scrollen bestehen und keine fest eingebauten Texte dazukommen.
 - Status je Platte zeigen: synchron, wartet, Fehler.
 - Schalter `DISCOGS_WRITE_MODE` mit `off`, `dry-run` und `on`. Standard ist `off`. `dry-run` zeigt nur, was gesendet würde.
 - Löschen bei Discogs immer mit Rückfrage in der App.
-- Die alten Knöpfe für Push und Zustandsabgleich danach entfernen.
+- Die alten Knöpfe für Push und Zustandsabgleich danach entfernen. (Erledigt vor Phase 3: alte
+  Discogs-Endpunkte und die Anmeldung per OAuth sind entfernt, Discogs nur noch per persönlichem Token.)
 
 Fertig, wenn Tests für Netzausfall, 429, Neustart mitten im Lauf und Konflikte grün sind.
 
@@ -204,7 +205,9 @@ Fertig, wenn Tests für Netzausfall, 429, Neustart mitten im Lauf und Konflikte 
 
 ## Phase 6: Optik und Aufräumen
 - Modern und ruhig, große Cover, dunkles und helles Design. Hauptfunktionen mit dem Daumen erreichbar.
-- Ausblenden: Quiz, Verkauf, öffentliche Seiten, Gewinn und Verlust, Nachfrage-Stufen.
+- Ausblenden: Quiz, Verkauf, öffentliche Seiten, Gewinn und Verlust, Nachfrage-Stufen. (Erledigt vor
+  Phase 3: Quiz, Verkauf, öffentliche Seiten und Nachfrage-Stufen sind in Server und Oberfläche entfernt;
+  Gewinn und Verlust sind ausgeblendet.)
 - App-Name: „aside“, Untertitel „vinyl crate“. Beides klein geschrieben.
 - Web-App-Manifest: `name` „aside – vinyl crate“, `short_name` „aside“.
 - Schwesterprojekt des Musikplayers „beside“ (A-Side und B-Side). Logo: Schallplatte mit „A“ auf dem Label.

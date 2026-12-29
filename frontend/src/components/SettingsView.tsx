@@ -1,22 +1,16 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import QRCode from 'qrcode'
-import { ArrowUpDown, Copy, Download, ExternalLink, GripVertical, Image, KeyRound, Link2, LogOut, Plus, QrCode, RefreshCw, Star, Tag, Trash2, Unlink, Upload, X } from 'lucide-react'
-import { api, getPublicOrigin } from '../api'
+import { ArrowUpDown, ExternalLink, GripVertical, Image, KeyRound, LogOut, Plus, Star, Tag, Trash2, Unlink, X } from 'lucide-react'
+import { api } from '../api'
 import type { Currency, User, UserPhoto } from '../types'
 import { t, tp } from '../i18n'
 import { tn } from '../i18n/rich'
 import { LanguageSwitch } from './LanguageSwitch'
-import type { RefreshStatus } from './PortfolioView'
 import { PhotoManagerModal } from './PhotoManagerModal'
 import { BackupSection } from './BackupSection'
 import { DiscogsSyncSection } from './DiscogsSyncSection'
-import { features } from '../features'
 
 interface Props {
   user: User
-  discogsOAuthConfigured: boolean
-  refreshStatus: RefreshStatus | null
-  onRefreshAll: () => void
   onUserUpdated: (user: User) => void
   onLoggedOut: () => void
   onCollectionImported: () => void
@@ -26,9 +20,6 @@ interface Props {
 
 export function SettingsView({
   user,
-  discogsOAuthConfigured,
-  refreshStatus,
-  onRefreshAll,
   onUserUpdated,
   onLoggedOut,
   onCollectionImported,
@@ -74,71 +65,6 @@ export function SettingsView({
   const [deletePw, setDeletePw] = useState('')
   const [showDelete, setShowDelete] = useState(false)
   const [busyDiscogs, setBusyDiscogs] = useState(false)
-  const [pushStatus, setPushStatus] = useState<{
-    running: boolean
-    total: number
-    processed: number
-    pushed: number
-    already_on_discogs: number
-    skipped_no_id: number
-    failed: number
-    last_item?: string
-  } | null>(null)
-  const [pushPreview, setPushPreview] = useState<{
-    already_on_discogs: number
-    skipped_no_id: number
-    candidates: Array<{
-      release_id: number
-      artist: string
-      title: string
-      year?: number
-      format_details: string
-      other_pressing_on_discogs: boolean
-    }>
-  } | null>(null)
-  const [selectedPushIds, setSelectedPushIds] = useState<number[]>([])
-  const [condSyncStatus, setCondSyncStatus] = useState<{
-    running: boolean
-    total: number
-    processed: number
-    updated: number
-    pulled: number
-    failed: number
-    last_item?: string
-  } | null>(null)
-  const [auditResult, setAuditResult] = useState<{
-    discogs_total: number
-    local_total: number
-    only_on_discogs: Array<{
-      release_id: number
-      artist: string
-      title: string
-      year: number
-      discogs_count: number
-      local_count: number
-      url: string
-    }>
-    only_in_vault: Array<{
-      release_id: number
-      artist: string
-      title: string
-      year: number
-      discogs_count: number
-      local_count: number
-      url: string
-    }>
-    count_mismatches: Array<{
-      release_id: number
-      artist: string
-      title: string
-      year: number
-      discogs_count: number
-      local_count: number
-      url: string
-    }>
-  } | null>(null)
-  const [busyShare, setBusyShare] = useState(false)
-  const [qrDataUrl, setQrDataUrl] = useState<string>('')
   const [locations, setLocations] = useState<Array<{ path: string; depth: number; direct_count: number; total_count: number }>>([])
   const [newLocInput, setNewLocInput] = useState('')
   const newLocInputRef = useRef<HTMLInputElement | null>(null)
@@ -228,51 +154,6 @@ export function SettingsView({
       notify(err instanceof Error ? err.message : t('srv.locations_update_failed'))
     } finally {
       setBusyLoc(false)
-    }
-  }
-
-  const shareUrl =
-    user.public_share_slug
-      ? `${getPublicOrigin()}/share/${user.public_share_slug}`
-      : ''
-
-  useEffect(() => {
-    if (!user.public_share_enabled || !shareUrl) {
-      setQrDataUrl('')
-      return
-    }
-    QRCode.toDataURL(shareUrl, {
-      width: 512,
-      margin: 2,
-      color: { dark: '#0c0d10', light: '#ffffff' },
-    })
-      .then(setQrDataUrl)
-      .catch(() => {})
-  }, [user.public_share_enabled, shareUrl])
-
-  async function togglePublicShare(enabled: boolean) {
-    setBusyShare(true)
-    try {
-      const res = await api.updateShareSettings({ enabled })
-      onUserUpdated(res.user)
-      notify(enabled ? t('share.enabled') : t('share.disabled'))
-    } catch (err) {
-      notify(err instanceof Error ? err.message : t('srv.sharing_save_failed'))
-    } finally {
-      setBusyShare(false)
-    }
-  }
-
-  async function togglePublicForSale(forSaleEnabled: boolean) {
-    setBusyShare(true)
-    try {
-      const res = await api.updateShareSettings({ for_sale_enabled: forSaleEnabled })
-      onUserUpdated(res.user)
-      notify(forSaleEnabled ? t('share.enabled') : t('share.disabled'))
-    } catch (err) {
-      notify(err instanceof Error ? err.message : t('srv.sharing_save_failed'))
-    } finally {
-      setBusyShare(false)
     }
   }
 
@@ -398,16 +279,7 @@ export function SettingsView({
     }
   }
 
-  async function connectOAuth() {
-    setBusyDiscogs(true)
-    try {
-      const res = await api.discogsConnect()
-      window.location.href = res.authorize_url
-    } catch (err) {
-      notify(err instanceof Error ? err.message : t('discogs.oauthUnavailable'))
-      setBusyDiscogs(false)
-    }
-  }
+
 
   async function disconnectDiscogs() {
     setBusyDiscogs(true)
@@ -421,142 +293,6 @@ export function SettingsView({
       setBusyDiscogs(false)
     }
   }
-
-  async function importDiscogs() {
-    setBusyDiscogs(true)
-    try {
-      const res = await api.discogsImport()
-      onCollectionImported()
-      notify(`Imported ${res.imported} new records (${res.skipped} already in vault)`)
-      api.discogsAudit().then(setAuditResult).catch(() => {})
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Import failed')
-    } finally {
-      setBusyDiscogs(false)
-    }
-  }
-
-  async function openPushPreview() {
-    setBusyDiscogs(true)
-    try {
-      const prev = await api.discogsPushPreview()
-      if (!prev.candidates || prev.candidates.length === 0) {
-        notify(
-          `All caught up! ${prev.already_on_discogs} records already on Discogs${prev.skipped_no_id ? ` (${prev.skipped_no_id} manual items skipped)` : ''}.`
-        )
-        setPushPreview(null)
-        return
-      }
-      setPushPreview(prev)
-      // Pre-select only clean new records; leave "other pressing already on Discogs" unchecked for safety
-      setSelectedPushIds(
-        prev.candidates.filter((c) => !c.other_pressing_on_discogs).map((c) => c.release_id)
-      )
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not check Discogs collection')
-    } finally {
-      setBusyDiscogs(false)
-    }
-  }
-
-  async function runDiscogsAudit() {
-    setBusyDiscogs(true)
-    try {
-      const res = await api.discogsAudit()
-      setAuditResult(res)
-      const diffs = res.only_on_discogs.length + res.only_in_vault.length + res.count_mismatches.length
-      notify(
-        diffs === 0
-          ? `100% in sync! ${res.discogs_total} on Discogs, ${res.local_total} in VinylVault.`
-          : `Found ${diffs} sync discrepancy(s) between VinylVault and Discogs.`
-      )
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Sync check failed')
-    } finally {
-      setBusyDiscogs(false)
-    }
-  }
-
-  async function runSyncConditions() {
-    setBusyDiscogs(true)
-    try {
-      const st = await api.discogsSyncConditions()
-      setCondSyncStatus(st)
-      if (st.pulled > 0) {
-        onCollectionImported()
-      }
-      if (st.running) {
-        notify(
-          `Syncing conditions: pushing ${st.total} to Discogs${st.pulled ? ` (${st.pulled} pulled to VinylVault)` : ''}…`
-        )
-      } else if (st.pulled > 0) {
-        notify(`Pulled conditions & notes from Discogs for ${st.pulled} records!`)
-      } else {
-        notify('All conditions & notes are already synced both ways!')
-      }
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Condition sync failed')
-    } finally {
-      setBusyDiscogs(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!condSyncStatus?.running) return
-    const timer = window.setInterval(async () => {
-      try {
-        const st = await api.discogsSyncConditionsStatus()
-        setCondSyncStatus(st)
-        if (!st.running) {
-          if (st.pulled > 0) onCollectionImported()
-          notify(
-            `Condition sync done: ${st.updated} pushed to Discogs${st.pulled ? `, ${st.pulled} pulled to VinylVault` : ''}${st.failed ? ` (${st.failed} failed)` : ''}.`
-          )
-        }
-      } catch {
-        // ignore transient poll error
-      }
-    }, 1500)
-    return () => window.clearInterval(timer)
-  }, [condSyncStatus?.running, notify, onCollectionImported])
-
-  async function confirmPushToDiscogs() {
-    if (selectedPushIds.length === 0) return
-    setBusyDiscogs(true)
-    try {
-      const st = await api.discogsPush(selectedPushIds)
-      setPushPreview(null)
-      setPushStatus(st)
-      if (st.running) {
-        notify(`Pushing ${st.total} selected records to Discogs…`)
-      } else {
-        notify('Nothing new to push to Discogs.')
-      }
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Push to Discogs failed')
-    } finally {
-      setBusyDiscogs(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!pushStatus?.running) return
-    const timer = window.setInterval(async () => {
-      try {
-        const st = await api.discogsPushStatus()
-        setPushStatus(st)
-        if (!st.running) {
-          notify(
-            `Pushed ${st.pushed} new records to Discogs (${st.already_on_discogs} already there${st.skipped_no_id ? `, ${st.skipped_no_id} manual skipped` : ''})`
-          )
-          api.discogsAudit().then(setAuditResult).catch(() => {})
-        }
-      } catch {
-        // ignore transient poll error
-      }
-    }, 1500)
-    return () => window.clearInterval(timer)
-  }, [pushStatus?.running, notify])
 
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault()
@@ -582,7 +318,7 @@ export function SettingsView({
     e.preventDefault()
     setSavingEmail(true)
     try {
-      const res = await api.requestEmailChange({
+      await api.requestEmailChange({
         current_password: emailChangePw,
         new_email: newEmail.trim(),
       })
@@ -694,238 +430,10 @@ export function SettingsView({
         {user.discogs_connected ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {features.legacyDiscogsSync && (
-                <>
-              <button className="btn btn-primary btn-sm" disabled={busyDiscogs || Boolean(pushStatus?.running)} onClick={importDiscogs}>
-                <Download size={15} /> {busyDiscogs ? 'Working…' : 'Import from Discogs'}
-              </button>
-              <button className="btn btn-secondary btn-sm" disabled={busyDiscogs || Boolean(pushStatus?.running)} onClick={openPushPreview}>
-                <Upload size={15} />
-                {pushStatus?.running
-                  ? `Pushing ${pushStatus.processed}/${pushStatus.total}…`
-                  : 'Push New to Discogs'}
-              </button>
-                </>
-              )}
-              {features.legacyDiscogsSync && (
-              <button
-                className="btn btn-secondary btn-sm"
-                disabled={busyDiscogs || Boolean(refreshStatus?.running)}
-                onClick={onRefreshAll}
-              >
-                <RefreshCw size={15} />
-                {refreshStatus?.running
-                  ? `Syncing ${refreshStatus.processed}/${refreshStatus.total}…`
-                  : 'Sync Prices & Tracklists'}
-              </button>
-              )}
-              {features.legacyDiscogsSync && (
-                <>
-              <button className="btn btn-secondary btn-sm" disabled={busyDiscogs} onClick={runDiscogsAudit}>
-                Sync Check
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                disabled={busyDiscogs || Boolean(condSyncStatus?.running)}
-                onClick={runSyncConditions}
-                title="2-way sync of blank Media/Sleeve conditions & notes between VinylVault and Discogs"
-              >
-                {condSyncStatus?.running
-                  ? `Conditions ${condSyncStatus.processed}/${condSyncStatus.total}…`
-                  : 'Sync Conditions'}
-              </button>
-                </>
-              )}
               <button className="btn btn-secondary btn-sm" disabled={busyDiscogs} onClick={disconnectDiscogs}>
                 <Unlink size={15} /> {t('discogs.disconnect')}
               </button>
             </div>
-            {auditResult && (() => {
-              const totalDiffs =
-                auditResult.only_on_discogs.length +
-                auditResult.only_in_vault.length +
-                auditResult.count_mismatches.length
-              return (
-                <div
-                  style={{
-                    background: 'var(--bg-input)',
-                    border: `1px solid ${totalDiffs > 0 ? 'rgba(245,158,11,0.5)' : 'rgba(16,185,129,0.45)'}`,
-                    borderRadius: 12,
-                    padding: 12,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.84rem' }}>
-                    <strong>
-                      Sync Check: {auditResult.local_total} in VinylVault · {auditResult.discogs_total} on Discogs
-                    </strong>
-                    <button type="button" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }} onClick={() => setAuditResult(null)}>
-                      Close
-                    </button>
-                  </div>
-
-                  {totalDiffs === 0 ? (
-                    <div style={{ fontSize: '0.84rem', color: 'var(--green)' }}>
-                      100% in sync — no discrepancies between VinylVault and Discogs!
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 280, overflowY: 'auto' }}>
-                      {auditResult.count_mismatches.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fca5a5' }}>
-                            Copy Count Mismatches ({auditResult.count_mismatches.length})
-                          </div>
-                          {auditResult.count_mismatches.map((d) => (
-                            <div key={`cm-${d.release_id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.82rem' }}>
-                              <span>
-                                {d.artist} — {d.title} ({d.local_count} local vs {d.discogs_count} Discogs)
-                              </span>
-                              <a href={d.url} target="_blank" rel="noreferrer" style={{ flexShrink: 0 }}>
-                                Discogs <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-                              </a>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {auditResult.only_on_discogs.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent)' }}>
-                            Only on Discogs — not in VinylVault ({auditResult.only_on_discogs.length})
-                          </div>
-                          {auditResult.only_on_discogs.map((d) => (
-                            <div key={`od-${d.release_id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.82rem' }}>
-                              <span>
-                                {d.artist} — {d.title} {d.year ? `(${d.year})` : ''}
-                              </span>
-                              <a href={d.url} target="_blank" rel="noreferrer" style={{ flexShrink: 0 }}>
-                                Discogs <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-                              </a>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {auditResult.only_in_vault.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                            Only in VinylVault — not on Discogs ({auditResult.only_in_vault.length})
-                          </div>
-                          {auditResult.only_in_vault.map((d) => (
-                            <div key={`ov-${d.release_id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.82rem' }}>
-                              <span>
-                                {d.artist} — {d.title} {d.year ? `(${d.year})` : ''}
-                              </span>
-                              <a href={d.url} target="_blank" rel="noreferrer" style={{ flexShrink: 0 }}>
-                                Discogs <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-                              </a>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
-            {pushPreview && (
-              <div
-                style={{
-                  background: 'var(--bg-input)',
-                  border: '1px solid var(--accent)',
-                  borderRadius: 12,
-                  padding: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                  <strong style={{ fontSize: '0.9rem' }}>
-                    Review {pushPreview.candidates.length} records not on Discogs
-                  </strong>
-                  <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-                    {pushPreview.already_on_discogs} already on Discogs
-                  </span>
-                </div>
-                <div style={{ maxHeight: 240, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {pushPreview.candidates.map((c) => {
-                    const checked = selectedPushIds.includes(c.release_id)
-                    return (
-                      <label
-                        key={c.release_id}
-                        className="checkbox-row"
-                        style={{
-                          background: 'var(--bg-card)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 8,
-                          padding: '8px 10px',
-                          alignItems: 'flex-start',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedPushIds((prev) => [...prev, c.release_id])
-                            } else {
-                              setSelectedPushIds((prev) => prev.filter((id) => id !== c.release_id))
-                            }
-                          }}
-                        />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>
-                            {c.artist} — {c.title} {c.year ? `(${c.year})` : ''}
-                          </div>
-                          {c.other_pressing_on_discogs && (
-                            <span className="signed-pill" style={{ fontSize: '0.68rem', marginTop: 3 }}>
-                              Other pressing already on Discogs (unchecked)
-                            </span>
-                          )}
-                        </div>
-                      </label>
-                    )
-                  })}
-                </div>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPushPreview(null)}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={busyDiscogs || selectedPushIds.length === 0}
-                    onClick={confirmPushToDiscogs}
-                  >
-                    <Upload size={14} /> Push Selected ({selectedPushIds.length})
-                  </button>
-                </div>
-              </div>
-            )}
-            {pushStatus?.running && (
-              <div style={{ background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
-                  <span>Pushing new records to Discogs… ({pushStatus.processed}/{pushStatus.total})</span>
-                  <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{pushStatus.pushed} added</span>
-                </div>
-                <div style={{ height: 5, background: 'var(--bg-card)', borderRadius: 999, overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      height: '100%',
-                      width: `${pushStatus.total > 0 ? Math.round((pushStatus.processed / pushStatus.total) * 100) : 0}%`,
-                      background: 'linear-gradient(90deg, #f59e0b, #ea580c)',
-                      transition: 'width 0.3s ease',
-                    }}
-                  />
-                </div>
-                {pushStatus.last_item && (
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>Latest: {pushStatus.last_item}</div>
-                )}
-              </div>
-            )}
             <div
               style={{
                 background: 'var(--bg-input)',
@@ -949,61 +457,33 @@ export function SettingsView({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {discogsOAuthConfigured ? (
-              <>
-                <button className="btn btn-primary" disabled={busyDiscogs} onClick={connectOAuth}>
-                  <Link2 size={16} /> {t('discogs.connectOAuth')}
-                </button>
-                <div
-                  style={{
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 10,
-                    padding: '10px 12px',
-                    fontSize: '0.8rem',
-                    color: 'var(--text-muted)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  <strong style={{ color: 'var(--text)' }}>{t('discogs.pricingTitle')}</strong>{' '}
-                  {tn('discogs.pricingText', {
-                    link: (
-                      <a href="https://www.discogs.com/settings/seller" target="_blank" rel="noreferrer">
-                        {t('discogs.sellerSettings')} <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-                      </a>
-                    ),
-                  })}
+            <form onSubmit={savePersonalToken} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="field">
+                <label>
+                  {t('discogs.tokenLabel')}{' '}
+                  <a
+                    href="https://www.discogs.com/settings/developers"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ textTransform: 'none', fontWeight: 500, marginLeft: 6 }}
+                  >
+                    {t('discogs.getToken')} <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
+                  </a>
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder={t('discogs.tokenPlaceholder')}
+                    value={personalToken}
+                    onChange={(e) => setPersonalToken(e.target.value)}
+                  />
+                  <button className="btn btn-secondary" type="submit" disabled={busyDiscogs || !personalToken.trim()}>
+                    <KeyRound size={15} /> {t('discogs.connect')}
+                  </button>
                 </div>
-              </>
-            ) : (
-              <form onSubmit={savePersonalToken} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="field">
-                  <label>
-                    {t('discogs.tokenLabel')}{' '}
-                    <a
-                      href="https://www.discogs.com/settings/developers"
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ textTransform: 'none', fontWeight: 500, marginLeft: 6 }}
-                    >
-                      {t('discogs.getToken')} <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
-                    </a>
-                  </label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      className="input"
-                      type="password"
-                      placeholder={t('discogs.tokenPlaceholder')}
-                      value={personalToken}
-                      onChange={(e) => setPersonalToken(e.target.value)}
-                    />
-                    <button className="btn btn-secondary" type="submit" disabled={busyDiscogs || !personalToken.trim()}>
-                      <KeyRound size={15} /> {t('discogs.connect')}
-                    </button>
-                  </div>
-                </div>
-              </form>
-            )}
+              </div>
+            </form>
           </div>
         )}
       </div>
@@ -1561,123 +1041,6 @@ export function SettingsView({
       )}
 
       {/* Public Visitor QR Code Sharing – ausgeblendet (öffentliche Seiten, CLAUDE.md Phase 2c/6) */}
-      {features.publicPages && (
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <QrCode size={18} color="#f59e0b" /> Visitor QR Code &amp; Public View
-            </h3>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
-              Let guests scan a QR code to browse &amp; filter your records — strictly read-only with <strong>no pricing, valuations, or personal notes</strong>.
-            </p>
-          </div>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={Boolean(user.public_share_enabled)}
-              disabled={busyShare}
-              onChange={(e) => togglePublicShare(e.target.checked)}
-            />
-            <span style={{ fontWeight: 600 }}>{user.public_share_enabled ? 'Enabled' : 'Off'}</span>
-          </label>
-        </div>
-
-        {user.public_share_enabled && shareUrl && (
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center', background: 'var(--bg-input)', padding: 14, borderRadius: 12 }}>
-            {qrDataUrl && (
-              <img
-                src={qrDataUrl}
-                alt="Collection QR Code"
-                style={{ width: 148, height: 148, borderRadius: 10, background: '#fff', padding: 6, flexShrink: 0 }}
-              />
-            )}
-            <div style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                <strong style={{ color: 'var(--text)' }}>Share Link:</strong> {shareUrl}
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(shareUrl)
-                    notify('Share link copied!')
-                  }}
-                >
-                  <Copy size={14} /> Copy Link
-                </button>
-                {qrDataUrl && (
-                  <a
-                    href={qrDataUrl}
-                    download={`vinylvault-qr-${user.public_share_slug}.png`}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    <Download size={14} /> Download QR
-                  </a>
-                )}
-                <a href={shareUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
-                  <ExternalLink size={14} /> Preview
-                </a>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {features.sale && (
-        <>
-        {/* Independent For Sale Showcase Toggle */}
-        <div style={{ paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <div>
-              <h4 style={{ fontSize: '0.94rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, color: '#6ee7b7' }}>
-                For Sale Showcase
-              </h4>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Independent public page showing <strong>only</strong> records in your <strong>For Sale</strong> Circle or listed For Sale on Discogs — with your actual sleeve &amp; signature photos and asking prices.
-              </p>
-            </div>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={Boolean(user.public_for_sale_enabled)}
-                disabled={busyShare}
-                onChange={(e) => togglePublicForSale(e.target.checked)}
-              />
-              <span style={{ fontWeight: 600 }}>{user.public_for_sale_enabled ? 'Enabled' : 'Off'}</span>
-            </label>
-          </div>
-
-          {user.public_for_sale_enabled && user.public_share_slug && (() => {
-            const forSaleUrl = `${getPublicOrigin()}/for-sale/${user.public_share_slug}`
-            return (
-              <div style={{ background: 'var(--bg-input)', padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                  <strong style={{ color: '#6ee7b7' }}>For Sale Link:</strong> {forSaleUrl}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(forSaleUrl)
-                      notify('For Sale showcase link copied!')
-                    }}
-                  >
-                    <Copy size={14} /> Copy For Sale Link
-                  </button>
-                  <a href={forSaleUrl} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
-                    <ExternalLink size={14} /> Open For Sale Page
-                  </a>
-                </div>
-              </div>
-            )
-          })()}
-        </div>
-        </>
-        )}
-      </div>
-      )}
 
       {/* Profile */}
       <form className="card" onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
