@@ -145,6 +145,7 @@ func main() {
 			http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
+		// Schreibanfragen gibt es in den Browsertests nie (off und dry-run).
 		if r.Method != http.MethodGet {
 			http.Error(w, `{"message":"nur lesen"}`, http.StatusMethodNotAllowed)
 			return
@@ -155,7 +156,7 @@ func main() {
 		case p == "/oauth/identity":
 			writeJSON(w, map[string]any{"username": user, "id": 1})
 		case p == base+"collection/folders":
-			writeJSON(w, map[string]any{"folders": []map[string]any{{"id": 0, "name": "All", "count": 66}, {"id": 1, "name": "Uncategorized", "count": 66}}})
+			writeJSON(w, map[string]any{"folders": []map[string]any{{"id": 0, "name": "All", "count": 66}, {"id": 1, "name": "Uncategorized", "count": 66}, {"id": 7, "name": "Regal", "count": 0}}})
 		case p == base+"collection/fields":
 			writeJSON(w, map[string]any{"fields": []map[string]any{
 				{"id": 1, "name": "Media Condition", "type": "dropdown", "position": 1, "options": []string{"Very Good Plus (VG+)", "Very Good (VG)"}},
@@ -164,6 +165,16 @@ func main() {
 			}})
 		case p == base+"collection/folders/0/releases":
 			page(w, r, "releases", instances())
+		case strings.HasPrefix(p, base+"collection/releases/"):
+			// Exemplare eines Release (Warteschlange liest vor dem Schreiben)
+			id, _ := strconv.ParseInt(strings.TrimPrefix(p, base+"collection/releases/"), 10, 64)
+			var list []map[string]any
+			for _, in := range instances() {
+				if in["id"] == id {
+					list = append(list, in)
+				}
+			}
+			writeJSON(w, map[string]any{"pagination": map[string]any{"page": 1, "pages": 1, "items": len(list)}, "releases": list})
 		case p == base+"wants":
 			var wants []map[string]any
 			for _, rid := range []int64{100058, 100059} {
