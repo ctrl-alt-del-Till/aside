@@ -10,6 +10,9 @@ import {
   type VaultFilter,
 } from '../filters'
 import { type CollectionItem, type DemandTier } from '../types'
+import { t } from '../i18n'
+import { tn } from '../i18n/rich'
+import { features } from '../features'
 
 interface Props {
   items: CollectionItem[]
@@ -24,8 +27,8 @@ const FIXED_PRESETS: Array<{ id: Exclude<GridPresetId, 'auto'>; label: string; c
   { id: '3x3', label: '3×3', cols: 3, rows: 3 },
   { id: '4x4', label: '4×4', cols: 4, rows: 4 },
   { id: '5x5', label: '5×5', cols: 5, rows: 5 },
-  { id: '6x4', label: '6×4 Wide', cols: 6, rows: 4 },
-  { id: '8x5', label: '8×5 Poster', cols: 8, rows: 5 },
+  { id: '6x4', label: t('cw.wide'), cols: 6, rows: 4 },
+  { id: '8x5', label: t('cw.poster'), cols: 8, rows: 5 },
 ]
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -151,10 +154,10 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
         ctx.textBaseline = 'middle'
         ctx.fillStyle = '#f59e0b'
         const brandX = pad + 46
-        ctx.fillText('VinylVault', brandX, cy + 1)
+        ctx.fillText(t('app.name'), brandX, cy + 1)
 
         if (ownerName) {
-          const brandW = ctx.measureText('VinylVault').width
+          const brandW = ctx.measureText(t('app.name')).width
           ctx.fillStyle = 'rgba(249, 250, 251, 0.35)'
           ctx.font = '700 28px system-ui, -apple-system, sans-serif'
           ctx.fillText('·', brandX + brandW + 12, cy + 1)
@@ -243,12 +246,12 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
       <div className="modal-panel" style={{ maxWidth: 880 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2 style={{ fontSize: '1.05rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <LayoutGrid size={18} color="#f59e0b" /> Cover Art Wall &amp; Poster
+            <LayoutGrid size={18} color="#f59e0b" /> {t('cw.title')}
             <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-muted)' }}>
-              ({pool.length} matching · {dims.cols}×{dims.rows})
+              ({t('cw.matching', { n: pool.length })} · {dims.cols}×{dims.rows})
             </span>
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close">
+          <button type="button" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -270,7 +273,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               />
               <input
                 className="input"
-                placeholder="Search artist, album, label… (e.g. Pink Floyd)"
+                placeholder={t('cw.searchPh')}
                 value={filter.q}
                 onChange={(e) => {
                   setFilter((f) => ({ ...f, q: e.target.value }))
@@ -282,7 +285,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                 <button
                   type="button"
                   onClick={() => setFilter((f) => ({ ...f, q: '' }))}
-                  aria-label="Clear search"
+                  aria-label={t('collection.clearSearch')}
                   style={{
                     position: 'absolute',
                     right: 8,
@@ -307,7 +310,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               aria-expanded={filtersOpen}
             >
               <SlidersHorizontal size={15} />
-              Filters
+              {t('filters.title')}
               {drawerCount > 0 && (
                 <span
                   style={{
@@ -338,9 +341,9 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                   setFilter({ ...initialFilter })
                   setPresetId('auto')
                 }}
-                title="Apply your current Collection filters to the Cover Wall"
+                title={t('cw.matchCollectionTitle')}
               >
-                <Sparkles size={13} /> Match Collection
+                <Sparkles size={13} /> {t('cw.matchCollection')}
               </button>
             )}
           </div>
@@ -349,35 +352,35 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
           {drawerCount > 0 && (() => {
             const chips: Array<{ key: string; label: string; onRemove: () => void }> = []
             if (filter.media !== 'all')
-              chips.push({ key: 'media', label: `Media: ${filter.media.toUpperCase()}`, onRemove: () => setFilter((f) => ({ ...f, media: 'all', vinylFormat: 'all' })) })
+              chips.push({ key: 'media', label: t('cw.chipMedia', { v: filter.media.toUpperCase() }), onRemove: () => setFilter((f) => ({ ...f, media: 'all', vinylFormat: 'all' })) })
             if (filter.artist !== 'all')
-              chips.push({ key: 'artist', label: `Artist: ${filter.artist}`, onRemove: () => setFilter((f) => ({ ...f, artist: 'all' })) })
+              chips.push({ key: 'artist', label: t('chip.artist', { v: filter.artist }), onRemove: () => setFilter((f) => ({ ...f, artist: 'all' })) })
             if (filter.genre !== 'all')
-              chips.push({ key: 'genre', label: `Genre: ${filter.genre}`, onRemove: () => setFilter((f) => ({ ...f, genre: 'all' })) })
+              chips.push({ key: 'genre', label: t('chip.genre', { v: filter.genre }), onRemove: () => setFilter((f) => ({ ...f, genre: 'all' })) })
             if (filter.label !== 'all')
-              chips.push({ key: 'label', label: `Label: ${filter.label}`, onRemove: () => setFilter((f) => ({ ...f, label: 'all' })) })
+              chips.push({ key: 'label', label: t('chip.label', { v: filter.label }), onRemove: () => setFilter((f) => ({ ...f, label: 'all' })) })
             if (filter.country !== 'all')
-              chips.push({ key: 'country', label: `Country: ${filter.country}`, onRemove: () => setFilter((f) => ({ ...f, country: 'all' })) })
+              chips.push({ key: 'country', label: t('chip.country', { v: filter.country }), onRemove: () => setFilter((f) => ({ ...f, country: 'all' })) })
             if (filter.decade !== 'all')
-              chips.push({ key: 'decade', label: `Decade: ${filter.decade}`, onRemove: () => setFilter((f) => ({ ...f, decade: 'all' })) })
+              chips.push({ key: 'decade', label: t('chip.decade', { v: filter.decade }), onRemove: () => setFilter((f) => ({ ...f, decade: 'all' })) })
             if (filter.vinylFormat !== 'all')
-              chips.push({ key: 'fmt', label: `Format: ${filter.vinylFormat}`, onRemove: () => setFilter((f) => ({ ...f, vinylFormat: 'all' })) })
+              chips.push({ key: 'fmt', label: t('chip.format', { v: filter.vinylFormat }), onRemove: () => setFilter((f) => ({ ...f, vinylFormat: 'all' })) })
             if (filter.minGrade !== 'all')
-              chips.push({ key: 'grade', label: `Grade ≥ ${filter.minGrade}`, onRemove: () => setFilter((f) => ({ ...f, minGrade: 'all' })) })
+              chips.push({ key: 'grade', label: t('chip.grade', { v: filter.minGrade }), onRemove: () => setFilter((f) => ({ ...f, minGrade: 'all' })) })
             if (filter.demand !== 'all')
-              chips.push({ key: 'demand', label: `Demand: ${filter.demand[0].toUpperCase() + filter.demand.slice(1)}`, onRemove: () => setFilter((f) => ({ ...f, demand: 'all' })) })
+              chips.push({ key: 'demand', label: t('chip.demand', { v: filter.demand[0].toUpperCase() + filter.demand.slice(1) }), onRemove: () => setFilter((f) => ({ ...f, demand: 'all' })) })
             if (filter.location !== 'all')
-              chips.push({ key: 'loc', label: `Location: ${filter.location === '__unassigned__' ? 'No Location' : filter.location}`, onRemove: () => setFilter((f) => ({ ...f, location: 'all' })) })
+              chips.push({ key: 'loc', label: t('chip.location', { v: filter.location === '__unassigned__' ? t('filters.noLocation') : filter.location }), onRemove: () => setFilter((f) => ({ ...f, location: 'all' })) })
             if (filter.signedOnly)
-              chips.push({ key: 'signed', label: 'Signed', onRemove: () => setFilter((f) => ({ ...f, signedOnly: false })) })
+              chips.push({ key: 'signed', label: t('filters.signed'), onRemove: () => setFilter((f) => ({ ...f, signedOnly: false })) })
             if (filter.neverSpunOnly)
-              chips.push({ key: 'unspun', label: 'Never Spun', onRemove: () => setFilter((f) => ({ ...f, neverSpunOnly: false })) })
+              chips.push({ key: 'unspun', label: t('filters.neverSpun'), onRemove: () => setFilter((f) => ({ ...f, neverSpunOnly: false })) })
             if (filter.forSaleOnly)
-              chips.push({ key: 'forsale', label: 'For Sale', onRemove: () => setFilter((f) => ({ ...f, forSaleOnly: false })) })
+              chips.push({ key: 'forsale', label: t('filters.forSale'), onRemove: () => setFilter((f) => ({ ...f, forSaleOnly: false })) })
             for (const c of filter.circles) {
               chips.push({
                 key: `circle-${c}`,
-                label: `Circle: ${c === '__unassigned__' ? 'Untagged' : c}`,
+                label: t('chip.group', { v: c === '__unassigned__' ? t('filters.noGroup') : c }),
                 onRemove: () => setFilter((f) => ({ ...f, circles: f.circles.filter((x) => x !== c) })),
               })
             }
@@ -400,7 +403,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                   style={{ fontSize: '0.75rem', color: 'var(--text-muted)', padding: '3px 6px', textDecoration: 'underline' }}
                   onClick={resetAll}
                 >
-                  Clear all
+                  {t('filters.clearAll')}
                 </button>
               </div>
             )
@@ -422,7 +425,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               {/* Music */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-dim)' }}>
-                  Music
+                  {t('filters.music')}
                 </span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
                   <select
@@ -434,7 +437,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       if (e.target.value !== 'all') setPresetId('auto')
                     }}
                   >
-                    <option value="all">All Artists ({facets.artists.length})</option>
+                    <option value="all">{t('filters.allArtists', { n: facets.artists.length })}</option>
                     {facets.artists.map((a) => (
                       <option key={a.name} value={a.name}>
                         {a.name} ({a.count})
@@ -449,7 +452,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       value={filter.genre}
                       onChange={(e) => setFilter((f) => ({ ...f, genre: e.target.value }))}
                     >
-                      <option value="all">All Genres</option>
+                      <option value="all">{t('filters.allGenres')}</option>
                       {facets.genres.map((g) => (
                         <option key={g} value={g}>{g}</option>
                       ))}
@@ -463,7 +466,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       value={filter.label}
                       onChange={(e) => setFilter((f) => ({ ...f, label: e.target.value }))}
                     >
-                      <option value="all">All Labels</option>
+                      <option value="all">{t('filters.allLabels')}</option>
                       {facets.labels.map((l) => (
                         <option key={l.name} value={l.name}>
                           {l.name} ({l.count})
@@ -479,7 +482,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       value={filter.country}
                       onChange={(e) => setFilter((f) => ({ ...f, country: e.target.value }))}
                     >
-                      <option value="all">All Countries</option>
+                      <option value="all">{t('filters.allCountries')}</option>
                       {facets.countries.map((c) => (
                         <option key={c.name} value={c.name}>
                           {c.name} ({c.count})
@@ -495,7 +498,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       value={filter.decade}
                       onChange={(e) => setFilter((f) => ({ ...f, decade: e.target.value }))}
                     >
-                      <option value="all">All Decades</option>
+                      <option value="all">{t('filters.allDecades')}</option>
                       {facets.decades.map((d) => (
                         <option key={d.name} value={d.name}>
                           {d.name} ({d.count})
@@ -509,7 +512,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               {/* Format, Grade & Location */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-dim)' }}>
-                  Format, Grade &amp; Location
+                  {t('cw.formatGradeLocation')}
                 </span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
                   <select
@@ -524,11 +527,11 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       }))
                     }
                   >
-                    <option value="all">All Media</option>
-                    <option value="vinyl">Vinyl</option>
+                    <option value="all">{t('cw.allMedia')}</option>
+                    <option value="vinyl">{t('mediaOne.vinyl')}</option>
                     <option value="cd">CD</option>
-                    <option value="cassette">Tape</option>
-                    <option value="other">Other</option>
+                    <option value="cassette">{t('mediaOne.cassette')}</option>
+                    <option value="other">{t('mediaOne.other')}</option>
                   </select>
 
                   {(filter.media === 'all' || filter.media === 'vinyl') && (
@@ -538,14 +541,14 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       value={filter.vinylFormat}
                       onChange={(e) => setFilter((f) => ({ ...f, vinylFormat: e.target.value }))}
                     >
-                      <option value="all">All Vinyl Formats</option>
-                      <optgroup label="Release Type">
-                        <option value="lp">LP (Album)</option>
+                      <option value="all">{t('filters.allFormats')}</option>
+                      <optgroup label={t('filters.releaseType')}>
+                        <option value="lp">{t('fmt.lpAlbum')}</option>
                         <option value="ep">EP</option>
-                        <option value="single">Single</option>
-                        <option value="boxset">Box Set</option>
+                        <option value="single">{t('fmt.single')}</option>
+                        <option value="boxset">{t('fmt.boxset')}</option>
                       </optgroup>
-                      <optgroup label="Size &amp; Speed">
+                      <optgroup label={t('filters.sizeSpeed')}>
                         <option value="12">12&quot;</option>
                         <option value="10">10&quot;</option>
                         <option value="7">7&quot; / 45s</option>
@@ -560,11 +563,11 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                     value={filter.minGrade}
                     onChange={(e) => setFilter((f) => ({ ...f, minGrade: e.target.value }))}
                   >
-                    <option value="all">Any Media Grade</option>
-                    <option value="M">M (Mint only)</option>
-                    <option value="NM">NM or better</option>
-                    <option value="VG+">VG+ or better</option>
-                    <option value="VG">VG or better</option>
+                    <option value="all">{t('filters.anyGrade')}</option>
+                    <option value="M">{t('filters.gradeM')}</option>
+                    <option value="NM">{t('filters.gradeBetter', { g: 'NM' })}</option>
+                    <option value="VG+">{t('filters.gradeBetter', { g: 'VG+' })}</option>
+                    <option value="VG">{t('filters.gradeBetter', { g: 'VG' })}</option>
                   </select>
 
                   {facets.locations.length > 0 && (
@@ -574,7 +577,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                       value={filter.location}
                       onChange={(e) => setFilter((f) => ({ ...f, location: e.target.value }))}
                     >
-                      <option value="all">All Locations</option>
+                      <option value="all">{t('filters.allLocations')}</option>
                       {facets.locations.map((loc) => (
                         <option key={loc.label} value={loc.label}>
                           {loc.depth > 0 ? `${'  '.repeat(loc.depth)}↳ ` : ''}
@@ -582,7 +585,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                         </option>
                       ))}
                       {facets.unassignedLocationCount > 0 && (
-                        <option value="__unassigned__">No Location ({facets.unassignedLocationCount})</option>
+                        <option value="__unassigned__">{t('filters.noLocation')} ({facets.unassignedLocationCount})</option>
                       )}
                     </select>
                   )}
@@ -592,10 +595,10 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               {/* Market & Status */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-dim)' }}>
-                  Market &amp; Status
+                  {t('filters.status')}
                 </span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {(['all', 'grail', 'sought', 'steady', 'common'] as Array<'all' | DemandTier>).map((tier) => (
+                  {features.demand && (['all', 'grail', 'sought', 'steady', 'common'] as Array<'all' | DemandTier>).map((tier) => (
                     <button
                       key={tier}
                       type="button"
@@ -615,7 +618,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                     style={{ padding: '4px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     onClick={() => setFilter((f) => ({ ...f, signedOnly: !f.signedOnly }))}
                   >
-                    <PenTool size={11} /> Signed
+                    <PenTool size={11} /> {t('filters.signed')}
                   </button>
                   <button
                     type="button"
@@ -623,7 +626,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                     style={{ padding: '4px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     onClick={() => setFilter((f) => ({ ...f, neverSpunOnly: !f.neverSpunOnly }))}
                   >
-                    <Disc3 size={11} /> Never Spun
+                    <Disc3 size={11} /> {t('filters.neverSpun')}
                   </button>
                   <button
                     type="button"
@@ -631,7 +634,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                     style={{ padding: '4px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     onClick={() => setFilter((f) => ({ ...f, forSaleOnly: !f.forSaleOnly }))}
                   >
-                    <Tag size={11} /> For Sale
+                    <Tag size={11} /> {t('filters.forSale')}
                   </button>
                 </div>
               </div>
@@ -640,7 +643,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               {customFolders.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-dim)' }}>
-                    Circles
+                    {t('filters.groups')}
                   </span>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     {customFolders.map((c) => {
@@ -671,7 +674,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                           setFilter((f) => ({ ...f, circleMatchMode: f.circleMatchMode === 'any' ? 'all' : 'any' }))
                         }
                       >
-                        Match: {filter.circleMatchMode === 'any' ? 'Any' : 'All'}
+                        {filter.circleMatchMode === 'any' ? t('filters.matchAny') : t('filters.matchAll')}
                       </button>
                     )}
                   </div>
@@ -688,16 +691,16 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                 }}
               >
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  <strong>{pool.length}</strong> unique covers matching
+                  {tn('cw.unique', { n: <strong>{pool.length}</strong> })}
                 </span>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {(drawerCount > 0 || filter.q) && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={resetAll}>
-                      Reset All
+                      {t('filters.resetAll')}
                     </button>
                   )}
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => setFiltersOpen(false)}>
-                    Done
+                    {t('common.done')}
                   </button>
                 </div>
               </div>
@@ -712,9 +715,9 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                 className={`pill ${presetId === 'auto' ? 'active' : ''}`}
                 style={{ padding: '4px 9px', fontSize: '0.76rem' }}
                 onClick={() => setPresetId('auto')}
-                title="Automatically size the grid to fit the matching covers"
+                title={t('cw.autoTitle')}
               >
-                Auto ({dims.cols}×{dims.rows})
+                {t('cw.auto')} ({dims.cols}×{dims.rows})
               </button>
               {FIXED_PRESETS.map((p) => (
                 <button
@@ -732,10 +735,10 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
                 <input type="checkbox" checked={showHeader} onChange={(e) => setShowHeader(e.target.checked)} />
-                <span>Title banner</span>
+                <span>{t('cw.banner')}</span>
               </label>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSeed((s) => s + 1)}>
-                <Shuffle size={14} /> Shuffle
+                <Shuffle size={14} /> {t('cw.shuffle')}
               </button>
               <button
                 type="button"
@@ -743,7 +746,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                 disabled={rendering || picked.length === 0}
                 onClick={handleDownload}
               >
-                <Download size={14} /> {rendering ? 'Rendering…' : 'Download PNG'}
+                <Download size={14} /> {rendering ? t('cw.rendering') : t('cw.download')}
               </button>
             </div>
           </div>
@@ -764,7 +767,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
           >
             {picked.length === 0 ? (
               <div style={{ color: 'var(--text-dim)', fontSize: '0.88rem' }}>
-                No records with cover art match those filters.
+                {t('cw.none')}
               </div>
             ) : (
               <canvas

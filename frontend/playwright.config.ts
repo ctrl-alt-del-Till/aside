@@ -15,13 +15,19 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   use: {
     baseURL: 'http://127.0.0.1:18092',
-    storageState: './e2e/.auth.json',
     trace: 'retain-on-failure',
   },
-  projects: [
-    { name: 'iphone-375', use: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
-    { name: 'iphone-390', use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } },
-  ],
+  // Je Breite beide Sprachen: eigenes Konto mit Sprache im Konto, passende Browsersprache.
+  projects: (['de', 'en'] as const).flatMap((lang) => [
+    {
+      name: `iphone-375-${lang}`,
+      use: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: lang === 'de' ? 'de-DE' : 'en-GB', storageState: `./e2e/.auth-${lang}.json` },
+    },
+    {
+      name: `iphone-390-${lang}`,
+      use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: lang === 'de' ? 'de-DE' : 'en-GB', storageState: `./e2e/.auth-${lang}.json` },
+    },
+  ]),
   webServer: [
     {
       command: 'go run ./cmd/fakediscogs -addr 127.0.0.1:18093',

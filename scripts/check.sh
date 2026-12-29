@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prüfung vor jedem Push und in CI: Geheimnisse, statische Analyse,
+# Prüfung vor jedem Push und in CI: Geheimnisse, gofmt, statische Analyse,
 # Schwachstellen, Tests und Build. Bestehende gitleaks-Funde stehen in
 # .gitleaks-baseline.json; nur neue Funde lassen die Prüfung scheitern.
 # staticcheck-Einstellungen: backend/staticcheck.conf.
@@ -78,6 +78,13 @@ db_warning
 step "Tests des pre-push-Hooks"
 "$ROOT/scripts/test-hook.sh" || fail "Hook-Tests"
 
+step "gofmt"
+GOFMT_OUT="$(cd "$ROOT/backend" && gofmt -l .)"
+if [ -n "$GOFMT_OUT" ]; then
+  echo "$GOFMT_OUT"
+  fail "gofmt: Dateien nicht formatiert (gofmt -w)"
+fi
+
 step "go vet"
 (cd "$ROOT/backend" && go vet ./...) || fail "go vet"
 
@@ -92,6 +99,9 @@ step "npm audit"
 
 step "Go-Tests"
 (cd "$ROOT/backend" && go test -count=1 -p 1 ./...) || fail "go test"
+
+step "Fest eingebaute Texte (Frontend)"
+(cd "$ROOT/frontend" && node scripts/find-texts.mjs) || fail "neue fest eingebaute Texte, bitte über src/i18n übersetzen"
 
 step "Vitest"
 (cd "$ROOT/frontend" && npm test --silent) || fail "vitest"

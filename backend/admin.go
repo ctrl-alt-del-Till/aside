@@ -11,17 +11,17 @@ import (
 )
 
 type AdminUserSummary struct {
-	ID               string     `json:"id"`
-	Email            string     `json:"email"`
-	Username         string     `json:"username"`
-	Currency         string     `json:"currency"`
-	IsAdmin          bool       `json:"is_admin"`
-	DiscogsUsername  string     `json:"discogs_username"`
-	DiscogsConnected bool       `json:"discogs_connected"`
-	ItemCount        int        `json:"item_count"`
-	PhotoCount       int        `json:"photo_count"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID               string    `json:"id"`
+	Email            string    `json:"email"`
+	Username         string    `json:"username"`
+	Currency         string    `json:"currency"`
+	IsAdmin          bool      `json:"is_admin"`
+	DiscogsUsername  string    `json:"discogs_username"`
+	DiscogsConnected bool      `json:"discogs_connected"`
+	ItemCount        int       `json:"item_count"`
+	PhotoCount       int       `json:"photo_count"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 func (a *App) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
@@ -30,7 +30,7 @@ func (a *App) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 		var isAdmin bool
 		err := a.db.QueryRow(r.Context(), `SELECT COALESCE(is_admin, FALSE) FROM users WHERE id = $1`, uid).Scan(&isAdmin)
 		if err != nil || !isAdmin {
-			writeError(w, http.StatusForbidden, "Admin access required")
+			writeError(w, http.StatusForbidden, "admin_required", "Admin access required")
 			return
 		}
 		next(w, r)
@@ -49,7 +49,7 @@ func (a *App) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 		ORDER BY u.created_at DESC
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load users")
+		writeError(w, http.StatusInternalServerError, "users_load_failed", "Failed to load users")
 		return
 	}
 	defer rows.Close()
@@ -91,19 +91,19 @@ func (a *App) handleAdminResetPassword(w http.ResponseWriter, r *http.Request) {
 		NewPassword string `json:"new_password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.NewPassword) < 8 {
-		writeError(w, http.StatusBadRequest, "New password must be at least 8 characters")
+		writeError(w, http.StatusBadRequest, "password_too_short", "New password must be at least 8 characters")
 		return
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to hash password")
+		writeError(w, http.StatusInternalServerError, "password_hash_failed", "Failed to hash password")
 		return
 	}
 
 	tag, err := a.db.Exec(r.Context(), `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, string(hash), targetID)
 	if err != nil || tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "User not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -119,7 +119,7 @@ func (a *App) handleAdminDisconnectDiscogs(w http.ResponseWriter, r *http.Reques
 		WHERE id = $1
 	`, targetID)
 	if err != nil || tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "User not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -132,16 +132,16 @@ func (a *App) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
 		IsAdmin bool `json:"is_admin"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request body")
 		return
 	}
 	if targetID == adminID && !req.IsAdmin {
-		writeError(w, http.StatusBadRequest, "You cannot remove your own admin access")
+		writeError(w, http.StatusBadRequest, "admin_self_demote", "You cannot remove your own admin access")
 		return
 	}
 	tag, err := a.db.Exec(r.Context(), `UPDATE users SET is_admin = $1, updated_at = NOW() WHERE id = $2`, req.IsAdmin, targetID)
 	if err != nil || tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "User not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "is_admin": req.IsAdmin})
@@ -151,12 +151,12 @@ func (a *App) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	adminID := getUserID(r)
 	targetID := r.PathValue("id")
 	if targetID == adminID {
-		writeError(w, http.StatusBadRequest, "You cannot delete your own admin account from here")
+		writeError(w, http.StatusBadRequest, "admin_self_delete", "You cannot delete your own admin account from here")
 		return
 	}
 	tag, err := a.db.Exec(r.Context(), `DELETE FROM users WHERE id = $1`, targetID)
 	if err != nil || tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "User not found")
+		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
 	// Clean up user's uploaded photos on disk

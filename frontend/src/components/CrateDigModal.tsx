@@ -23,6 +23,8 @@ import {
   type ReleaseDetail,
   type WantlistItem,
 } from '../types'
+import { t } from '../i18n'
+import { features } from '../features'
 import { BarcodeScanner } from './BarcodeScanner'
 import { QuickVaultModal, type QuickVaultValues } from './QuickVaultModal'
 import { ReleaseInspector } from './ReleaseInspector'
@@ -114,7 +116,7 @@ export function CrateDigModal({
         await openDetail(list[0].discogs_release_id)
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Lookup failed')
+      notify(err instanceof Error ? err.message : t('add.searchFailed'))
     } finally {
       setSearching(false)
     }
@@ -126,7 +128,7 @@ export function CrateDigModal({
       const d = await api.lookupDiscogsRelease(releaseId)
       setDetail(d)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not load pressing details')
+      notify(err instanceof Error ? err.message : t('record.pressingLoadFailed'))
     } finally {
       setLoadingDetail(false)
     }
@@ -164,9 +166,9 @@ export function CrateDigModal({
         folders: defaultFolder ? [defaultFolder] : [],
       })
       onWantlistChanged()
-      notify(`Saved "${detail.title}" to Wantlist`)
+      notify(t('dig.savedWant', { title: detail.title }))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not save to Wantlist')
+      notify(err instanceof Error ? err.message : t('srv.wantlist_save_failed'))
     } finally {
       setSavingWant(false)
     }
@@ -182,7 +184,7 @@ export function CrateDigModal({
         setBuyModalOpen(false)
         onWantlistChanged()
         onAddedToVault(created)
-        notify(`Moved "${created.title}" from Wantlist to Vault!`)
+        notify(t('want.moved', { title: created.title }))
       } else {
         const condPrice =
           detail.price_suggestions?.[vals.media_condition] ||
@@ -224,11 +226,11 @@ export function CrateDigModal({
         })
         setBuyModalOpen(false)
         onAddedToVault(created)
-        notify(`Added "${created.title}" to your Vault!`)
+        notify(t('dig.added', { title: created.title }))
       }
       onClose()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not add to Vault')
+      notify(err instanceof Error ? err.message : t('srv.record_update_failed'))
     } finally {
       setSavingVault(false)
     }
@@ -327,15 +329,15 @@ export function CrateDigModal({
             ) : (
               <>
                 <Sparkles size={18} color="#f59e0b" />
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Crate Dig Mode</h2>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{t('dig.title')}</h2>
               </>
             )}
           </div>
           <button
             type="button"
             onClick={handleBackOrClose}
-            aria-label={detail && results.length > 0 ? 'Back to search results' : 'Close'}
-            title={detail && results.length > 0 ? 'Back to search results' : 'Close Crate Dig'}
+            aria-label={detail && results.length > 0 ? t('dig.back') : t('common.close')}
+            title={detail && results.length > 0 ? t('dig.back') : t('common.close')}
           >
             <X size={20} />
           </button>
@@ -360,7 +362,7 @@ export function CrateDigModal({
                     <input
                       className="input"
                       autoFocus
-                      placeholder="Search, barcode, artist:Name, label:Name, or #ID…"
+                      placeholder={t('dig.searchPlaceholder')}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       style={{ paddingRight: query ? 30 : undefined }}
@@ -368,7 +370,7 @@ export function CrateDigModal({
                     {query && (
                       <button
                         type="button"
-                        aria-label="Clear"
+                        aria-label={t('collection.clearSearch')}
                         onClick={() => setQuery('')}
                         style={{
                           position: 'absolute',
@@ -386,17 +388,17 @@ export function CrateDigModal({
                     )}
                   </div>
                   <button type="submit" className="btn btn-primary btn-sm" disabled={searching} style={{ height: 40, padding: '0 14px' }}>
-                    {searching ? '…' : 'Check'}
+                    {searching ? '…' : t('dig.check')}
                   </button>
                 </form>
                 <button
                   type="button"
                   className={`btn btn-sm ${scannerOpen ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => setScannerOpen((v) => !v)}
-                  title="Scan barcode"
+                  title={t('dig.scan')}
                   style={{ height: 40, padding: '0 14px' }}
                 >
-                  <ScanBarcode size={16} /> Scan
+                  <ScanBarcode size={16} /> {t('dig.scanShort')}
                 </button>
               </div>
 
@@ -420,7 +422,7 @@ export function CrateDigModal({
                       style={{ padding: '4px 9px', fontSize: '0.74rem' }}
                       onClick={() => setFormatFilter('all')}
                     >
-                      All {formatCounts.all}
+                      {t('media.all')} {formatCounts.all}
                     </button>
                     {formatCounts.vinyl > 0 && (
                       <button
@@ -429,7 +431,7 @@ export function CrateDigModal({
                         style={{ padding: '4px 9px', fontSize: '0.74rem' }}
                         onClick={() => setFormatFilter(formatFilter === 'vinyl' ? 'all' : 'vinyl')}
                       >
-                        Vinyl {formatCounts.vinyl}
+                        {t('media.vinyl')} {formatCounts.vinyl}
                       </button>
                     )}
                     {formatCounts.cd > 0 && (
@@ -449,7 +451,7 @@ export function CrateDigModal({
                         style={{ padding: '4px 9px', fontSize: '0.74rem' }}
                         onClick={() => setFormatFilter(formatFilter === 'cassette' ? 'all' : 'cassette')}
                       >
-                        Tape {formatCounts.cassette}
+                        {t('media.cassette')} {formatCounts.cassette}
                       </button>
                     )}
                     {formatCounts.other > 0 && (
@@ -459,7 +461,7 @@ export function CrateDigModal({
                         style={{ padding: '4px 9px', fontSize: '0.74rem' }}
                         onClick={() => setFormatFilter(formatFilter === 'other' ? 'all' : 'other')}
                       >
-                        Other {formatCounts.other}
+                        {t('media.other')} {formatCounts.other}
                       </button>
                     )}
                   </div>
@@ -471,7 +473,7 @@ export function CrateDigModal({
                         onChange={(e) => setCountryFilter(e.target.value)}
                         style={{ padding: '4px 8px', fontSize: '0.74rem', minWidth: 96 }}
                       >
-                        <option value="all">All Countries</option>
+                        <option value="all">{t('filters.allCountries')}</option>
                         {availableCountries.map((c) => (
                           <option key={c} value={c}>{c}</option>
                         ))}
@@ -483,11 +485,11 @@ export function CrateDigModal({
                       onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                       style={{ padding: '4px 8px', fontSize: '0.74rem', minWidth: 132 }}
                     >
-                      <option value="default">Sort: Notes First</option>
-                      <option value="demand">Sort: Highest Demand</option>
-                      <option value="have">Sort: Most Popular</option>
-                      <option value="year_asc">Sort: Oldest Year</option>
-                      <option value="year_desc">Sort: Newest Year</option>
+                      <option value="default">{t('dig.sortNotes')}</option>
+                      {features.demand && <option value="demand">{t('dig.sortDemand')}</option>}
+                      <option value="have">{t('dig.sortHave')}</option>
+                      <option value="year_asc">{t('dig.sortOld')}</option>
+                      <option value="year_desc">{t('dig.sortNew')}</option>
                     </select>
                   </div>
                 </div>
@@ -496,17 +498,17 @@ export function CrateDigModal({
               <div className="detail-tab-pane" style={{ gap: 8 }}>
                 {loadingDetail ? (
                   <div style={{ textAlign: 'center', padding: '28px 0', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                    Loading Discogs prices &amp; runouts…
+                    {t('dig.loadingDetail')}
                   </div>
                 ) : searching ? (
                   <div style={{ textAlign: 'center', padding: '28px 0', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                    Checking Discogs pressings…
+                    {t('record.searchingPressings')}
                   </div>
                 ) : visibleResults.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
                     {results.length === 0
-                      ? "Scan a barcode or search a catalog # / album to check instant Discogs prices, runouts, and whether it's already in your Vault or Wantlist."
-                      : 'No editions match those filters.'}
+                      ? t('dig.emptyText')
+                      : t('dig.noMatch')}
                   </div>
                 ) : (
                   visibleResults.map((r) => {
@@ -546,14 +548,14 @@ export function CrateDigModal({
                           <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 }}>
                             <span style={{ fontWeight: 700, fontSize: '0.88rem' }}>{r.title}</span>
                             {vm.exact.length > 0 && (
-                              <span className="pl-badge pl-neg" style={{ fontSize: '0.66rem' }}>In Vault</span>
+                              <span className="pl-badge pl-neg" style={{ fontSize: '0.66rem' }}>{t('dig.inCollection')}</span>
                             )}
                             {vm.exact.length === 0 && vm.otherPressing.length > 0 && (
-                              <span className="pl-badge pl-pos" style={{ fontSize: '0.66rem' }}>Other Pressing</span>
+                              <span className="pl-badge pl-pos" style={{ fontSize: '0.66rem' }}>{t('dig.otherPressing')}</span>
                             )}
                             {wm && (
                               <span className="signed-pill" style={{ fontSize: '0.66rem', padding: '1px 6px' }}>
-                                <Heart size={9} /> Wantlist
+                                <Heart size={9} /> {t('nav.wantlist')}
                               </span>
                             )}
                           </div>
@@ -562,7 +564,7 @@ export function CrateDigModal({
                               role="button"
                               tabIndex={0}
                               className="filter-link"
-                              title={`Search Discogs by artist: ${r.artist}`}
+                              title={t('dig.searchArtist', { v: r.artist })}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 const nextQ = `artist:${r.artist}`
@@ -605,7 +607,7 @@ export function CrateDigModal({
                           )}
                           {hasStats && (
                             <div
-                              title={`Want/Have ratio: ${ratioText} (${r.community_want.toLocaleString()} want / ${r.community_have.toLocaleString()} have)`}
+                              title={`${ratioText} (${r.community_want}W · ${r.community_have}H)`}
                               style={{
                                 ...dStyle,
                                 borderRadius: 8,
@@ -658,13 +660,13 @@ export function CrateDigModal({
                       }}
                     >
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <CheckCircle2 size={16} /> Already in your Vault ({vaultMatch.exact.length} exact pressing)
+                        <CheckCircle2 size={16} /> {t('dig.alreadyExact', { n: vaultMatch.exact.length })}
                       </div>
                       {vaultMatch.exact.map((c) => (
                         <div key={c.id} style={{ fontSize: '0.78rem', marginTop: 3, opacity: 0.9 }}>
-                          • Grade: {[c.media_condition, c.sleeve_condition].filter(Boolean).join('/') || '—'}
-                          {c.purchase_price !== undefined ? ` · Paid ${formatMoney(c.purchase_price, c.purchase_currency)}` : ''}
-                          {c.estimated_value !== undefined ? ` · Est. ${formatMoney(c.estimated_value, c.value_currency)}` : ''}
+                          • {t('dig.grade', { v: [c.media_condition, c.sleeve_condition].filter(Boolean).join('/') || '—' })}
+                          {c.purchase_price !== undefined ? ` · ${t('record.paid', { price: formatMoney(c.purchase_price, c.purchase_currency) })}` : ''}
+                          {c.estimated_value !== undefined ? ` · ${t('add.est', { v: formatMoney(c.estimated_value, c.value_currency) })}` : ''}
                         </div>
                       ))}
                     </div>
@@ -680,7 +682,7 @@ export function CrateDigModal({
                       }}
                     >
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <CheckCircle2 size={16} /> You own another pressing of this album ({vaultMatch.otherPressing.length})
+                        <CheckCircle2 size={16} /> {t('dig.ownOther', { n: vaultMatch.otherPressing.length })}
                       </div>
                       {vaultMatch.otherPressing.map((c) => (
                         <div key={c.id} style={{ fontSize: '0.78rem', marginTop: 3 }}>
@@ -704,7 +706,7 @@ export function CrateDigModal({
                         gap: 6,
                       }}
                     >
-                      <CheckCircle2 size={15} /> New to your Vault
+                      <CheckCircle2 size={15} /> {t('dig.new')}
                     </div>
                   )}
 
@@ -720,9 +722,9 @@ export function CrateDigModal({
                       }}
                     >
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Heart size={15} /> On your Wantlist!
+                        <Heart size={15} /> {t('dig.onWantlist')}
                         {wantMatch.target_price !== undefined && wantMatch.target_price !== null && (
-                          <span> · Target Max: {formatMoney(wantMatch.target_price, wantMatch.value_currency)}</span>
+                          <span> · {t('dig.targetMax', { v: formatMoney(wantMatch.target_price, wantMatch.value_currency) })}</span>
                         )}
                       </div>
                       {wantMatch.notes && <div style={{ fontSize: '0.78rem', marginTop: 3 }}>{wantMatch.notes}</div>}
@@ -753,31 +755,31 @@ export function CrateDigModal({
               <div style={{ display: 'flex', gap: 6 }}>
                 {results.length > 1 && (
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetail(null)}>
-                    <ArrowLeft size={14} /> Matches
+                    <ArrowLeft size={14} /> {t('dig.matches')}
                   </button>
                 )}
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => resetForNext(true)}>
-                  <ScanBarcode size={14} /> Scan Next
+                  <ScanBarcode size={14} /> {t('dig.scanNext')}
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {!wantMatch && (
                   <button type="button" className="btn btn-secondary btn-sm" disabled={savingWant} onClick={handleSaveToWantlist}>
-                    <Heart size={14} /> {savingWant ? 'Saving…' : '+ Wantlist'}
+                    <Heart size={14} /> {savingWant ? t('common.saving') : t('dig.addWant')}
                   </button>
                 )}
                 <button type="button" className="btn btn-primary btn-sm" disabled={savingVault} onClick={() => setBuyModalOpen(true)}>
-                  <ShoppingBag size={14} /> Bought It → Vault
+                  <ShoppingBag size={14} /> {t('dig.bought')}
                 </button>
               </div>
             </>
           ) : (
             <>
               <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-                Instant shop &amp; record-fair lookup
+                {t('dig.footer')}
               </span>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-                Close
+                {t('common.close')}
               </button>
             </>
           )}
@@ -786,7 +788,7 @@ export function CrateDigModal({
       {buyModalOpen && detail && (
         <QuickVaultModal
           hint={<DuplicateHint existing={collectionItems} releaseId={detail.discogs_release_id} masterId={detail.discogs_master_id} />}
-          heading={wantMatch ? 'Move to Your Vault' : 'Add to Your Vault'}
+          heading={wantMatch ? t('qv.move') : t('qv.add')}
           title={detail.title}
           artist={detail.artist}
           defaultCurrency={defaultCurrency}

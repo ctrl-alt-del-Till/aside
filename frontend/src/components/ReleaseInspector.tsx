@@ -1,6 +1,8 @@
 import { type ReactNode, useState } from 'react'
 import { Disc3, ExternalLink } from 'lucide-react'
 import { formatMoney, type Currency, type ReleaseDetail } from '../types'
+import { fmtNumber, t } from '../i18n'
+import { features } from '../features'
 
 interface Props {
   detail: ReleaseDetail
@@ -56,7 +58,7 @@ export function ReleaseInspector({
           onClick={() => {
             if (detail.cover_url || detail.thumb_url) setZoomImage(detail.cover_url || detail.thumb_url)
           }}
-          title={detail.cover_url || detail.thumb_url ? 'Tap to enlarge cover' : undefined}
+          title={detail.cover_url || detail.thumb_url ? t('record.enlargeCover') : undefined}
           style={{
             width: 80,
             height: 80,
@@ -85,7 +87,7 @@ export function ReleaseInspector({
               <button
                 type="button"
                 className="filter-link"
-                title={`Search Discogs by artist: ${detail.artist}`}
+                title={t('dig.searchArtist', { v: detail.artist })}
                 onClick={() => onSearchArtist(detail.artist)}
                 style={{ color: 'var(--accent)', fontWeight: 600, fontSize: '0.9rem', marginTop: 2, padding: 0, textAlign: 'left' }}
               >
@@ -107,7 +109,7 @@ export function ReleaseInspector({
                     <button
                       type="button"
                       className="filter-link"
-                      title={`Search Discogs by label: ${detail.label}`}
+                      title={t('ri.searchLabel', { v: detail.label })}
                       onClick={() => onSearchLabel(detail.label)}
                       style={{ color: 'var(--text)', fontWeight: 500, fontSize: 'inherit', padding: 0 }}
                     >
@@ -139,7 +141,7 @@ export function ReleaseInspector({
             rel="noreferrer"
             className="btn btn-secondary btn-sm"
             style={{ color: 'var(--accent)', borderColor: 'rgba(245, 158, 11, 0.45)', padding: '5px 9px', flexShrink: 0 }}
-            title="Open on Discogs"
+            title={t('record.openDiscogs')}
           >
             Discogs <ExternalLink size={12} />
           </a>
@@ -149,18 +151,18 @@ export function ReleaseInspector({
       {/* 4 Unified Verification Tabs */}
       <div className="tabs" style={{ flexShrink: 0 }}>
         <button type="button" className={`tab-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>
-          Overview
+          {t('record.tab.overview')}
         </button>
         <button type="button" className={`tab-btn ${tab === 'verify' ? 'active' : ''}`} onClick={() => setTab('verify')}>
-          Runouts &amp; IDs
+          {t('ri.tab.runouts')}
           {verifyCount > 0 && <span style={{ opacity: 0.75, fontSize: '0.8em' }}>({verifyCount})</span>}
         </button>
         <button type="button" className={`tab-btn ${tab === 'photos' ? 'active' : ''}`} onClick={() => setTab('photos')}>
-          Photos
+          {t('record.tab.photos')}
           {images.length > 0 && <span style={{ opacity: 0.75, fontSize: '0.8em' }}>({images.length})</span>}
         </button>
         <button type="button" className={`tab-btn ${tab === 'tracks' ? 'active' : ''}`} onClick={() => setTab('tracks')}>
-          Tracks
+          {t('record.tab.tracks')}
           {(detail.tracklist?.length || 0) > 0 && (
             <span style={{ opacity: 0.75, fontSize: '0.8em' }}>({detail.tracklist.length})</span>
           )}
@@ -176,12 +178,12 @@ export function ReleaseInspector({
             <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700, color: 'var(--accent)' }}>
-                  Discogs Price Guide
+                  {t('ri.priceGuide')}
                 </span>
                 <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                   {detail.num_for_sale > 0
-                    ? `${detail.num_for_sale} for sale${detail.lowest_price ? ` from ${formatMoney(detail.lowest_price, detail.currency || defaultCurrency)}` : ''}`
-                    : 'None currently for sale'}
+                    ? detail.lowest_price ? t('ri.forSaleFrom', { n: detail.num_for_sale, price: formatMoney(detail.lowest_price, detail.currency || defaultCurrency) }) : t('ri.forSale', { n: detail.num_for_sale })
+                    : t('ri.noneForSale')}
                 </span>
               </div>
               {detail.price_suggestions && Object.keys(detail.price_suggestions).length > 0 ? (
@@ -210,17 +212,17 @@ export function ReleaseInspector({
               ) : (
                 <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                   {detail.lowest_price
-                    ? `Lowest on Discogs Marketplace: ${formatMoney(detail.lowest_price, detail.currency || defaultCurrency)}`
-                    : 'No Discogs price suggestions available for this pressing.'}
+                    ? t('ri.lowest', { price: formatMoney(detail.lowest_price, detail.currency || defaultCurrency) })
+                    : t('ri.noPrices')}
                 </div>
               )}
               {((detail.community_have || 0) > 0 || (detail.community_want || 0) > 0) && (
                 <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
                   <span>
-                    Community: <strong>{(detail.community_have || 0).toLocaleString()}</strong> have ·{' '}
-                    <strong>{(detail.community_want || 0).toLocaleString()}</strong> want
+                    {t('ri.community')} <strong>{fmtNumber(detail.community_have || 0)}</strong> {t('ri.have')} ·{' '}
+                    <strong>{fmtNumber(detail.community_want || 0)}</strong> {t('ri.want')}
                   </span>
-                  {(detail.community_have || 0) > 0 && (
+                  {features.demand && (detail.community_have || 0) > 0 && (
                     <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
                       {((detail.community_want || 0) / (detail.community_have || 1)).toFixed(1)}× demand
                     </span>
@@ -236,7 +238,7 @@ export function ReleaseInspector({
               <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem' }}>
                 {detail.barcode && (
                   <div>
-                    <strong style={{ color: 'var(--text-muted)' }}>Barcode:</strong>{' '}
+                    <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.barcode')}</strong>{' '}
                     <span style={{ fontFamily: 'monospace' }}>{detail.barcode}</span>
                   </div>
                 )}
@@ -257,7 +259,7 @@ export function ReleaseInspector({
                         onClick={() => setTab('verify')}
                         style={{ color: 'var(--accent)', fontWeight: 700, fontSize: '0.78rem', padding: 0, cursor: 'pointer' }}
                       >
-                        Read full pressing notes →
+                        {t('ri.readNotes')}
                       </button>
                     )}
                   </div>
@@ -270,7 +272,7 @@ export function ReleaseInspector({
         {tab === 'verify' && (
           <>
             <div className="runout-panel">
-              <div className="runout-title">Matrix / Runout Etchings ({fallbackRunouts.length})</div>
+              <div className="runout-title">{t('record.runouts', { n: fallbackRunouts.length })}</div>
               {fallbackRunouts.length > 0 ? (
                 <div className="runout-list">
                   {fallbackRunouts.map((ro, i) => (
@@ -282,7 +284,7 @@ export function ReleaseInspector({
                 </div>
               ) : (
                 <div style={{ fontSize: '0.82rem', color: 'var(--text-dim)' }}>
-                  No matrix / runout codes listed on Discogs for this pressing.
+                  {t('record.noRunouts')}
                 </div>
               )}
             </div>
@@ -290,7 +292,7 @@ export function ReleaseInspector({
             {otherIds.length > 0 && (
               <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#7dd3fc' }}>
-                  Identifiers &amp; Codes ({otherIds.length})
+                  {t('record.identifiers', { n: otherIds.length })}
                 </div>
                 {otherIds.map((id, i) => (
                   <div key={i} style={{ fontSize: '0.84rem', padding: '4px 0', borderBottom: i < otherIds.length - 1 ? '1px solid var(--border)' : 'none' }}>
@@ -305,7 +307,7 @@ export function ReleaseInspector({
 
             {detail.notes && (
               <div className="notes-panel">
-                <div className="notes-panel-title">Discogs Pressing Notes</div>
+                <div className="notes-panel-title">{t('record.pressingNotes')}</div>
                 <div className="notes-panel-body">{detail.notes}</div>
               </div>
             )}
@@ -313,7 +315,7 @@ export function ReleaseInspector({
             {detail.companies && detail.companies.length > 0 && (
               <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#6ee7b7' }}>
-                  Pressing Plant, Printer &amp; Credits
+                  {t('record.credits')}
                 </div>
                 {detail.companies.map((c, i) => (
                   <div key={i} style={{ fontSize: '0.82rem' }}>
@@ -329,7 +331,7 @@ export function ReleaseInspector({
           images.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Tap any Discogs sleeve or label photo to inspect full-screen next to your copy.
+                {t('ri.photosHint')}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: 8 }}>
                 {images.map((src, i) => (
@@ -347,14 +349,14 @@ export function ReleaseInspector({
                       cursor: 'zoom-in',
                     }}
                   >
-                    <img src={src} alt={`Release photo ${i + 1}`} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    <img src={src} alt={t('record.refPhoto', { n: i + 1 })} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                   </button>
                 ))}
               </div>
             </div>
           ) : (
             <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
-              No Discogs photos available for this pressing.
+              {t('ri.noPhotos')}
             </div>
           )
         )}
@@ -394,7 +396,7 @@ export function ReleaseInspector({
             </div>
           ) : (
             <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
-              No tracklist listed on Discogs.
+              {t('ri.noTracklist')}
             </div>
           )
         )}
@@ -424,12 +426,12 @@ export function ReleaseInspector({
           >
             <img
               src={zoomImage}
-              alt="Release photo"
+              alt={t('record.refPhoto', { n: '' })}
               style={{ width: '100%', maxHeight: '78dvh', objectFit: 'contain', background: '#000' }}
             />
             <div style={{ padding: '10px 16px', display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setZoomImage(null)}>
-                Close
+                {t('common.close')}
               </button>
             </div>
           </div>

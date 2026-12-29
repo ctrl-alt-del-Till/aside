@@ -613,7 +613,9 @@ func TestCreateFillsReleaseQueueImmediately(t *testing.T) {
 		t.Error("Release nicht sofort in der Warteschlange")
 	}
 	// Nach einem Abgleich ebenso
-	e.fake.set(func(f *fakeDiscogs) { f.instances = []dcInstance{fakeInstance(1, 9090, "X", "Y", day(2020, 1, 1), "", "", "")} })
+	e.fake.set(func(f *fakeDiscogs) {
+		f.instances = []dcInstance{fakeInstance(1, 9090, "X", "Y", day(2020, 1, 1), "", "", "")}
+	})
 	e.mustApply(e.preview(syncModeSync))
 	if e.count(`SELECT COUNT(*) FROM discogs_releases WHERE release_id = 9090`) != 1 {
 		t.Error("Release nach Abgleich nicht sofort in der Warteschlange")

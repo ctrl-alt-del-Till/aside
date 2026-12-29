@@ -192,11 +192,13 @@ type releaseFetchError struct {
 	Err    error
 }
 
-func (e *releaseFetchError) Error() string {
+func (e *releaseFetchError) Error() string { return e.msg().Text }
+
+func (e *releaseFetchError) msg() msg {
 	if e.Status != 0 {
-		return fmt.Sprintf("Discogs antwortet mit HTTP %d", e.Status)
+		return newMsg("discogs_http", fmt.Sprintf("Discogs antwortet mit HTTP %d", e.Status), "status", e.Status)
 	}
-	return e.Err.Error()
+	return msgOf(e.Err)
 }
 
 // fetchAndStoreRelease lädt ein Release (1 Anfrage) und speichert es.
@@ -222,7 +224,7 @@ func (a *App) fetchAndStoreRelease(ctx context.Context, rid int64, da discogsAut
 	}
 	if ferr == nil {
 		if err := json.Unmarshal(body, &raw); err != nil {
-			ferr = &releaseFetchError{Err: fmt.Errorf("Antwort nicht lesbar: %w", err)}
+			ferr = &releaseFetchError{Err: wrapCode("discogs_bad_response", "Antwort nicht lesbar", err)}
 		}
 	}
 	if ferr != nil {
@@ -251,7 +253,7 @@ func (a *App) fetchAndStoreRelease(ctx context.Context, rid int64, da discogsAut
 		ON CONFLICT (release_id) DO UPDATE SET title = EXCLUDED.title, country = EXCLUDED.country, year = EXCLUDED.year,
 			formats = EXCLUDED.formats, tracklist = EXCLUDED.tracklist, labels = EXCLUDED.labels,
 			identifiers = EXCLUDED.identifiers, search_text = EXCLUDED.search_text, fetched_at = EXCLUDED.fetched_at,
-			http_status = 200, last_error = '', failures = 0, next_attempt_at = NULL`,
+			http_status = 200, last_error = '', last_error_msg = NULL, failures = 0, next_attempt_at = NULL`,
 		rid, raw.Title, d.Country, d.Year, jsonText(d.Formats), jsonText(d.Tracklist), jsonText(d.Labels),
 		jsonText(d.Identifiers), buildSearchText(d), now)
 	if err != nil {
@@ -280,13 +282,13 @@ func (a *App) storeReleaseFailure(ctx context.Context, rid int64, ferr *releaseF
 			wait = releaseMaxBackoff
 		}
 	}
-	msg := fmt.Sprintf("Release %d: %s", rid, ferr.Error())
+	m := newMsg("release_fetch_failed", fmt.Sprintf("Release %d: %s", rid, ferr.Error()), "release", rid, "detail", ferr.msg())
 	_, _ = a.db.Exec(ctx, `
-		INSERT INTO discogs_releases (release_id, http_status, last_error, failures, next_attempt_at) VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (release_id) DO UPDATE SET http_status = $2, last_error = $3, failures = $4, next_attempt_at = $5`,
-		rid, ferr.Status, msg, failures, now.Add(wait))
-	_, _ = a.db.Exec(ctx, `UPDATE discogs_detail_state SET last_error = $1, last_error_at = $2, updated_at = $2 WHERE id = 1`, msg, now)
-	log.Printf("Release-Details: %s, nächster Versuch in %s", msg, wait)
+		INSERT INTO discogs_releases (release_id, http_status, last_error, last_error_msg, failures, next_attempt_at) VALUES ($1,$2,$3,$4::jsonb,$5,$6)
+		ON CONFLICT (release_id) DO UPDATE SET http_status = $2, last_error = $3, last_error_msg = $4::jsonb, failures = $5, next_attempt_at = $6`,
+		rid, ferr.Status, m.Text, m.jsonOrNull(), failures, now.Add(wait))
+	_, _ = a.db.Exec(ctx, `UPDATE discogs_detail_state SET last_error = $1, last_error_msg = $2::jsonb, last_error_at = $3, updated_at = $3 WHERE id = 1`, m.Text, m.jsonOrNull(), now)
+	log.Printf("Release-Details: %s, nächster Versuch in %s", m.Text, wait)
 }
 
 // releaseWorkerStep: ein Schritt des Hintergrundprozesses. Gibt zurück, wie
@@ -459,7 +461,7 @@ func attachWantDetails(ctx context.Context, db dbConn, items []WantlistItem, now
 func (a *App) handleReleaseDetails(w http.ResponseWriter, r *http.Request) {
 	rid, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || rid <= 0 {
-		writeError(w, http.StatusBadRequest, "Ungültige Release-ID")
+		writeError(w, http.StatusBadRequest, "release_id_invalid", "Ungültige Release-ID")
 		return
 	}
 	uid := getUserID(r)
@@ -467,13 +469,13 @@ func (a *App) handleReleaseDetails(w http.ResponseWriter, r *http.Request) {
 	_ = a.db.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM collection_items WHERE user_id = $1 AND discogs_release_id = $2)
 		OR EXISTS (SELECT 1 FROM wantlist_items WHERE user_id = $1 AND discogs_release_id = $2)`, uid, rid).Scan(&owned)
 	if !owned {
-		writeError(w, http.StatusNotFound, "Release nicht in Sammlung oder Wantlist")
+		writeError(w, http.StatusNotFound, "release_not_in_collection", "Release nicht in Sammlung oder Wantlist")
 		return
 	}
 	now := time.Now()
 	fresh, _, err := loadFreshDetails(r.Context(), a.db, []int64{rid}, now)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Details nicht lesbar")
+		writeError(w, http.StatusInternalServerError, "details_read_failed", "Details nicht lesbar")
 		return
 	}
 	if d, ok := fresh[rid]; ok {
@@ -486,7 +488,7 @@ func (a *App) handleReleaseDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := a.fetchAndStoreRelease(withDiscogsLane(r.Context(), laneInteractive), rid, da)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"stale": true, "error": err.Error()})
+		writeJSON(w, http.StatusOK, map[string]any{"stale": true, "error": msgOf(err)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"details": d, "stale": false})
@@ -506,15 +508,16 @@ func (a *App) handleReleaseDetailStatus(w http.ResponseWriter, r *http.Request) 
 			COUNT(*) FILTER (WHERE dr.fetched_at IS NULL),
 			COUNT(*) FILTER (WHERE dr.failures > 0)
 		FROM mine LEFT JOIN discogs_releases dr ON dr.release_id = mine.rid`, uid).Scan(&total, &fresh, &missing, &failing); err != nil {
-		writeError(w, http.StatusInternalServerError, "Status nicht lesbar")
+		writeError(w, http.StatusInternalServerError, "status_read_failed", "Status nicht lesbar")
 		return
 	}
 	var paused bool
 	var lastErr string
+	var lastErrMsg []byte
 	var lastErrAt, lastFetch *time.Time
-	_ = a.db.QueryRow(ctx, `SELECT paused, last_error, last_error_at, last_fetch_at FROM discogs_detail_state WHERE id = 1`).Scan(&paused, &lastErr, &lastErrAt, &lastFetch)
+	_ = a.db.QueryRow(ctx, `SELECT paused, last_error, last_error_msg, last_error_at, last_fetch_at FROM discogs_detail_state WHERE id = 1`).Scan(&paused, &lastErr, &lastErrMsg, &lastErrAt, &lastFetch)
 	resp["total"], resp["fresh"], resp["missing"], resp["failing"] = total, fresh, missing, failing
-	resp["paused"], resp["last_error"], resp["last_error_at"], resp["last_fetch_at"] = paused, lastErr, lastErrAt, lastFetch
+	resp["paused"], resp["last_error"], resp["last_error_at"], resp["last_fetch_at"] = paused, storedMsg(lastErrMsg, lastErr), lastErrAt, lastFetch
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -523,11 +526,11 @@ func (a *App) handleReleaseDetailPause(w http.ResponseWriter, r *http.Request) {
 		Paused bool `json:"paused"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Ungültige Anfrage")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Ungültige Anfrage")
 		return
 	}
 	if _, err := a.db.Exec(r.Context(), `UPDATE discogs_detail_state SET paused = $1, updated_at = NOW() WHERE id = 1`, req.Paused); err != nil {
-		writeError(w, http.StatusInternalServerError, "Fehler")
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"paused": req.Paused})

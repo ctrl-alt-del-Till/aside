@@ -17,7 +17,7 @@ func (a *App) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
 		ORDER BY LOWER(name) ASC, created_at ASC
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load playlists")
+		writeError(w, http.StatusInternalServerError, "playlists_load_failed", "Failed to load playlists")
 		return
 	}
 	defer rows.Close()
@@ -51,12 +51,12 @@ func (a *App) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 		Filter      json.RawMessage `json:"filter"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeError(w, http.StatusBadRequest, "Playlist name is required")
+		writeError(w, http.StatusBadRequest, "playlist_name_required", "Playlist name is required")
 		return
 	}
 	kind := "manual"
@@ -80,7 +80,7 @@ func (a *App) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 		&p.ID, &p.Name, &p.Description, &p.Kind, &itemsRaw, &filterRaw, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to create playlist")
+		writeError(w, http.StatusInternalServerError, "playlist_save_failed", "Failed to create playlist")
 		return
 	}
 	_ = json.Unmarshal(itemsRaw, &p.ItemIDs)
@@ -104,7 +104,7 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 		Filter      json.RawMessage `json:"filter"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 
@@ -117,7 +117,7 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 		FROM playlists WHERE id = $1 AND user_id = $2
 	`, id, uid).Scan(&p.ID, &p.Name, &p.Description, &p.Kind, &itemsRaw, &filterRaw, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Playlist not found")
+		writeError(w, http.StatusNotFound, "playlist_not_found", "Playlist not found")
 		return
 	}
 	_ = json.Unmarshal(itemsRaw, &p.ItemIDs)
@@ -128,7 +128,7 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)
 		if trimmed == "" {
-			writeError(w, http.StatusBadRequest, "Playlist name cannot be empty")
+			writeError(w, http.StatusBadRequest, "playlist_name_required", "Playlist name cannot be empty")
 			return
 		}
 		p.Name = trimmed
@@ -165,7 +165,7 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 		&p.ID, &p.Name, &p.Description, &p.Kind, &itemsRaw, &filterRaw, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update playlist")
+		writeError(w, http.StatusInternalServerError, "playlist_save_failed", "Failed to update playlist")
 		return
 	}
 	_ = json.Unmarshal(itemsRaw, &p.ItemIDs)
@@ -183,7 +183,7 @@ func (a *App) handleDeletePlaylist(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	tag, err := a.db.Exec(r.Context(), `DELETE FROM playlists WHERE id = $1 AND user_id = $2`, id, uid)
 	if err != nil || tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "Playlist not found")
+		writeError(w, http.StatusNotFound, "playlist_not_found", "Playlist not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
@@ -213,11 +213,11 @@ func (a *App) mutatePlaylistItem(w http.ResponseWriter, r *http.Request, uid, id
 		FROM playlists WHERE id = $1 AND user_id = $2
 	`, id, uid).Scan(&p.ID, &p.Name, &p.Description, &p.Kind, &itemsRaw, &filterRaw, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Playlist not found")
+		writeError(w, http.StatusNotFound, "playlist_not_found", "Playlist not found")
 		return
 	}
 	if p.Kind != "manual" {
-		writeError(w, http.StatusBadRequest, "Cannot manually add/remove items on a smart playlist")
+		writeError(w, http.StatusBadRequest, "playlist_smart_manual", "Cannot manually add/remove items on a smart playlist")
 		return
 	}
 	_ = json.Unmarshal(itemsRaw, &p.ItemIDs)
@@ -248,7 +248,7 @@ func (a *App) mutatePlaylistItem(w http.ResponseWriter, r *http.Request, uid, id
 		RETURNING updated_at
 	`, string(itemsBytes), id, uid).Scan(&p.UpdatedAt)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to update playlist")
+		writeError(w, http.StatusInternalServerError, "playlist_save_failed", "Failed to update playlist")
 		return
 	}
 	p.ItemIDs = next

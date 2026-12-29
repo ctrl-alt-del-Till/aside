@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useState } from 'react'
 import { Check, ShoppingBag, X } from 'lucide-react'
 import { CONDITIONS, currencySymbol, type Currency } from '../types'
+import { t } from '../i18n'
 
 export interface QuickVaultValues {
   purchase_price?: number
@@ -69,7 +70,7 @@ export function QuickVaultModal({
           <h2 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShoppingBag size={17} color="#f59e0b" /> {heading}
           </h2>
-          <button type="button" onClick={onCancel} aria-label="Close">
+          <button type="button" onClick={onCancel} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -81,7 +82,7 @@ export function QuickVaultModal({
           </div>
           <div className="form-grid form-grid-2">
             <div className="field">
-              <label>Price Paid ({currencySymbol(defaultCurrency)})</label>
+              <label>{t('record.f.pricePaid', { cur: currencySymbol(defaultCurrency) })}</label>
               <input
                 className="input"
                 type="number"
@@ -92,17 +93,17 @@ export function QuickVaultModal({
               />
             </div>
             <div className="field">
-              <label>Bought From</label>
+              <label>{t('record.f.boughtFromLabel')}</label>
               <input
                 className="input"
-                placeholder="Record shop, Discogs, gig…"
+                placeholder={t('record.boughtFromPlaceholder')}
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
               />
             </div>
           </div>
           <div className="field">
-            <label>Media Condition</label>
+            <label>{t('field.media_condition')}</label>
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               {CONDITIONS.map((c) => (
                 <button
@@ -118,7 +119,7 @@ export function QuickVaultModal({
             </div>
           </div>
           <div className="field">
-            <label>Sleeve Condition</label>
+            <label>{t('field.sleeve_condition')}</label>
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               {CONDITIONS.map((c) => (
                 <button
@@ -135,7 +136,7 @@ export function QuickVaultModal({
           </div>
           {customFolders.length > 0 && (
             <div className="field">
-              <label>Circles</label>
+              <label>{t('filters.groups')}</label>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {customFolders.map((f) => {
                   const active = folders.includes(f)
@@ -165,10 +166,10 @@ export function QuickVaultModal({
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-              <Check size={14} /> {busy ? 'Saving…' : 'Add to Vault'}
+              <Check size={14} /> {busy ? t('common.saving') : t('add.addToCollection')}
             </button>
           </div>
         </form>

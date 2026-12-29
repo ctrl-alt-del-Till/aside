@@ -2,6 +2,8 @@ import { FormEvent, useMemo, useState } from 'react'
 import { Check, Layers, ListMusic, MapPin, Tag, X } from 'lucide-react'
 import { api } from '../api'
 import type { CollectionItem, Playlist } from '../types'
+import { t, tp } from '../i18n'
+import { tn } from '../i18n/rich'
 
 interface Props {
   items: CollectionItem[]
@@ -69,11 +71,11 @@ export function BulkEditModal({
           add_circle: circleAction === 'add' ? circleValue : undefined,
           remove_circle: circleAction === 'remove' ? circleValue : undefined,
         })
-        if (locAction === 'set') summaryParts.push(`location → "${locValue.trim()}"`)
-        else if (locAction === 'clear') summaryParts.push('cleared location')
-        if (circleAction === 'add') summaryParts.push(`added circle "${circleValue}"`)
-        else if (circleAction === 'remove') summaryParts.push(`removed circle "${circleValue}"`)
-        if (summaryParts.length === 0) summaryParts.push(`updated ${res.updated} records`)
+        if (locAction === 'set') summaryParts.push(t('bulk.sum.location', { v: locValue.trim() }))
+        else if (locAction === 'clear') summaryParts.push(t('bulk.sum.locationCleared'))
+        if (circleAction === 'add') summaryParts.push(t('bulk.sum.groupAdded', { v: circleValue }))
+        else if (circleAction === 'remove') summaryParts.push(t('bulk.sum.groupRemoved', { v: circleValue }))
+        if (summaryParts.length === 0) summaryParts.push(tp('bulk.sum.updated', res.updated))
       }
 
       // 2. Playlist bulk add/remove
@@ -89,16 +91,16 @@ export function BulkEditModal({
           const savedPl = await api.updatePlaylist(targetPl.id, { item_ids: next })
           updatedPlaylists = playlists.map((p) => (p.id === savedPl.id ? savedPl : p))
           summaryParts.push(
-            playlistAction === 'add' ? `added to "${targetPl.name}"` : `removed from "${targetPl.name}"`
+            playlistAction === 'add' ? t('bulk.sum.plAdded', { v: targetPl.name }) : t('bulk.sum.plRemoved', { v: targetPl.name })
           )
         }
       }
 
-      notify(`Updated ${selectedIds.length} record${selectedIds.length === 1 ? '' : 's'}: ${summaryParts.join(', ')}`)
+      notify(tp('bulk.done', selectedIds.length, { list: summaryParts.join(', ') }))
       onApplied(updatedPlaylists)
       onClose()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Bulk update failed')
+      notify(err instanceof Error ? err.message : t('bulk.failed'))
     } finally {
       setBusy(false)
     }
@@ -109,9 +111,9 @@ export function BulkEditModal({
       <div className="modal-panel" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2 style={{ fontSize: '1.05rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Layers size={18} color="#f59e0b" /> Bulk Update Filtered Group
+            <Layers size={18} color="#f59e0b" /> {t('bulk.title')}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close">
+          <button type="button" onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -131,7 +133,7 @@ export function BulkEditModal({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <span style={{ fontSize: '0.86rem' }}>
-                Selected <strong>{selectedIds.length}</strong> of {items.length} matching record{items.length === 1 ? '' : 's'}
+                {tn('bulk.selected', { n: <strong>{selectedIds.length}</strong>, total: String(items.length) })}
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -140,7 +142,7 @@ export function BulkEditModal({
                   style={{ padding: '3px 9px', fontSize: '0.74rem' }}
                   onClick={() => setShowList((v) => !v)}
                 >
-                  {showList ? 'Hide List' : 'Review / Pick Items'}
+                  {showList ? t('artists.hide') : t('bulk.pick')}
                 </button>
                 {selectedIds.length < items.length ? (
                   <button
@@ -149,7 +151,7 @@ export function BulkEditModal({
                     style={{ padding: '3px 9px', fontSize: '0.74rem' }}
                     onClick={() => setSelectedIds(items.map((x) => x.id))}
                   >
-                    Select All
+                    {t('bulk.selectAll')}
                   </button>
                 ) : (
                   <button
@@ -158,7 +160,7 @@ export function BulkEditModal({
                     style={{ padding: '3px 9px', fontSize: '0.74rem' }}
                     onClick={() => setSelectedIds([])}
                   >
-                    Clear
+                    {t('bulk.clear')}
                   </button>
                 )}
               </div>
@@ -215,7 +217,7 @@ export function BulkEditModal({
           {/* 1. Shelf / Crate Location */}
           <div className="field">
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <MapPin size={14} color="#34d399" /> Shelf / Crate Location
+              <MapPin size={14} color="#34d399" /> {t('record.f.locationLabel')}
             </label>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <select
@@ -224,16 +226,16 @@ export function BulkEditModal({
                 value={locAction}
                 onChange={(e) => setLocAction(e.target.value as 'none' | 'set' | 'clear')}
               >
-                <option value="none">No change</option>
-                <option value="set">Set location to…</option>
-                <option value="clear">Clear location</option>
+                <option value="none">{t('bulk.noChange')}</option>
+                <option value="set">{t('bulk.setLocation')}</option>
+                <option value="clear">{t('bulk.clearLocation')}</option>
               </select>
               {locAction === 'set' && (
                 <>
                   <input
                     className="input"
                     list="vv-bulk-locations"
-                    placeholder="e.g. Dining Room / Kallax"
+                    placeholder={t('record.locationPlaceholder')}
                     value={locValue}
                     onChange={(e) => setLocValue(e.target.value)}
                     style={{ flex: '1 1 200px' }}
@@ -253,7 +255,7 @@ export function BulkEditModal({
           {customFolders.length > 0 && (
             <div className="field">
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Tag size={14} color="#f59e0b" /> Circle
+                <Tag size={14} color="#f59e0b" /> {t('bulk.group')}
               </label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <select
@@ -262,9 +264,9 @@ export function BulkEditModal({
                   value={circleAction}
                   onChange={(e) => setCircleAction(e.target.value as 'none' | 'add' | 'remove')}
                 >
-                  <option value="none">No change</option>
-                  <option value="add">Add to Circle…</option>
-                  <option value="remove">Remove from Circle…</option>
+                  <option value="none">{t('bulk.noChange')}</option>
+                  <option value="add">{t('bulk.addGroup')}</option>
+                  <option value="remove">{t('bulk.removeGroup')}</option>
                 </select>
                 {circleAction !== 'none' && (
                   <select
@@ -288,7 +290,7 @@ export function BulkEditModal({
           {manualPlaylists.length > 0 && (
             <div className="field">
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <ListMusic size={14} color="#f59e0b" /> Curated Playlist
+                <ListMusic size={14} color="#f59e0b" /> {t('bulk.playlist')}
               </label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <select
@@ -297,9 +299,9 @@ export function BulkEditModal({
                   value={playlistAction}
                   onChange={(e) => setPlaylistAction(e.target.value as 'none' | 'add' | 'remove')}
                 >
-                  <option value="none">No change</option>
-                  <option value="add">Add all to Playlist…</option>
-                  <option value="remove">Remove all from Playlist…</option>
+                  <option value="none">{t('bulk.noChange')}</option>
+                  <option value="add">{t('bulk.addPlaylist')}</option>
+                  <option value="remove">{t('bulk.removePlaylist')}</option>
                 </select>
                 {playlistAction !== 'none' && (
                   <select
@@ -329,14 +331,14 @@ export function BulkEditModal({
             }}
           >
             <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               className="btn btn-primary btn-sm"
               disabled={busy || selectedIds.length === 0 || !hasAnyAction}
             >
-              {busy ? 'Applying…' : `Apply to ${selectedIds.length} Record${selectedIds.length === 1 ? '' : 's'}`}
+              {busy ? t('bulk.applying') : tp('bulk.apply', selectedIds.length)}
             </button>
           </div>
         </form>

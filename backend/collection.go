@@ -366,7 +366,7 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := a.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load collection")
+		writeError(w, http.StatusInternalServerError, "collection_load_failed", "Failed to load collection")
 		return
 	}
 	defer rows.Close()
@@ -397,10 +397,10 @@ func (a *App) handleGetItem(w http.ResponseWriter, r *http.Request) {
 	item, err := scanCollectionRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "Record not found")
+			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to load record")
+		writeError(w, http.StatusInternalServerError, "record_load_failed", "Failed to load record")
 		return
 	}
 	one := []CollectionItem{*item}
@@ -412,14 +412,14 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	var req CollectionItem
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	req.Artist = strings.TrimSpace(req.Artist)
 	req.ArtistSort = strings.TrimSpace(req.ArtistSort)
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Artist == "" || req.Title == "" {
-		writeError(w, http.StatusBadRequest, "Artist and title are required")
+		writeError(w, http.StatusBadRequest, "artist_title_required", "Artist and title are required")
 		return
 	}
 	if req.ArtistSort == "" {
@@ -531,7 +531,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 
 	item, err := scanCollectionRow(row)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to save record: "+err.Error())
+		writeErrorErr(w, http.StatusInternalServerError, "record_save_failed", err)
 		return
 	}
 	a.kickReleaseQueue(r.Context())
@@ -544,14 +544,14 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 
 	var req CollectionItem
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	req.Artist = strings.TrimSpace(req.Artist)
 	req.ArtistSort = strings.TrimSpace(req.ArtistSort)
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Artist == "" || req.Title == "" {
-		writeError(w, http.StatusBadRequest, "Artist and title are required")
+		writeError(w, http.StatusBadRequest, "artist_title_required", "Artist and title are required")
 		return
 	}
 	if req.ArtistSort == "" {
@@ -582,10 +582,10 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&curInstance, &curRelease, &curMedia, &curSleeve, &curNotes,
 		&curCountry, &curFormat, &curTracks); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "Record not found")
+			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to update record")
+		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
 		return
 	}
 	if curInstance != nil {
@@ -605,7 +605,7 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		// Land, Format und Tracklist kommen bei verknüpften Exemplaren von Discogs (Phase 2b).
 		if req.MediaCondition != normalizeOptionalCondition(curMedia) || req.SleeveCondition != normalizeOptionalCondition(curSleeve) ||
 			req.Notes != curNotes || !sameRelease || req.Country != curCountry || req.FormatDetails != curFormat || string(a1) != string(b1) {
-			writeError(w, http.StatusConflict, discogsLockedMessage)
+			writeError(w, http.StatusConflict, "discogs_locked", discogsLockedMessage)
 			return
 		}
 		// Unverändert übernehmen (auch nicht normalisierte Altwerte)
@@ -675,10 +675,10 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	item, err := scanCollectionRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "Record not found")
+			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to update record")
+		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
@@ -737,10 +737,10 @@ func (a *App) handleLogSpin(w http.ResponseWriter, r *http.Request) {
 	item, err := scanCollectionRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "Record not found")
+			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to log spin")
+		writeError(w, http.StatusInternalServerError, "spin_failed", "Failed to log spin")
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
@@ -754,29 +754,29 @@ func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	var linked bool
 	if err := a.db.QueryRow(r.Context(), `SELECT discogs_instance_id IS NOT NULL FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&linked); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "Record not found")
+			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to delete record")
+		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
 	if linked {
-		writeError(w, http.StatusConflict, "Dieses Exemplar ist mit Discogs verknüpft. Löschen ist erst mit der Schreibfunktion möglich.")
+		writeError(w, http.StatusConflict, "record_linked_no_delete", "Dieses Exemplar ist mit Discogs verknüpft. Löschen ist erst mit der Schreibfunktion möglich.")
 		return
 	}
 	// Nicht endgültig löschen: 30 Tage in den Papierkorb (samt Foto-Zeilen).
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to delete record")
+		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if err := trashCollectionItem(r.Context(), tx, uid, id, "von Hand gelöscht"); err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to delete record")
+	if err := trashCollectionItem(r.Context(), tx, uid, id, newMsg("reason_manual_delete", "von Hand gelöscht")); err != nil {
+		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to delete record")
+		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "trash": true})
@@ -792,7 +792,7 @@ func (a *App) handlePortfolioStats(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := a.db.Query(r.Context(), `SELECT `+selectItemCols+` FROM collection_items WHERE user_id = $1`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load stats")
+		writeError(w, http.StatusInternalServerError, "stats_load_failed", "Failed to load stats")
 		return
 	}
 	defer rows.Close()
@@ -913,18 +913,18 @@ func (a *App) handleAddLocation(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	norm := normalizeLocationPath(req.Path)
 	if norm == "" {
-		writeError(w, http.StatusBadRequest, "Location name is required")
+		writeError(w, http.StatusBadRequest, "location_required", "Location name is required")
 		return
 	}
 	locs := a.loadCustomLocations(r.Context(), uid)
 	locs = append(locs, norm)
 	if err := a.saveCustomLocations(r.Context(), uid, locs); err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to save location")
+		writeError(w, http.StatusInternalServerError, "location_save_failed", "Failed to save location")
 		return
 	}
 	updatedLocs := a.loadCustomLocations(r.Context(), uid)
@@ -940,7 +940,7 @@ func (a *App) handleListLocations(w http.ResponseWriter, r *http.Request) {
 		GROUP BY COALESCE(shelf_location, '')
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load locations")
+		writeError(w, http.StatusInternalServerError, "locations_load_failed", "Failed to load locations")
 		return
 	}
 	defer rows.Close()
@@ -1010,12 +1010,12 @@ func (a *App) handleRenameLocation(w http.ResponseWriter, r *http.Request) {
 		To   string `json:"to"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	fromNorm := normalizeLocationPath(req.From)
 	if fromNorm == "" {
-		writeError(w, http.StatusBadRequest, "Source location is required")
+		writeError(w, http.StatusBadRequest, "source_location_required", "Source location is required")
 		return
 	}
 	toNorm := normalizeLocationPath(req.To)
@@ -1028,7 +1028,7 @@ func (a *App) handleRenameLocation(w http.ResponseWriter, r *http.Request) {
 		WHERE user_id = $1 AND TRIM(COALESCE(shelf_location, '')) <> ''
 	`, uid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to query locations")
+		writeError(w, http.StatusInternalServerError, "locations_load_failed", "Failed to query locations")
 		return
 	}
 	type upd struct {
@@ -1099,18 +1099,18 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 		RemoveCircle  string   `json:"remove_circle"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
 	ids := dedupeStrings(req.ItemIDs)
 	if len(ids) == 0 {
-		writeError(w, http.StatusBadRequest, "No items selected")
+		writeError(w, http.StatusBadRequest, "no_items_selected", "No items selected")
 		return
 	}
 	addCircle := strings.TrimSpace(req.AddCircle)
 	removeCircle := strings.TrimSpace(req.RemoveCircle)
 	if req.ShelfLocation == nil && addCircle == "" && removeCircle == "" {
-		writeError(w, http.StatusBadRequest, "Select at least one change to apply")
+		writeError(w, http.StatusBadRequest, "no_change_selected", "Select at least one change to apply")
 		return
 	}
 
@@ -1123,7 +1123,7 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 			WHERE user_id = $2 AND id::text = ANY($3)
 		`, norm, uid, ids)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to update locations")
+			writeError(w, http.StatusInternalServerError, "locations_update_failed", "Failed to update locations")
 			return
 		}
 		updated = int(tag.RowsAffected())
@@ -1136,7 +1136,7 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 			WHERE user_id = $1 AND id::text = ANY($2)
 		`, uid, ids)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to read item circles")
+			writeError(w, http.StatusInternalServerError, "groups_read_failed", "Failed to read item circles")
 			return
 		}
 		type fUpd struct {

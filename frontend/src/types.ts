@@ -1,3 +1,4 @@
+import { intlLocale, t, tp, type ServerMsg } from './i18n'
 export type MediaType = 'vinyl' | 'cd' | 'cassette' | 'other'
 export type Currency = 'GBP' | 'USD' | 'EUR'
 
@@ -7,6 +8,7 @@ export interface User {
   email_verified: boolean
   username: string
   currency: Currency
+  locale: '' | 'de' | 'en'
   is_admin: boolean
   discogs_username: string
   discogs_connected: boolean
@@ -118,7 +120,7 @@ export interface DetailStatus {
   missing: number
   failing: number
   paused: boolean
-  last_error: string
+  last_error: ServerMsg | null
   last_error_at?: string | null
   last_fetch_at?: string | null
 }
@@ -380,10 +382,11 @@ export function currencySymbol(c?: string): string {
   }
 }
 
+// Betrag in der eigenen Währung (Einstellung), Zahlenformat nach Sprache.
 export function formatMoney(val?: number | null, cur?: string): string {
   if (val === undefined || val === null || Number.isNaN(val)) return '—'
-  const sign = val < 0 ? '-' : ''
-  return `${sign}${currencySymbol(cur)}${Math.abs(val).toFixed(2)}`
+  const currency = ['USD', 'EUR', 'GBP'].includes((cur || '').toUpperCase()) ? (cur as string).toUpperCase() : 'GBP'
+  return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency }).format(val)
 }
 
 export function formatBadge(
@@ -391,20 +394,20 @@ export function formatBadge(
 ): string {
   const count = item.disc_count && item.disc_count > 1 ? `${item.disc_count}x` : ''
   if (item.media_type !== 'vinyl') {
-    const label = item.media_type === 'cassette' ? 'Tape' : item.media_type.toUpperCase()
+    const label = item.media_type === 'cassette' ? t('fmt.tape') : item.media_type === 'other' ? t('mediaOne.other') : item.media_type.toUpperCase()
     if (item.release_format === 'Box Set') {
-      return count ? `${count}${label} Box` : 'Box Set'
+      return count ? `${count}${label} Box` : t('fmt.boxset')
     }
     return `${count}${label}`
   }
-  if (item.release_format === 'Box Set') return count ? `${count}LP Box` : 'Box Set'
+  if (item.release_format === 'Box Set') return count ? `${count}LP Box` : t('fmt.boxset')
   if (item.vinyl_size === '7"') return `${count}7"`
   if (item.vinyl_size === '10"') return item.release_format === 'EP' ? `${count}10" EP` : `${count}10"`
   if (item.release_format === 'LP') return `${count}LP`
   if (item.release_format === 'EP') return item.vinyl_size ? `${count}${item.vinyl_size} EP` : `${count}EP`
   if (item.release_format === 'Single') {
-    if (item.vinyl_size) return `${count}${item.vinyl_size} Single`
-    return `${count}Single`
+    if (item.vinyl_size) return `${count}${item.vinyl_size} ${t('fmt.single')}`
+    return `${count}${t('fmt.single')}`
   }
   if (item.vinyl_size === '12"') return `${count}12"`
   return `${count}Vinyl`
@@ -466,7 +469,7 @@ export function sectionDiscLabel(tracks: Track[], mediaType: MediaType): string 
   if (discPrefixes.size > 0) {
     const n = discPrefixes.size
     const unit = explicitMedia || (mediaType === 'cd' ? 'CD' : mediaType === 'vinyl' ? 'LP' : 'disc')
-    if (unit === 'disc') return `${n} ${n === 1 ? 'disc' : 'discs'}`
+    if (unit === 'disc') return tp('fmt.discs', n)
     return n > 1 ? `${n}x${unit}` : unit
   }
   if (vinylSides.size > 0) {
@@ -581,14 +584,14 @@ export type CsvSeparator = 'semicolon' | 'comma' | 'tab'
 
 export interface BackupStatus {
   dir_writable: boolean
-  dir_error: string
+  dir_error: ServerMsg | null
   last_success_at?: string
   last_run_at?: string
-  last_run_error: string
+  last_run_error: ServerMsg | null
   next_run_at?: string
   retention_days: number
   keep_min_daily: number
-  schedule: string
+  schedule: ServerMsg
 }
 
 export interface BackupFileInfo {
@@ -646,11 +649,11 @@ export interface SyncJob {
   mode: SyncMode
   trigger: string
   phase: 'laden' | 'vorschau' | 'einspielen' | 'fertig' | 'fehler'
-  error: string
+  error?: ServerMsg | null
   started_at: string
   finished_at?: string
   counts?: SyncCounts
-  delete_blocked?: string
+  delete_blocked?: ServerMsg | null
   fingerprint?: string
 }
 
@@ -670,7 +673,7 @@ export interface SyncStatus {
   confirmed_at?: string | null
   last_run_at?: string | null
   last_success_at?: string | null
-  last_error: string
+  last_error: ServerMsg | null
   stale: boolean
   next_auto_at?: string
   job?: SyncJob
@@ -678,11 +681,11 @@ export interface SyncStatus {
     mode: SyncMode
     trigger: string
     status: string
-    error: string
+    error: ServerMsg | null
     finished_at?: string
     counts?: SyncCounts
-    delete_blocked?: string
-    wants_delete_blocked?: string
+    delete_blocked?: ServerMsg | null
+    wants_delete_blocked?: ServerMsg | null
   }
   fields: Array<{ id: number; name: string; type: string }>
   folders: Array<{ id: number; name: string; count: number }>
@@ -710,7 +713,7 @@ export interface SyncLocalSummary {
   sleeve_condition: string
   notes: string
   shelf_location: string
-  local_data: string[]
+  local_data: Array<'shelf_location' | 'photos' | 'purchase' | 'playlists' | string>
 }
 
 export interface SyncFieldChange {
@@ -724,15 +727,15 @@ export interface SyncPlan {
   fingerprint: string
   discogs_total: number
   local_total: number
-  creates: Array<{ instance: SyncInstanceSummary; reason: string }>
-  updates: Array<{ item_id: string; instance_id: number; artist: string; title: string; match: string; changes: SyncFieldChange[] | null }>
+  creates: Array<{ instance: SyncInstanceSummary; reason: ServerMsg }>
+  updates: Array<{ item_id: string; instance_id: number; artist: string; title: string; match: ServerMsg; changes: SyncFieldChange[] | null }>
   unchanged: number
-  deletes: Array<{ local: SyncLocalSummary; reason: string }>
-  local_only: Array<{ local: SyncLocalSummary; reason: string; new: boolean }>
-  issues: Array<{ release_id: number; artist: string; title: string; reason: string; instances: SyncInstanceSummary[]; local_items: SyncLocalSummary[] }>
-  delete_blocked: string
+  deletes: Array<{ local: SyncLocalSummary; reason: ServerMsg }>
+  local_only: Array<{ local: SyncLocalSummary; reason: ServerMsg; new: boolean }>
+  issues: Array<{ release_id: number; artist: string; title: string; reason: ServerMsg; instances: SyncInstanceSummary[]; local_items: SyncLocalSummary[] }>
+  delete_blocked: ServerMsg | null
   field_map: FieldMap
-  waiting: Array<{ local: SyncLocalSummary; reason: string }>
+  waiting: Array<{ local: SyncLocalSummary; reason: ServerMsg }>
   pending_confirm: Array<{ local: SyncLocalSummary; instance: SyncInstanceSummary; changes: SyncFieldChange[] }>
   wants?: {
     creates: Array<{ release_id: number; artist: string; title: string }>
@@ -740,7 +743,7 @@ export interface SyncPlan {
     deletes: Array<{ item_id: string; release_id: number; artist: string; title: string }>
     local_only: number
     unchanged: number
-    delete_blocked: string
+    delete_blocked: ServerMsg | null
     discogs_total: number
   }
   discard_playlists?: number
@@ -751,7 +754,7 @@ export interface TrashItem {
   id: string
   kind: 'collection_item' | 'wantlist_item'
   label: string
-  reason: string
+  reason: ServerMsg | null
   deleted_at: string
   expires_at: string
 }

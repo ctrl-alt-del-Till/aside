@@ -89,7 +89,7 @@ Der Hook wird nie umgangen. Er
 `scripts/check.sh` prüft: gitleaks und private Daten (`scripts/check-private.sh`:
 keine `.env`, Sicherungen, Exporte, Dumps, Tailscale-Namen, Adressen aus
 privaten Netzen oder private E-Mail-Adressen), go vet, staticcheck,
-govulncheck, npm audit, die Hook-Tests (`scripts/test-hook.sh`), Go-Tests,
+gofmt, govulncheck, npm audit, die Hook-Tests (`scripts/test-hook.sh`), Go-Tests,
 Vitest und Build. Dieselbe Prüfung läuft in GitHub Actions über die ganze
 Historie. Bestehende gitleaks-Funde stehen in `.gitleaks-baseline.json`,
 Ausnahmen für private Daten einzeln und begründet in

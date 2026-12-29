@@ -68,9 +68,9 @@ func classifyBackupName(name string) (kind backupKind, date time.Time, ok bool) 
 type backupState struct {
 	mu          sync.Mutex
 	dirOK       bool
-	dirErr      string
+	dirErr      *msg
 	lastRunAt   time.Time
-	lastRunErrs map[string]string // user_id -> Fehler
+	lastRunErrs map[string]msg // user_id -> Fehler
 	nextRunAt   time.Time
 	runMu       sync.Mutex
 }
@@ -103,9 +103,10 @@ func (a *App) checkBackupDir() error {
 	}()
 	st.mu.Lock()
 	st.dirOK = err == nil
-	st.dirErr = ""
+	st.dirErr = nil
 	if err != nil {
-		st.dirErr = "Sicherungsordner ist nicht beschreibbar: " + err.Error()
+		m := msgOf(wrapCode("backup_dir_not_writable", "Sicherungsordner ist nicht beschreibbar", err))
+		st.dirErr = &m
 	}
 	st.mu.Unlock()
 	if err != nil {
@@ -314,9 +315,9 @@ func (a *App) runDailyBackups(ctx context.Context, now time.Time) {
 	st.runMu.Lock()
 	defer st.runMu.Unlock()
 
-	errs := map[string]string{}
+	errs := map[string]msg{}
 	if err := a.checkBackupDir(); err != nil {
-		errs["*"] = "Sicherungsordner ist nicht beschreibbar"
+		errs["*"] = newMsg("backup_dir_not_writable_short", "Sicherungsordner ist nicht beschreibbar")
 	} else {
 		rows, err := a.db.Query(ctx, `SELECT id::text FROM users ORDER BY created_at`)
 		var uids []string
@@ -325,19 +326,19 @@ func (a *App) runDailyBackups(ctx context.Context, now time.Time) {
 		}
 		if err != nil {
 			log.Printf("BACKUP FEHLER: Konten lesen: %v", err)
-			errs["*"] = "Konten konnten nicht gelesen werden"
+			errs["*"] = newMsg("users_load_failed", "Konten konnten nicht gelesen werden")
 		}
 		for _, uid := range uids {
 			if _, err := a.writeDailyBackup(ctx, uid, now); err != nil {
 				log.Printf("BACKUP FEHLER: Konto %s: %v", uid, err)
-				errs[uid] = "Tägliche Sicherung fehlgeschlagen: " + err.Error()
+				errs[uid] = msgOf(wrapCode("backup_daily_failed", "Tägliche Sicherung fehlgeschlagen", err))
 				continue
 			}
 			dir, _ := a.userBackupDir(uid)
 			removed, err := pruneBackups(dir, now)
 			if err != nil {
 				log.Printf("BACKUP FEHLER: Aufräumen %s: %v", uid, err)
-				errs[uid] = "Aufräumen alter Sicherungen fehlgeschlagen: " + err.Error()
+				errs[uid] = msgOf(wrapCode("backup_prune_failed", "Aufräumen alter Sicherungen fehlgeschlagen", err))
 			}
 			if len(removed) > 0 {
 				log.Printf("Alte Sicherungen gelöscht (%s): %d Dateien", uid, len(removed))
@@ -467,50 +468,53 @@ func (a *App) handleExportCollection(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	dateStr := now.In(backupLocation).Format("2006-01-02")
+	// Sprache des Exports (Spaltenköpfe, Dateiname); ohne Angabe deutsch.
+	lang := r.URL.Query().Get("lang")
 
 	switch format {
 	case "json":
 		bf, err := buildBackup(r.Context(), a.db, uid, now)
 		if err != nil {
 			log.Printf("Export JSON fehlgeschlagen: %v", err)
-			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
+			writeError(w, http.StatusInternalServerError, "export_failed", "Export fehlgeschlagen")
 			return
 		}
 		data, err := marshalBackup(bf)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
+			writeError(w, http.StatusInternalServerError, "export_failed", "Export fehlgeschlagen")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="aside-sicherung-%s.json"`, dateStr))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.json"`, map[bool]string{true: "aside-backup", false: "aside-sicherung"}[lang == "en"], dateStr))
 		_, _ = w.Write(data)
 	case "csv":
 		sep, err := csvSeparator(r.URL.Query().Get("sep"))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "Unbekanntes Trennzeichen")
+			writeError(w, http.StatusBadRequest, "csv_separator_unknown", "Unbekanntes Trennzeichen")
 			return
 		}
 		items, err := loadExportItems(r.Context(), a.db, uid)
 		if err != nil {
 			log.Printf("Export CSV fehlgeschlagen: %v", err)
-			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
+			writeError(w, http.StatusInternalServerError, "export_failed", "Export fehlgeschlagen")
 			return
 		}
 		meta, err := loadCSVMeta(r.Context(), a.db, uid)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
+			writeError(w, http.StatusInternalServerError, "export_failed", "Export fehlgeschlagen")
 			return
 		}
+		meta.Lang = lang
 		var buf bytes.Buffer
 		if err := writeCollectionCSV(&buf, items, sep, meta); err != nil {
-			writeError(w, http.StatusInternalServerError, "Export fehlgeschlagen")
+			writeError(w, http.StatusInternalServerError, "export_failed", "Export fehlgeschlagen")
 			return
 		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="aside-sammlung-%s.csv"`, dateStr))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.csv"`, map[bool]string{true: "aside-collection", false: "aside-sammlung"}[lang == "en"], dateStr))
 		_, _ = w.Write(buf.Bytes())
 	default:
-		writeError(w, http.StatusBadRequest, "Unbekanntes Format")
+		writeError(w, http.StatusBadRequest, "export_format_unknown", "Unbekanntes Format")
 	}
 }
 
@@ -523,7 +527,8 @@ func (a *App) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 		"dir_error":      st.dirErr,
 		"retention_days": backupRetentionDays,
 		"keep_min_daily": backupKeepMinDaily,
-		"schedule":       fmt.Sprintf("täglich %02d:%02d Uhr (Europe/Berlin)", backupHour, backupMinute),
+		"schedule": newMsg("backup_schedule", fmt.Sprintf("täglich %02d:%02d Uhr (Europe/Berlin)", backupHour, backupMinute),
+			"time", fmt.Sprintf("%02d:%02d", backupHour, backupMinute), "zone", "Europe/Berlin"),
 	}
 	if !st.lastRunAt.IsZero() {
 		resp["last_run_at"] = st.lastRunAt.UTC()
@@ -531,11 +536,15 @@ func (a *App) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 	if !st.nextRunAt.IsZero() {
 		resp["next_run_at"] = st.nextRunAt.UTC()
 	}
-	lastErr := st.lastRunErrs[uid]
-	if lastErr == "" {
-		lastErr = st.lastRunErrs["*"]
+	lastErr, ok := st.lastRunErrs[uid]
+	if !ok {
+		lastErr, ok = st.lastRunErrs["*"]
 	}
-	resp["last_run_error"] = lastErr
+	if ok {
+		resp["last_run_error"] = lastErr
+	} else {
+		resp["last_run_error"] = nil
+	}
 	st.mu.Unlock()
 
 	// Letzte erfolgreiche tägliche Sicherung = neueste tägliche JSON-Datei.
@@ -553,7 +562,7 @@ func (a *App) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleListBackups(w http.ResponseWriter, r *http.Request) {
 	files, err := a.listUserBackups(getUserID(r))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Sicherungen konnten nicht gelesen werden")
+		writeError(w, http.StatusInternalServerError, "backups_read_failed", "Sicherungen konnten nicht gelesen werden")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"files": files})
@@ -562,34 +571,34 @@ func (a *App) handleListBackups(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if _, _, ok := classifyBackupName(name); !ok {
-		writeError(w, http.StatusBadRequest, "Ungültiger Dateiname")
+		writeError(w, http.StatusBadRequest, "filename_invalid", "Ungültiger Dateiname")
 		return
 	}
 	dir, err := a.userBackupDir(getUserID(r))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "Ungültiger Dateiname")
+		writeError(w, http.StatusBadRequest, "filename_invalid", "Ungültiger Dateiname")
 		return
 	}
 	// os.Root verhindert, dass ein Pfad oder Symlink den Ordner verlässt.
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Datei nicht gefunden")
+		writeError(w, http.StatusNotFound, "file_not_found", "Datei nicht gefunden")
 		return
 	}
 	defer root.Close()
 	if st, err := root.Lstat(name); err != nil || !st.Mode().IsRegular() {
-		writeError(w, http.StatusNotFound, "Datei nicht gefunden")
+		writeError(w, http.StatusNotFound, "file_not_found", "Datei nicht gefunden")
 		return
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Datei nicht gefunden")
+		writeError(w, http.StatusNotFound, "file_not_found", "Datei nicht gefunden")
 		return
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Datei nicht gefunden")
+		writeError(w, http.StatusNotFound, "file_not_found", "Datei nicht gefunden")
 		return
 	}
 	ct := "application/json; charset=utf-8"
@@ -605,7 +614,7 @@ func (a *App) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 func readRestoreBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRestoreBytes))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "Die Datei ist zu groß oder konnte nicht gelesen werden.")
+		writeError(w, http.StatusRequestEntityTooLarge, "upload_too_large", "Die Datei ist zu groß oder konnte nicht gelesen werden.")
 		return nil, false
 	}
 	return body, true
@@ -618,13 +627,13 @@ func (a *App) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	pb, err := parseBackup(body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorErr(w, http.StatusBadRequest, "restore_invalid", err)
 		return
 	}
 	p, err := a.previewRestore(r.Context(), getUserID(r), pb)
 	if err != nil {
 		log.Printf("Vorschau Wiederherstellung fehlgeschlagen: %v", err)
-		writeError(w, http.StatusInternalServerError, "Vorschau fehlgeschlagen")
+		writeError(w, http.StatusInternalServerError, "restore_preview_failed", "Vorschau fehlgeschlagen")
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
@@ -634,7 +643,7 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	lock := a.userLock(uid)
 	if !lock.TryLock() {
-		writeError(w, http.StatusConflict, errSyncBusy.Error())
+		writeErrorErr(w, http.StatusConflict, "sync_busy", errSyncBusy)
 		return
 	}
 	defer lock.Unlock()
@@ -644,20 +653,20 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	pb, err := parseBackup(body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorErr(w, http.StatusBadRequest, "restore_invalid", err)
 		return
 	}
 	// Ohne Sicherung des aktuellen Stands keine Wiederherstellung.
 	preName, err := a.writePreRestoreBackup(r.Context(), uid, time.Now())
 	if err != nil {
 		log.Printf("BACKUP FEHLER: Sicherung vor Wiederherstellung (%s): %v", uid, err)
-		writeError(w, http.StatusInternalServerError, "Die Sicherung des aktuellen Stands ist fehlgeschlagen. Die Wiederherstellung wurde abgebrochen, es wurde nichts geändert.")
+		writeError(w, http.StatusInternalServerError, "restore_backup_failed", "Die Sicherung des aktuellen Stands ist fehlgeschlagen. Die Wiederherstellung wurde abgebrochen, es wurde nichts geändert.")
 		return
 	}
 	counts, err := a.restoreBackup(r.Context(), uid, pb)
 	if err != nil {
 		log.Printf("Wiederherstellung fehlgeschlagen (%s): %v", uid, err)
-		writeError(w, http.StatusInternalServerError, "Wiederherstellung fehlgeschlagen, es wurde nichts geändert: "+err.Error())
+		writeErrorMsg(w, http.StatusInternalServerError, newMsg("restore_failed", "Wiederherstellung fehlgeschlagen, es wurde nichts geändert: "+err.Error(), "detail", msgOf(err)))
 		return
 	}
 	log.Printf("Wiederherstellung abgeschlossen (%s): %v", uid, counts)

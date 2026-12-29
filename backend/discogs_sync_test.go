@@ -334,7 +334,7 @@ func TestSyncAbortDuringLoadChangesNothing(t *testing.T) {
 		f.failPage = 2
 	})
 	j := e.autoRun()
-	if j.Phase != "fehler" || !strings.Contains(j.Error, "nichts geändert") {
+	if j.Phase != "fehler" || (j.Error == nil || j.Error.Code != "sync_load_failed" || !strings.Contains(j.Error.Text, "nichts geändert")) {
 		t.Fatalf("erwartet Fehler, erhalten %+v", j)
 	}
 	compareSnapshots(t, "nach Abbruch", before, snapshot(t, e.pool, e.uid))
@@ -398,9 +398,9 @@ func TestSyncInitialMatchingDuplicatesAndLocalData(t *testing.T) {
 	p := j.Plan
 	reasons := map[string]string{}
 	for _, u := range p.Updates {
-		reasons[u.ItemID] = u.Match
+		reasons[u.ItemID] = u.Match.Code
 	}
-	if !strings.Contains(reasons[A], "einziges Exemplar") || !strings.Contains(reasons[B], "neuestes") || !strings.Contains(reasons[C], "Zustand und Notizen") {
+	if reasons[A] != "match_only_copy" || reasons[B] != "match_newest" || reasons[C] != "match_condition_notes" {
 		t.Errorf("Zuordnungsgründe: %v", reasons)
 	}
 	if len(p.Creates) != 3 || len(p.Issues) != 1 || p.Issues[0].ReleaseID != 400 || len(p.Issues[0].Instances) != 2 {
@@ -523,7 +523,7 @@ func TestLocalOnlyIsSuggestedNotAutoMatched(t *testing.T) {
 		f.instances = append(f.instances, fakeInstance(5001, 500, "X", "E", day(2025, 1, 1), "", "", ""))
 	})
 	j := e.autoRun()
-	if len(j.Plan.Issues) != 1 || !strings.Contains(j.Plan.Issues[0].Reason, "nicht bei Discogs") {
+	if len(j.Plan.Issues) != 1 || j.Plan.Issues[0].Reason.Code != "issue_flagged" {
 		t.Fatalf("Vorschlag erwartet: %+v", j.Plan.Issues)
 	}
 	if e.count(`SELECT COUNT(*) FROM collection_items WHERE user_id = $1 AND discogs_release_id = 500`, e.uid) != 1 {
@@ -581,8 +581,8 @@ func TestSyncDeleteRulesAndTrash(t *testing.T) {
 	// Sechs verschwinden auf einmal: nicht automatisch löschen
 	e.fake.set(func(f *fakeDiscogs) { f.instances = f.instances[6:] })
 	j := e.autoRun()
-	if j.Plan.DeleteBlocked == "" || e.linked() != 8 {
-		t.Fatalf("Schwelle greift nicht: %q, %d", j.Plan.DeleteBlocked, e.linked())
+	if j.Plan.DeleteBlocked == nil || j.Plan.DeleteBlocked.Code != "delete_blocked_many" || e.linked() != 8 {
+		t.Fatalf("Schwelle greift nicht: %v, %d", j.Plan.DeleteBlocked, e.linked())
 	}
 	// Nach Bestätigung
 	j = e.preview(syncModeSync)
@@ -1093,8 +1093,8 @@ func TestDiscardRefusedWhenDiscogsEmpty(t *testing.T) {
 	e.fake.set(func(f *fakeDiscogs) { f.instances = nil })
 	before := snapshot(t, e.pool, e.uid)
 	j := e.preview(syncModeDiscard)
-	if !strings.Contains(j.Plan.DeleteBlocked, "0 Exemplare") {
-		t.Fatalf("Vorschau erklärt die Sperre nicht: %q", j.Plan.DeleteBlocked)
+	if j.Plan.DeleteBlocked == nil || j.Plan.DeleteBlocked.Code != "discard_empty" {
+		t.Fatalf("Vorschau erklärt die Sperre nicht: %v", j.Plan.DeleteBlocked)
 	}
 	rec := e.apply(j, true, "VERWERFEN")
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "gesperrt") {

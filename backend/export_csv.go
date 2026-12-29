@@ -59,6 +59,7 @@ var csvTimeZone = mustLoadLocation("Europe/Berlin")
 
 // csvMeta: Namen der Discogs-Ordner und Felddefinitionen für die Spalten.
 type csvMeta struct {
+	Lang    string // "en": englische Spaltenköpfe, sonst deutsch
 	Folders map[int]string
 	Fields  []dcField
 }
@@ -94,6 +95,28 @@ func loadCSVMeta(ctx context.Context, db dbConn, uid string) (csvMeta, error) {
 	return m, rows.Err()
 }
 
+// csvHeaderEN: englische Spaltenköpfe (Export in der gewählten Sprache).
+// Die tägliche Sicherung bleibt deutsch. Jede deutsche Spalte braucht einen
+// Eintrag (Test TestCSVHeadersEnglish).
+var csvHeaderEN = map[string]string{
+	"Künstler": "Artist", "Künstler (Sortierung)": "Artist (sort)", "Titel": "Title", "Medium": "Medium",
+	"Anzahl Tonträger": "Number of discs", "Format": "Format", "Größe": "Size", "Drehzahl": "Speed",
+	"Jahr": "Year", "Erstveröffentlichung": "Original release", "Land": "Country", "Label": "Label",
+	"Katalognummer": "Catalogue number", "Matrix / Runout": "Matrix / runout", "Barcode": "Barcode",
+	"Genres": "Genres", "Stile": "Styles", "Formatdetails": "Format details", "Ausführung": "Edition",
+	"Tracklist": "Tracklist", "Discogs-Barcodes": "Discogs barcodes", "Discogs-Matrix": "Discogs matrix",
+	"Zustand Tonträger": "Media condition", "Zustand Hülle": "Sleeve condition", "Signiert": "Signed",
+	"Signiert von": "Signed by", "Standort": "Location", "Gruppen": "Groups", "Kaufpreis": "Purchase price",
+	"Kaufwährung": "Purchase currency", "Kaufdatum": "Purchase date", "Gekauft bei": "Bought from",
+	"Schätzwert": "Estimated value", "Wert niedrig": "Value low", "Wert Median": "Value median",
+	"Wert hoch": "Value high", "Wertwährung": "Value currency", "Gewinn / Verlust": "Profit / loss",
+	"Wert gesperrt": "Value locked", "Wiedergaben": "Plays", "Zuletzt gespielt": "Last played",
+	"Discogs-Release-ID": "Discogs release ID", "Discogs-Master-ID": "Discogs master ID",
+	"Discogs-URL": "Discogs URL", "Discogs-Instanz-ID": "Discogs instance ID", "Discogs-Ordner": "Discogs folder",
+	"Bewertung": "Rating", "Bei Discogs hinzugefügt": "Added at Discogs", "Discogs-Status": "Discogs status",
+	"Hinzugefügt am": "Added on", "Geändert am": "Changed on", "Notizen": "Notes", "Interne ID": "Internal ID",
+}
+
 func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 	num := func(f *float64) string {
 		if f == nil {
@@ -117,11 +140,18 @@ func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 		}
 		return strconv.FormatInt(*i, 10)
 	}
+	en := meta.Lang == "en"
+	pick := func(de, eng string) string {
+		if en {
+			return eng
+		}
+		return de
+	}
 	yesNo := func(b bool) string {
 		if b {
-			return "Ja"
+			return pick("Ja", "Yes")
 		}
-		return "Nein"
+		return pick("Nein", "No")
 	}
 	ts := func(t *time.Time) string {
 		if t == nil || t.IsZero() {
@@ -135,11 +165,17 @@ func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 		}
 		return *s
 	}
+	head := func(h string) string {
+		if e, ok := csvHeaderEN[h]; ok && en {
+			return e
+		}
+		return h
+	}
 	text := func(h string, f func(it *CollectionItem) string) csvColumn {
-		return csvColumn{header: h, text: true, value: f}
+		return csvColumn{header: head(h), text: true, value: f}
 	}
 	plain := func(h string, f func(it *CollectionItem) string) csvColumn {
-		return csvColumn{header: h, value: f}
+		return csvColumn{header: head(h), value: f}
 	}
 
 	base := []csvColumn{
@@ -241,13 +277,13 @@ func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 		plain("Discogs-Status", func(it *CollectionItem) string {
 			switch {
 			case it.DiscogsInstanceID != nil:
-				return "verknüpft"
+				return pick("verknüpft", "linked")
 			case it.DiscogsKeepLocal:
-				return "nur lokal"
+				return pick("nur lokal", "local only")
 			case it.DiscogsPendingSince != nil:
-				return "wartet auf Discogs"
+				return pick("wartet auf Discogs", "waiting for Discogs")
 			case it.DiscogsLocalOnlySince != nil:
-				return "nicht bei Discogs"
+				return pick("nicht bei Discogs", "not at Discogs")
 			}
 			return ""
 		}),

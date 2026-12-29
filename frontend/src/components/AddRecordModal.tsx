@@ -16,6 +16,7 @@ import {
   type ReleaseDetail,
   type Track,
 } from '../types'
+import { t } from '../i18n'
 import { BarcodeScanner } from './BarcodeScanner'
 import { ReleaseInspector } from './ReleaseInspector'
 
@@ -159,10 +160,10 @@ export function AddRecordModal({
         setLookupSource(res.source)
         setDiscogsHint(Boolean(res.discogs_hint))
         if (!res.results || res.results.length === 0) {
-          notify('No exact matches found — try a broader search or enter manually.')
+          notify(t('add.noMatches'))
         }
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'Search failed')
+        notify(err instanceof Error ? err.message : t('add.searchFailed'))
       } finally {
         setSearching(false)
       }
@@ -175,7 +176,7 @@ export function AddRecordModal({
       setScannerOpen(false)
       setBarcodeInput(code)
       setBarcode(code)
-      notify(`Scanned barcode: ${code}`)
+      notify(t('add.scanned', { code }))
       runSearch({ barcode: code })
     },
     [notify, runSearch]
@@ -243,7 +244,7 @@ export function AddRecordModal({
       }
       setTab('manual')
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not load release details')
+      notify(err instanceof Error ? err.message : t('record.pressingLoadFailed'))
     } finally {
       setLoadingDetail(false)
     }
@@ -259,7 +260,7 @@ export function AddRecordModal({
 
   async function saveCurrentRecord(andScanNext = false) {
     if (!artist.trim() || !title.trim()) {
-      notify('Artist and Title are required')
+      notify(t('srv.artist_title_required'))
       return
     }
     setSaving(true)
@@ -317,7 +318,7 @@ export function AddRecordModal({
         notes: notes.trim(),
       })
       onAdded(item)
-      notify(`Added "${item.title}" (${item.media_condition}/${item.sleeve_condition})`)
+      notify(t('add.added', { title: item.title, cond: `${item.media_condition}/${item.sleeve_condition}` }))
       if (andScanNext) {
         setPreviewDetail(null)
         setResults([])
@@ -334,7 +335,7 @@ export function AddRecordModal({
         onClose()
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to save record')
+      notify(err instanceof Error ? err.message : t('srv.record_update_failed'))
     } finally {
       setSaving(false)
     }
@@ -353,8 +354,8 @@ export function AddRecordModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Add Record</h2>
-          <button onClick={onClose} aria-label="Close">
+          <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>{t('add.title')}</h2>
+          <button onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -365,10 +366,10 @@ export function AddRecordModal({
               <ScanBarcode size={16} /> Barcode
             </button>
             <button type="button" className={`tab-btn ${tab === 'code' ? 'active' : ''}`} onClick={() => setTab('code')}>
-              <Search size={16} /> Search / Code
+              <Search size={16} /> {t('add.tab.search')}
             </button>
             <button type="button" className={`tab-btn ${tab === 'manual' ? 'active' : ''}`} onClick={() => setTab('manual')}>
-              <PenLine size={16} /> Details
+              <PenLine size={16} /> {t('add.tab.details')}
             </button>
           </div>
 
@@ -389,7 +390,7 @@ export function AddRecordModal({
                   }}
                 >
                   <div style={{ fontSize: '0.88rem' }}>
-                    <span style={{ color: 'var(--text-muted)' }}>Scanned: </span>
+                    <span style={{ color: 'var(--text-muted)' }}>{t('add.scannedLabel')} </span>
                     <strong>{barcodeInput}</strong>
                   </div>
                   <button
@@ -400,7 +401,7 @@ export function AddRecordModal({
                       setScannerOpen(true)
                     }}
                   >
-                    <ScanBarcode size={15} /> Scan Again
+                    <ScanBarcode size={15} /> {t('add.scanAgain')}
                   </button>
                 </div>
               )}
@@ -418,14 +419,14 @@ export function AddRecordModal({
                   <input
                     className="input"
                     style={{ paddingRight: barcodeInput ? 36 : undefined }}
-                    placeholder="Or type barcode digits (e.g. 5099902988016)"
+                    placeholder={t('add.barcodePlaceholder')}
                     value={barcodeInput}
                     onChange={(e) => setBarcodeInput(e.target.value)}
                   />
                   {barcodeInput && (
                     <button
                       type="button"
-                      aria-label="Clear barcode"
+                      aria-label={t('add.clearBarcode')}
                       onClick={() => setBarcodeInput('')}
                       style={{
                         position: 'absolute',
@@ -443,12 +444,12 @@ export function AddRecordModal({
                   )}
                 </div>
                 <button className="btn btn-primary" type="submit" disabled={searching || !barcodeInput.trim()}>
-                  <Search size={16} /> {searching ? '…' : 'Lookup'}
+                  <Search size={16} /> {searching ? '…' : t('add.lookup')}
                 </button>
               </form>
               {searching && (
                 <div style={{ textAlign: 'center', padding: '14px 0', color: 'var(--accent)', fontSize: '0.9rem' }}>
-                  Searching Discogs for {barcodeInput}…
+                  {t('add.searchingFor', { q: barcodeInput })}
                 </div>
               )}
             </div>
@@ -465,19 +466,19 @@ export function AddRecordModal({
               style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
             >
               <div className="field">
-                <label>Artist / Album / Label</label>
+                <label>{t('add.queryLabel')}</label>
                 <div style={{ position: 'relative' }}>
                   <input
                     className="input"
                     style={{ paddingRight: queryInput ? 36 : undefined }}
-                    placeholder="e.g. Violeta Vicci Be Human"
+                    placeholder={t('add.queryPlaceholder')}
                     value={queryInput}
                     onChange={(e) => setQueryInput(e.target.value)}
                   />
                   {queryInput && (
                     <button
                       type="button"
-                      aria-label="Clear search"
+                      aria-label={t('collection.clearSearch')}
                       onClick={() => setQueryInput('')}
                       style={{
                         position: 'absolute',
@@ -496,12 +497,12 @@ export function AddRecordModal({
                 </div>
               </div>
               <div className="field">
-                <label>Catalog # or Matrix / Runout Code (optional)</label>
+                <label>{t('add.catalogLabel')}</label>
                 <div style={{ position: 'relative' }}>
                   <input
                     className="input"
                     style={{ paddingRight: catnoInput ? 36 : undefined }}
-                    placeholder="e.g. SHVL 804, PCS 7088, A-1U"
+                    placeholder={t('add.catalogPlaceholder')}
                     autoCapitalize="characters"
                     autoCorrect="off"
                     spellCheck={false}
@@ -511,7 +512,7 @@ export function AddRecordModal({
                   {catnoInput && (
                     <button
                       type="button"
-                      aria-label="Clear catalog number"
+                      aria-label={t('add.clearCatalog')}
                       onClick={() => setCatnoInput('')}
                       style={{
                         position: 'absolute',
@@ -534,7 +535,7 @@ export function AddRecordModal({
                 type="submit"
                 disabled={searching || (!catnoInput.trim() && !queryInput.trim())}
               >
-                <Search size={16} /> {searching ? 'Searching Discogs…' : 'Search Discogs'}
+                <Search size={16} /> {searching ? t('add.searchingDiscogs') : t('add.searchDiscogs')}
               </button>
             </form>
           )}
@@ -560,7 +561,7 @@ export function AddRecordModal({
                         style={{ alignSelf: 'flex-start' }}
                         onClick={() => setPreviewDetail(null)}
                       >
-                        <ArrowLeft size={14} /> Back to {results.length} matches
+                        <ArrowLeft size={14} /> {t('add.backToMatches', { n: results.length })}
                       </button>
                     )}
 
@@ -579,7 +580,7 @@ export function AddRecordModal({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div>
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
-                          Media Condition {estimatedValue ? `· Est. ${formatMoney(parseFloat(estimatedValue), valueCurrency)}` : ''}
+                          {t('field.media_condition')} {estimatedValue ? `· ${t('add.est', { v: formatMoney(parseFloat(estimatedValue), valueCurrency) })}` : ''}
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {CONDITIONS.map((c) => (
@@ -598,7 +599,7 @@ export function AddRecordModal({
 
                       <div>
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
-                          Sleeve Condition
+                          {t('field.sleeve_condition')}
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {CONDITIONS.map((c) => (
@@ -622,7 +623,7 @@ export function AddRecordModal({
                             type="number"
                             step="0.01"
                             min="0"
-                            placeholder={`Price Paid (${currencySymbol(purchaseCurrency)})`}
+                            placeholder={t('record.f.pricePaid', { cur: currencySymbol(purchaseCurrency) })}
                             value={purchasePrice}
                             onChange={(e) => setPurchasePrice(e.target.value)}
                           />
@@ -633,13 +634,13 @@ export function AddRecordModal({
                             checked={isSigned}
                             onChange={(e) => setIsSigned(e.target.checked)}
                           />
-                          <span>Signed</span>
+                          <span>{t('filters.signed')}</span>
                         </label>
                       </div>
                       {customFolders.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                            Circles
+                            {t('filters.groups')}
                           </span>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {customFolders.map((f) => {
@@ -670,7 +671,7 @@ export function AddRecordModal({
                         disabled={saving}
                         onClick={() => saveCurrentRecord(false)}
                       >
-                        <Plus size={16} /> {saving ? 'Speichert …' : findOwnedCopies(existingItems, discogsReleaseId, discogsMasterId).same.length > 0 ? 'Weiteres Exemplar hinzufügen' : 'Speichern'}
+                        <Plus size={16} /> {saving ? t('common.saving') : findOwnedCopies(existingItems, discogsReleaseId, discogsMasterId).same.length > 0 ? t('add.addAnother') : t('common.save')}
                       </button>
                       <button
                         type="button"
@@ -678,7 +679,7 @@ export function AddRecordModal({
                         disabled={saving}
                         onClick={() => saveCurrentRecord(true)}
                       >
-                        <ScanBarcode size={16} /> Save &amp; Next
+                        <ScanBarcode size={16} /> {t('add.saveNext')}
                       </button>
                     </div>
 
@@ -688,7 +689,7 @@ export function AddRecordModal({
                         className="btn btn-secondary btn-sm"
                         onClick={() => setTab('manual')}
                       >
-                        <PenLine size={14} /> Edit Full Details
+                        <PenLine size={14} /> {t('add.editFull')}
                       </button>
                       <button
                         type="button"
@@ -701,7 +702,7 @@ export function AddRecordModal({
                           setScannerOpen(true)
                         }}
                       >
-                        Discard &amp; Scan Again
+                        {t('add.discardScan')}
                       </button>
                     </div>
                   </>
@@ -714,11 +715,11 @@ export function AddRecordModal({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  {loadingDetail ? 'Loading full pressing & tracklist…' : `${results.length} matches (${lookupSource})`}
+                  {loadingDetail ? t('add.loadingDetail') : t('add.matches', { n: results.length, source: lookupSource })}
                 </span>
                 {discogsHint && (
                   <span style={{ fontSize: '0.76rem', color: 'var(--accent)' }}>
-                    Connect Discogs in Settings for live valuations
+                    {t('add.connectForValues')}
                   </span>
                 )}
               </div>
@@ -751,12 +752,12 @@ export function AddRecordModal({
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.title}</span>
                         {exact.length > 0 && (
                           <span className="pl-badge pl-neg" style={{ flexShrink: 0, fontSize: '0.68rem' }}>
-                            Schon {exact.length}x da
+                            {t('add.alreadyN', { n: exact.length })}
                           </span>
                         )}
                         {exact.length === 0 && sameAlbum.length > 0 && (
                           <span className="pl-badge pl-pos" style={{ flexShrink: 0, fontSize: '0.68rem' }}>
-                            Other Pressing Owned
+                            {t('add.otherPressingOwned')}
                           </span>
                         )}
                       </div>
@@ -779,7 +780,7 @@ export function AddRecordModal({
                         )}
                         {r.community_have > 0 && (
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                            {r.community_have} have
+                            {t('record.have', { n: r.community_have })}
                           </span>
                         )}
                       </div>
@@ -801,10 +802,10 @@ export function AddRecordModal({
                     style={{ width: 72, height: 72, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
                   />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700 }}>{title || 'Untitled'}</div>
+                    <div style={{ fontWeight: 700 }}>{title || t('add.untitled')}</div>
                     <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>{artist}</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2 }}>
-                      {tracklist.length > 0 ? `${tracklist.length} tracks loaded` : 'Metadata ready'}
+                      {tracklist.length > 0 ? t('add.tracksLoaded', { n: tracklist.length }) : t('add.metadataReady')}
                     </div>
                   </div>
                 </div>
@@ -812,27 +813,27 @@ export function AddRecordModal({
 
               <div className="form-grid form-grid-2">
                 <div className="field">
-                  <label>Artist *</label>
+                  <label>{t('field.artist')} *</label>
                   <input className="input" required value={artist} onChange={(e) => setArtist(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label>Album Title *</label>
+                  <label>{t('add.albumTitle')} *</label>
                   <input className="input" required value={title} onChange={(e) => setTitle(e.target.value)} />
                 </div>
               </div>
 
               <div className="form-grid form-grid-3">
                 <div className="field">
-                  <label>Media Type</label>
+                  <label>{t('record.f.mediaType')}</label>
                   <select className="select" value={mediaType} onChange={(e) => setMediaType(e.target.value as MediaType)}>
-                    <option value="vinyl">Vinyl</option>
+                    <option value="vinyl">{t('mediaOne.vinyl')}</option>
                     <option value="cd">CD</option>
-                    <option value="cassette">Cassette / Tape</option>
-                    <option value="other">Other</option>
+                    <option value="cassette">{t('mediaOne.cassette')}</option>
+                    <option value="other">{t('mediaOne.other')}</option>
                   </select>
                 </div>
                 <div className="field">
-                  <label>Disc Count</label>
+                  <label>{t('field.disc_count')}</label>
                   <input
                     className="input"
                     type="number"
@@ -843,7 +844,7 @@ export function AddRecordModal({
                   />
                 </div>
                 <div className="field">
-                  <label>Format / Type</label>
+                  <label>{t('record.f.formatType')}</label>
                   <select
                     className="select"
                     value={releaseFormat}
@@ -856,11 +857,11 @@ export function AddRecordModal({
                       }
                     }}
                   >
-                    <option value="">Unspecified</option>
+                    <option value="">{t('record.unspecified')}</option>
                     <option value="LP">LP</option>
                     <option value="EP">EP</option>
-                    <option value="Single">Single</option>
-                    <option value="Box Set">Box Set</option>
+                    <option value="Single">{t('fmt.single')}</option>
+                    <option value="Box Set">{t('fmt.boxset')}</option>
                     <option value="Mini-Album">Mini-Album</option>
                     <option value="Album">Album</option>
                   </select>
@@ -870,7 +871,7 @@ export function AddRecordModal({
               {mediaType === 'vinyl' && (
                 <div className="form-grid form-grid-2">
                   <div className="field">
-                    <label>Vinyl Size</label>
+                    <label>{t('field.vinyl_size')}</label>
                     <select
                       className="select"
                       value={vinylSize}
@@ -880,16 +881,16 @@ export function AddRecordModal({
                         if (val === '7"' && !rpm) setRpm('45')
                       }}
                     >
-                      <option value="">Unspecified</option>
+                      <option value="">{t('record.unspecified')}</option>
                       <option value='12"'>12&quot;</option>
                       <option value='10"'>10&quot;</option>
                       <option value='7"'>7&quot;</option>
                     </select>
                   </div>
                   <div className="field">
-                    <label>Speed (RPM)</label>
+                    <label>{t('record.f.speed')}</label>
                     <select className="select" value={rpm} onChange={(e) => setRpm(e.target.value)}>
-                      <option value="">Unspecified</option>
+                      <option value="">{t('record.unspecified')}</option>
                       <option value="33">33 ⅓ RPM</option>
                       <option value="45">45 RPM</option>
                       <option value="78">78 RPM</option>
@@ -900,7 +901,7 @@ export function AddRecordModal({
 
               <div className="form-grid form-grid-2">
                 <div className="field">
-                  <label>Release Year</label>
+                  <label>{t('add.releaseYear')}</label>
                   <input
                     className="input"
                     type="number"
@@ -912,18 +913,18 @@ export function AddRecordModal({
                   />
                 </div>
                 <div className="field">
-                  <label>Country</label>
-                  <input className="input" placeholder="UK" value={country} onChange={(e) => setCountry(e.target.value)} />
+                  <label>{t('add.country')}</label>
+                  <input className="input" placeholder={t('add.countryPlaceholder')} value={country} onChange={(e) => setCountry(e.target.value)} />
                 </div>
               </div>
 
               <div className="form-grid form-grid-3">
                 <div className="field">
-                  <label>Label</label>
+                  <label>{t('field.label')}</label>
                   <input className="input" placeholder="Harvest" value={label} onChange={(e) => setLabel(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label>Catalog #</label>
+                  <label>{t('field.catalog_number')}</label>
                   <input
                     className="input"
                     placeholder="SHVL 804"
@@ -935,7 +936,7 @@ export function AddRecordModal({
                   />
                 </div>
                 <div className="field">
-                  <label>Matrix / Runout</label>
+                  <label>{t('record.f.matrixLabel')}</label>
                   <input
                     className="input"
                     placeholder="SHVL 804 A-2"
@@ -950,18 +951,18 @@ export function AddRecordModal({
 
               <div className="form-grid form-grid-2">
                 <div className="field">
-                  <label>Barcode</label>
+                  <label>{t('record.f.barcodeLabel')}</label>
                   <input className="input" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label>Format / Pressing Details</label>
-                  <input className="input" placeholder="LP, 180g, Gatefold" value={formatDetails} onChange={(e) => setFormatDetails(e.target.value)} />
+                  <label>{t('add.formatDetails')}</label>
+                  <input className="input" placeholder={t('add.formatDetailsPlaceholder')} value={formatDetails} onChange={(e) => setFormatDetails(e.target.value)} />
                 </div>
               </div>
 
               <div className="form-grid form-grid-2">
                 <div className="field">
-                  <label>Media Condition</label>
+                  <label>{t('field.media_condition')}</label>
                   <select className="select" value={mediaCondition} onChange={(e) => handleConditionChange(e.target.value)}>
                     {CONDITIONS.map((c) => (
                       <option key={c} value={c}>
@@ -972,7 +973,7 @@ export function AddRecordModal({
                   </select>
                 </div>
                 <div className="field">
-                  <label>Sleeve Condition</label>
+                  <label>{t('field.sleeve_condition')}</label>
                   <select className="select" value={sleeveCondition} onChange={(e) => setSleeveCondition(e.target.value)}>
                     {CONDITIONS.map((c) => (
                       <option key={c} value={c}>
@@ -985,7 +986,7 @@ export function AddRecordModal({
 
               <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Purchase Price &amp; Valuation</span>
+                  <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>{t('add.purchaseValue')}</span>
                   {previewPL !== null && (
                     <span className={`pl-badge ${previewPL >= 0 ? 'pl-pos' : 'pl-neg'}`}>
                       {previewPL >= 0 ? '+' : ''}
@@ -995,7 +996,7 @@ export function AddRecordModal({
                 </div>
                 <div className="form-grid form-grid-3">
                   <div className="field">
-                    <label>Price Paid ({currencySymbol(purchaseCurrency)})</label>
+                    <label>{t('record.f.pricePaid', { cur: currencySymbol(purchaseCurrency) })}</label>
                     <input
                       className="input"
                       type="number"
@@ -1007,13 +1008,13 @@ export function AddRecordModal({
                     />
                   </div>
                   <div className="field">
-                    <label>Est. Value ({currencySymbol(valueCurrency)})</label>
+                    <label>{t('record.f.estValue', { cur: currencySymbol(valueCurrency) })}</label>
                     <input
                       className="input"
                       type="number"
                       step="0.01"
                       min="0"
-                      placeholder="Auto from Discogs"
+                      placeholder={t('add.autoFromDiscogs')}
                       value={estimatedValue}
                       onChange={(e) => {
                         setEstimatedValue(e.target.value)
@@ -1023,15 +1024,15 @@ export function AddRecordModal({
                     />
                   </div>
                   <div className="field">
-                    <label>Purchase Date</label>
+                    <label>{t('add.purchaseDate')}</label>
                     <input className="input" type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
                   </div>
                 </div>
                 <div className="field">
-                  <label>Bought From (optional)</label>
+                  <label>{t('add.boughtFromOpt')}</label>
                   <input
                     className="input"
-                    placeholder="e.g. Rough Trade, Discogs, Car Boot"
+                    placeholder={t('add.boughtFromPlaceholder')}
                     value={purchaseSource}
                     onChange={(e) => setPurchaseSource(e.target.value)}
                   />
@@ -1042,7 +1043,7 @@ export function AddRecordModal({
                     checked={lockValue}
                     onChange={(e) => setLockValue(e.target.checked)}
                   />
-                  <span>Lock custom value (don&apos;t overwrite on Discogs sync)</span>
+                  <span>{t('record.lockValue')}</span>
                 </label>
               </div>
 
@@ -1053,14 +1054,14 @@ export function AddRecordModal({
                     checked={isSigned}
                     onChange={(e) => setIsSigned(e.target.checked)}
                   />
-                  <span style={{ fontWeight: 600 }}>Signed / Autographed by Artist</span>
+                  <span style={{ fontWeight: 600 }}>{t('record.signedByArtist')}</span>
                 </label>
                 {isSigned && (
                   <div className="field">
-                    <label>Signed By / Details (optional)</label>
+                    <label>{t('add.signedByOpt')}</label>
                     <input
                       className="input"
-                      placeholder="e.g. Full band on front sleeve, Official Signed Edition"
+                      placeholder={t('record.signedByPlaceholder')}
                       value={signedBy}
                       onChange={(e) => setSignedBy(e.target.value)}
                     />
@@ -1070,7 +1071,7 @@ export function AddRecordModal({
 
               {customFolders.length > 0 && (
                 <div className="field">
-                  <label>Circles</label>
+                  <label>{t('filters.groups')}</label>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {customFolders.map((f) => {
                       const active = selectedFolders.includes(f)
@@ -1091,18 +1092,18 @@ export function AddRecordModal({
               )}
 
               <div className="field">
-                <label>Notes</label>
-                <textarea className="textarea" placeholder="Pressing notes, inserts, obi strip…" value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <label>{t('field.notes')}</label>
+                <textarea className="textarea" placeholder={t('add.notesPlaceholder')} value={notes} onChange={(e) => setNotes(e.target.value)} />
               </div>
 
               <DuplicateHint existing={existingItems} releaseId={discogsReleaseId} masterId={discogsMasterId} />
               <LocalSaveNotice writeMode={writeMode} keepLocal={keepLocal} onKeepLocal={setKeepLocal} hasRelease={Boolean(discogsReleaseId)} />
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
                 <button className="btn btn-secondary" type="button" onClick={onClose}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button className="btn btn-primary" type="submit" disabled={saving}>
-                  {saving ? 'Saving…' : 'Add to Vault'}
+                  {saving ? t('common.saving') : t('add.addToCollection')}
                 </button>
               </div>
             </form>

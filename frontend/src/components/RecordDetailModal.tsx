@@ -17,6 +17,8 @@ import {
   type Playlist,
   type ReleaseDetail,
 } from '../types'
+import { fmtDate, fmtNumber, t, tp } from '../i18n'
+import { tn } from '../i18n/rich'
 import { PhotoCropModal } from './PhotoCropModal'
 import { CameraCaptureModal } from './CameraCaptureModal'
 import { DiscogsListingModal } from './DiscogsListingModal'
@@ -88,7 +90,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null)
   const [pendingIsSignature, setPendingIsSignature] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
-  const [photoCaption, setPhotoCaption] = useState(item.is_signed ? 'Signed sleeve' : '')
+  const [photoCaption, setPhotoCaption] = useState(item.is_signed ? t('photo.signedSleeve') : '')
   const [lightboxPhoto, setLightboxPhoto] = useState<ItemPhoto | null>(null)
   const [editingPhotoNote, setEditingPhotoNote] = useState(false)
   const [lightboxNoteDraft, setLightboxNoteDraft] = useState('')
@@ -119,7 +121,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       const d = await api.lookupDiscogsRelease(item.discogs_release_id)
       setPressingDetail(d)
     } catch (err) {
-      setPressingError(err instanceof Error ? err.message : 'Could not load pressing details from Discogs')
+      setPressingError(err instanceof Error ? err.message : t('record.pressingLoadFailed'))
     } finally {
       setLoadingPressing(false)
     }
@@ -149,9 +151,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       setPendingPhotoFile(null)
       setPendingIsSignature(false)
       setPhotoCaption('')
-      notify(created.is_signature ? 'Signature photo saved' : 'Photo saved')
+      notify(created.is_signature ? t('photo.signatureSaved') : t('photo.saved'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Photo upload failed')
+      notify(err instanceof Error ? err.message : t('photo.uploadFailed'))
     }
   }
 
@@ -164,9 +166,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       setPhotos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
       setLightboxPhoto(updated)
       setEditingPhotoNote(false)
-      notify('Photo note saved')
+      notify(t('photo.noteSaved'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not save photo note')
+      notify(err instanceof Error ? err.message : t('srv.photo_save_failed'))
     } finally {
       setSavingPhotoNote(false)
     }
@@ -177,9 +179,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       const updated = await api.updatePhoto(photo.id, { is_signature: !photo.is_signature })
       setPhotos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
       setLightboxPhoto(updated)
-      notify(updated.is_signature ? 'Marked as signature photo' : 'Removed signature flag')
+      notify(updated.is_signature ? t('photo.markedSignature') : t('photo.unmarkedSignature'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update photo')
+      notify(err instanceof Error ? err.message : t('srv.photo_save_failed'))
     }
   }
 
@@ -188,9 +190,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       await api.deletePhoto(photoId)
       setPhotos((prev) => prev.filter((p) => p.id !== photoId))
       if (lightboxPhoto?.id === photoId) setLightboxPhoto(null)
-      notify('Photo deleted')
+      notify(t('photo.deleted'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not delete photo')
+      notify(err instanceof Error ? err.message : t('srv.photo_delete_failed'))
     }
   }
 
@@ -268,9 +270,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         discogs_keep_local: status === 'local',
         discogs_local_only_since: status === 'pending' ? undefined : item.discogs_local_only_since,
       })
-      notify(status === 'pending' ? 'Wartet jetzt auf Discogs' : 'Dauerhaft nur lokal')
+      notify(status === 'pending' ? t('record.nowPending') : t('record.nowKeepLocal'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Status nicht geändert')
+      notify(err instanceof Error ? err.message : t('record.statusFailed'))
     } finally {
       setStatusBusy(false)
     }
@@ -324,9 +326,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
     try {
       const updated = await api.logSpin(item.id, side, undo)
       onUpdated(updated)
-      notify(undo ? 'Spin removed' : side ? `Logged spin (${side})` : 'Logged spin!')
+      notify(undo ? t('spin.removed') : side ? t('spin.loggedSide', { side }) : t('spin.logged'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not log spin')
+      notify(err instanceof Error ? err.message : t('srv.spin_failed'))
     } finally {
       setLoggingSpin(false)
     }
@@ -342,7 +344,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       onUpdated(updated)
     } catch (err) {
       setFolders(current)
-      notify(err instanceof Error ? err.message : 'Could not update circles')
+      notify(err instanceof Error ? err.message : t('srv.categories_save_failed'))
     } finally {
       setSavingFolder(false)
     }
@@ -356,9 +358,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       if (updated.estimated_value !== undefined) {
         setEstimatedValue(String(updated.estimated_value))
       }
-      notify('Valuation updated from Discogs')
+      notify(t('record.valueRefreshed'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Valuation refresh failed')
+      notify(err instanceof Error ? err.message : t('record.valueRefreshFailed'))
     } finally {
       setRefreshing(false)
     }
@@ -377,7 +379,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       )
       setSwitchResults((res.results || []).filter((r) => r.source === 'discogs' && r.discogs_release_id))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Discogs search failed')
+      notify(err instanceof Error ? err.message : t('record.searchFailed'))
     } finally {
       setSwitchSearching(false)
     }
@@ -399,7 +401,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       const detail = await api.lookupDiscogsRelease(r.discogs_release_id)
       setSwitchDetail(detail)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not load pressing details')
+      notify(err instanceof Error ? err.message : t('record.pressingLoadFailed'))
     } finally {
       setSwitchLoadingDetail(false)
     }
@@ -431,9 +433,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       }
       setSwitching(false)
       setSwitchDetail(null)
-      notify('Pressing switched! Your notes, condition & photos were kept.')
+      notify(t('record.pressingSwitched'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not switch pressing')
+      notify(err instanceof Error ? err.message : t('srv.pressing_switch_failed'))
     } finally {
       setSwitchSaving(false)
     }
@@ -497,9 +499,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       }
       onUpdated(finalItem)
       setEditing(false)
-      notify(refreshedVal ? 'Record updated & valuation refreshed' : 'Record updated')
+      notify(refreshedVal ? t('record.savedRefreshed') : t('record.saved'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Update failed')
+      notify(err instanceof Error ? err.message : t('settings.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -509,10 +511,10 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
     try {
       await api.deleteItem(item.id)
       onDeleted(item.id)
-      notify('In den Papierkorb gelegt (30 Tage, wiederherstellbar in den Einstellungen)')
+      notify(t('record.trashed'))
       onClose()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Delete failed')
+      notify(err instanceof Error ? err.message : t('srv.record_delete_failed'))
     }
   }
 
@@ -532,7 +534,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 type="button"
                 className="pill active"
                 onClick={() => setContentsOpen((o) => !o)}
-                title="View included albums / discs"
+                title={t('record.sectionsTitle')}
                 style={{ padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, flexShrink: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
               >
                 {formatBadge(item)} <span style={{ fontSize: '0.68rem', opacity: 0.85 }}>{contentsOpen ? '▴' : '▾'}</span>
@@ -548,7 +550,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               return (
                 <span
                   className="pill"
-                  title={`Playback speed: ${rpmInfo.label}`}
+                  title={t('record.speedTitle', { speed: rpmInfo.label })}
                   style={{
                     padding: '4px 10px',
                     fontSize: '0.74rem',
@@ -573,7 +575,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
             })()}
             {switching || editing ? (
               <h2 style={{ fontSize: '1.05rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginLeft: 4 }}>
-                {switching ? 'Switch Pressing' : 'Edit Record'}
+                {switching ? t('record.switchPressing') : t('record.edit')}
               </h2>
             ) : (
               (() => {
@@ -592,10 +594,10 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   <>
                     <span className="pill-divider" style={{ height: 18, margin: '0 2px' }} />
                     <span className="pill" style={{ padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, flexShrink: 0, ...gradeStyle(item.media_condition) }}>
-                      Media: {item.media_condition || '—'}
+                      {t('sync.cond.media', { v: item.media_condition || '—' })}
                     </span>
                     <span className="pill" style={{ padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, flexShrink: 0, ...gradeStyle(item.sleeve_condition) }}>
-                      Sleeve: {item.sleeve_condition || '—'}
+                      {t('sync.cond.sleeve', { v: item.sleeve_condition || '—' })}
                     </span>
                     {(item.is_signed || item.lock_value || (item.folders && item.folders.length > 0)) && (
                       <span className="pill-divider" style={{ height: 18, margin: '0 2px' }} />
@@ -606,7 +608,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           type="button"
                           className="pill"
                           onClick={() => setLightboxPhoto(signaturePhotos[0])}
-                          title="Tap to view signature photo"
+                          title={t('record.viewSignature')}
                           style={{
                             padding: '4px 10px',
                             fontSize: '0.74rem',
@@ -621,7 +623,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                             color: '#fcd34d',
                           }}
                         >
-                          <PenTool size={11} /> Signed{item.signed_by ? `: ${item.signed_by}` : ''}
+                          <PenTool size={11} /> {t('filters.signed')}{item.signed_by ? `: ${item.signed_by}` : ''}
                           <Camera size={11} style={{ marginLeft: 2, opacity: 0.85 }} />
                         </button>
                       ) : (
@@ -640,14 +642,14 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                             color: '#fcd34d',
                           }}
                         >
-                          <PenTool size={11} /> Signed{item.signed_by ? `: ${item.signed_by}` : ''}
+                          <PenTool size={11} /> {t('filters.signed')}{item.signed_by ? `: ${item.signed_by}` : ''}
                         </span>
                       )
                     )}
                     {item.lock_value && (
                       <span
                         className="pill"
-                        title="Custom value locked from Discogs sync"
+                        title={t('record.lockedTitle')}
                         style={{
                           padding: '4px 10px',
                           fontSize: '0.74rem',
@@ -658,7 +660,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           gap: 4,
                         }}
                       >
-                        <Lock size={11} /> Locked
+                        <Lock size={11} /> {t('record.locked')}
                       </span>
                     )}
                     {(item.is_signed || item.lock_value) && (item.folders && item.folders.length > 0) && (
@@ -669,7 +671,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         key={`c-${f}`}
                         type="button"
                         className="pill"
-                        title={`Filter Vault by Circle: ${f}`}
+                        title={t('record.filterBy', { v: f })}
                         onClick={() => onQuickFilter?.({ circle: f })}
                         style={{
                           padding: '4px 10px',
@@ -693,7 +695,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               })()
             )}
           </div>
-          <button onClick={onClose} aria-label="Close">
+          <button onClick={onClose} aria-label={t('common.close')}>
             <X size={20} />
           </button>
         </div>
@@ -712,12 +714,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ fontSize: '0.74rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--accent)' }}>
-                {item.release_format === 'Box Set' ? 'Box Set Contents' : 'Included Sections'}
+                {item.release_format === 'Box Set' ? t('record.boxContents') : t('record.sections')}
               </span>
               <button
                 type="button"
                 onClick={() => setContentsOpen(false)}
-                aria-label="Close contents"
+                aria-label={t('common.close')}
                 style={{ color: 'var(--text-muted)', padding: 2 }}
               >
                 <X size={14} />
@@ -756,11 +758,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: !switchDetail ? 1 : undefined, minHeight: 0 }}>
               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', background: 'var(--bg-input)', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div>
-                  Pick the exact Discogs pressing below. Your <strong>condition, price paid, notes, signed info, and photos</strong> will all be kept.
+                  {t('record.switchIntro')}
                 </div>
                 {item.discogs_release_id ? (
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span>Current pressing:</span>
+                    <span>{t('record.currentPressing')}</span>
                     <span style={{ color: 'var(--accent)', fontWeight: 700, fontFamily: 'monospace' }}>#{item.discogs_release_id}</span>
                     <span>
                       {[item.release_year, item.country, item.label, item.catalog_number, item.format_details].filter(Boolean).join(' · ')}
@@ -780,27 +782,27 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   >
                     <input
                       className="input"
-                      placeholder="Catalog #, artist, or album title…"
+                      placeholder={t('record.switchSearchPlaceholder')}
                       value={switchQuery}
                       onChange={(e) => setSwitchQuery(e.target.value)}
                       style={{ flex: 1 }}
                     />
                     <button type="submit" className="btn btn-primary btn-sm" disabled={switchSearching}>
-                      <Search size={15} /> {switchSearching ? 'Searching…' : 'Search'}
+                      <Search size={15} /> {switchSearching ? t('record.searching') : t('common.search')}
                     </button>
                   </form>
 
                   {switchLoadingDetail ? (
                     <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                      Loading pressing details & runout codes…
+                      {t('record.loadingPressing')}
                     </div>
                   ) : switchSearching ? (
                     <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                      Searching Discogs pressings…
+                      {t('record.searchingPressings')}
                     </div>
                   ) : switchResults.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
-                      No Discogs pressings found. Try searching by artist & title or catalog number.
+                      {t('record.noPressings')}
                     </div>
                   ) : (
                     (() => {
@@ -847,7 +849,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       return (
                         <div className="detail-tab-pane" style={{ gap: 8 }}>
                           <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>
-                            {finalList.length} edition{finalList.length === 1 ? '' : 's'} shown (current pinned first, pressing notes prioritised)
+                            {tp('record.editionsShown', finalList.length)}
                           </div>
                           {finalList.map((r) => {
                             const isCurrent = Boolean(item.discogs_release_id && r.discogs_release_id === item.discogs_release_id)
@@ -882,7 +884,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                                       <span style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text)' }}>{r.title}</span>
                                       {isCurrent && (
                                         <span className="pl-badge" style={{ background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: '0.68rem' }}>
-                                          Current
+                                          {t('record.current')}
                                         </span>
                                       )}
                                     </div>
@@ -906,7 +908,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                                     )}
                                     {r.community_have !== undefined && r.community_have > 0 && (
                                       <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
-                                        · {r.community_have.toLocaleString()} have
+                                        · {t('record.have', { n: fmtNumber(r.community_have) })}
                                       </span>
                                     )}
                                   </div>
@@ -936,7 +938,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   onClick={() => {
                     if (item.cover_url || item.thumb_url) setCoverZoomOpen(true)
                   }}
-                  title={item.cover_url || item.thumb_url ? 'Tap to enlarge cover' : undefined}
+                  title={item.cover_url || item.thumb_url ? t('record.enlargeCover') : undefined}
                   style={{
                     borderRadius: 12,
                     overflow: 'hidden',
@@ -966,7 +968,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       type="button"
                       className={onQuickFilter ? 'filter-link' : undefined}
                       onClick={() => onQuickFilter?.({ q: `artist:${item.artist}` })}
-                      title={onQuickFilter ? `Show all records by ${item.artist}` : undefined}
+                      title={onQuickFilter ? t('record.showByArtist', { v: item.artist }) : undefined}
                       style={{ fontSize: '1rem', color: 'var(--accent)', fontWeight: 600, textAlign: 'left', padding: 0 }}
                     >
                       {item.artist}
@@ -991,7 +993,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                               type="button"
                               className="filter-link"
                               onClick={() => onQuickFilter({ q: `label:${item.label}` })}
-                              title={`Show all records on ${item.label}`}
+                              title={t('record.showByLabel', { v: item.label })}
                               style={{ color: 'var(--text)', fontWeight: 500, fontSize: 'inherit', padding: 0 }}
                             >
                               {item.label}
@@ -1020,7 +1022,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           key={`g-${g}`}
                           type="button"
                           className="pl-badge"
-                          title={onQuickFilter ? `Filter Vault by ${g}` : undefined}
+                          title={onQuickFilter ? t('record.filterBy', { v: g }) : undefined}
                           onClick={() => onQuickFilter?.({ genre: g })}
                           style={{
                             background: 'var(--accent-soft)',
@@ -1036,7 +1038,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           key={`s-${s}`}
                           type="button"
                           className="pl-badge pl-neutral"
-                          title={onQuickFilter ? `Filter Vault by ${s}` : undefined}
+                          title={onQuickFilter ? t('record.filterBy', { v: s }) : undefined}
                           onClick={() => onQuickFilter?.({ genre: s })}
                           style={{ cursor: onQuickFilter ? 'pointer' : 'default' }}
                         >
@@ -1056,7 +1058,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       rel="noreferrer"
                       className="btn btn-secondary btn-sm"
                       style={{ color: 'var(--accent)', borderColor: 'rgba(245, 158, 11, 0.45)', padding: '5px 10px', justifyContent: 'center' }}
-                      title="Open release on Discogs"
+                      title={t('record.openDiscogs')}
                     >
                       Discogs <ExternalLink size={13} />
                     </a>
@@ -1073,21 +1075,21 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       }
                     }}
                     style={{ padding: '5px 10px', justifyContent: 'center' }}
-                    title={item.last_played_at ? `Last spun: ${new Date(item.last_played_at).toLocaleDateString()}` : 'Log a play'}
+                    title={item.last_played_at ? t('spin.last', { v: fmtDate(item.last_played_at) }) : t('spin.log')}
                   >
-                    <Disc3 size={14} /> {loggingSpin ? 'Logging…' : 'Log Spin'}
+                    <Disc3 size={14} /> {loggingSpin ? t('spin.logging') : t('spin.log')}
                   </button>
                   <div className="detail-hero-spin-meta" style={{ fontSize: '0.74rem', color: item.play_count > 0 ? 'var(--text-muted)' : 'var(--text-dim)' }}>
                     {item.play_count > 0 ? (
                       <>
-                        Spun <strong style={{ color: 'var(--text)' }}>{item.play_count}×</strong>
+                        {t('spin.count')} <strong style={{ color: 'var(--text)' }}>{item.play_count}×</strong>
                       </>
                     ) : (
-                      'Never spun'
+                      t('filters.neverSpun')
                     )}
                     {item.last_played_side && (
                       <div
-                        title={`Last spun: ${item.last_played_side}`}
+                        title={t('spin.last', { v: item.last_played_side })}
                         style={{
                           fontSize: '0.68rem',
                           color: 'var(--accent)',
@@ -1119,12 +1121,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <span style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--accent)' }}>
-                      Which album did you spin?
+                      {t('spin.which')}
                     </span>
                     <button
                       type="button"
                       onClick={() => setSpinPickerOpen(false)}
-                      aria-label="Close spin picker"
+                      aria-label={t('common.close')}
                       style={{ color: 'var(--text-muted)', padding: 2 }}
                     >
                       <X size={15} />
@@ -1166,7 +1168,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         await handleLogSpin('')
                       }}
                     >
-                      Whole Box
+                      {t('spin.wholeBox')}
                     </button>
                   </div>
                 </div>
@@ -1179,14 +1181,14 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   className={`tab-btn ${detailTab === 'overview' ? 'active' : ''}`}
                   onClick={() => setDetailTab('overview')}
                 >
-                  Overview
+                  {t('record.tab.overview')}
                 </button>
                 <button
                   type="button"
                   className={`tab-btn ${detailTab === 'tracks' ? 'active' : ''}`}
                   onClick={() => setDetailTab('tracks')}
                 >
-                  Tracks
+                  {t('record.tab.tracks')}
                   {(item.tracklist?.length || 0) > 0 && (
                     <span style={{ opacity: 0.72, fontSize: '0.8em' }}>({item.tracklist.length})</span>
                   )}
@@ -1197,7 +1199,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     className={`tab-btn ${detailTab === 'pressing' ? 'active' : ''}`}
                     onClick={openPressingTab}
                   >
-                    Pressing
+                    {t('record.tab.pressing')}
                   </button>
                 )}
                 <button
@@ -1205,7 +1207,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   className={`tab-btn ${detailTab === 'photos' ? 'active' : ''}`}
                   onClick={() => setDetailTab('photos')}
                 >
-                  Photos
+                  {t('record.tab.photos')}
                   {photos.length > 0 && (
                     <span style={{ opacity: 0.72, fontSize: '0.8em' }}>({photos.length})</span>
                   )}
@@ -1215,7 +1217,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   className={`tab-btn ${detailTab === 'listen' ? 'active' : ''}`}
                   onClick={() => setDetailTab('listen')}
                 >
-                  Listen
+                  {t('record.tab.listen')}
                 </button>
               </div>
 
@@ -1223,26 +1225,27 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               {detailTab === 'overview' && (
                 <>
               {/* Financial & P/L Card */}
-              <div className="card" style={{ background: 'var(--bg-input)', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, textAlign: 'center' }}>
+              <div className="card" style={{ background: 'var(--bg-input)', display: 'grid', gridTemplateColumns: features.profitLoss ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)', gap: 10, textAlign: 'center' }}>
                 <div>
-                  <div className="stat-label">Paid</div>
+                  <div className="stat-label">{t('record.paidLabel')}</div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>
                     {formatMoney(item.purchase_price, item.purchase_currency)}
                   </div>
                 </div>
                 <div>
-                  <div className="stat-label">Est. Value {item.lock_value ? '(Custom)' : ''}</div>
+                  <div className="stat-label">{t('record.estValue')} {item.lock_value ? t('record.custom') : ''}</div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--accent)' }}>
                     {formatMoney(item.estimated_value, item.value_currency)}
                   </div>
                   {item.lock_value && item.value_median !== undefined && item.value_median !== null && (
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                      Discogs unsigned: {formatMoney(item.value_median, item.value_currency)}
+                      {t('record.discogsUnsigned', { v: formatMoney(item.value_median, item.value_currency) })}
                     </div>
                   )}
                 </div>
+                {features.profitLoss && (
                 <div>
-                  <div className="stat-label">Profit / Loss</div>
+                  <div className="stat-label">{t('record.profitLoss')}</div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 700, color: item.profit_loss === undefined ? 'var(--text-dim)' : plPos ? 'var(--green)' : '#f87171' }}>
                     {item.profit_loss !== undefined ? (
                       <>
@@ -1259,11 +1262,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     )}
                   </div>
                 </div>
+                )}
               </div>
 
               {/* Discogs Market Price Scale & Demand (Detail view only) */}
               {(() => {
-                const demand = getDemandInfo(item.community_want, item.community_have)
+                const demand = features.demand ? getDemandInfo(item.community_want, item.community_have) : null
                 const hasScale =
                   item.value_low !== undefined ||
                   item.value_median !== undefined ||
@@ -1273,12 +1277,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     <span style={{ textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                      Discogs Market Scale
+                      {t('record.marketScale')}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       {demand && (
                         <span
-                          title={`Discogs Demand: ${demand.label} (${demand.want.toLocaleString()} want / ${demand.have.toLocaleString()} have)`}
+                          title={`${demand.label} (${demand.want}W · ${demand.have}H)`}
                           style={{
                             background: demand.bg,
                             border: `1px solid ${demand.border}`,
@@ -1305,7 +1309,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           rel="noreferrer"
                           style={{ fontSize: '0.74rem' }}
                         >
-                          Enable Seller Settings for full scale ↗
+                          {t('record.sellerSettingsLink')}
                         </a>
                       )}
                     </div>
@@ -1313,19 +1317,19 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
                     <div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Low</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>{t('record.low')}</div>
                       <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
                         {formatMoney(item.value_low, item.value_currency)}
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Median (VG+)</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>{t('record.median')}</div>
                       <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--accent)' }}>
                         {formatMoney(item.value_median, item.value_currency)}
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>High (Mint)</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>{t('record.high')}</div>
                       <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--green)' }}>
                         {formatMoney(item.value_high, item.value_currency)}
                       </div>
@@ -1338,7 +1342,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     item.estimated_value !== undefined && (
                       <div style={{ position: 'relative', height: 8, borderRadius: 999, background: 'linear-gradient(90deg, #6b7280 0%, #f59e0b 50%, #10b981 100%)', marginTop: 2 }}>
                         <div
-                          title={`Your copy: ${formatMoney(item.estimated_value, item.value_currency)}`}
+                          title={t('record.yourCopy', { v: formatMoney(item.estimated_value, item.value_currency) })}
                           style={{
                             position: 'absolute',
                             top: '50%',
@@ -1363,9 +1367,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700, color: 'var(--accent)' }}>
-                      {item.release_format === 'Box Set' ? 'Box Set Contents' : 'Included Sections'}
+                      {item.release_format === 'Box Set' ? t('record.boxContents') : t('record.sections')}
                     </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Tap to jump to tracks</span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{t('record.jumpToTracks')}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {sectionSummaries.map((s, idx) => {
@@ -1399,7 +1403,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 return (
                   <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <ListMusic size={14} color="#f59e0b" /> Album Playlists
+                      <ListMusic size={14} color="#f59e0b" /> {t('record.playlists')}
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {manualPlaylists.map((pl) => {
@@ -1416,9 +1420,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                                   ? await api.removePlaylistItem(pl.id, item.id)
                                   : await api.addPlaylistItem(pl.id, item.id)
                                 onPlaylistUpdated?.(updated)
-                                notify(inPl ? `Removed from "${pl.name}"` : `Added to "${pl.name}"`)
+                                notify(inPl ? t('record.removedFrom', { name: pl.name }) : t('record.addedTo', { name: pl.name }))
                               } catch (err) {
-                                notify(err instanceof Error ? err.message : 'Could not update playlist')
+                                notify(err instanceof Error ? err.message : t('srv.playlist_save_failed'))
                               }
                             }}
                           >
@@ -1436,19 +1440,19 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               {(item.barcode || item.matrix_runout || item.purchase_source || item.shelf_location || item.notes) && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
                   {item.shelf_location && (
-                    <div><strong style={{ color: 'var(--text-muted)' }}>Shelf / Location:</strong> {item.shelf_location}</div>
+                    <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.location')}</strong> {item.shelf_location}</div>
                   )}
                   {item.barcode && (
-                    <div><strong style={{ color: 'var(--text-muted)' }}>Barcode:</strong> {item.barcode}</div>
+                    <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.barcode')}</strong> {item.barcode}</div>
                   )}
                   {item.matrix_runout && (
-                    <div><strong style={{ color: 'var(--text-muted)' }}>Matrix / Runout:</strong> {item.matrix_runout}</div>
+                    <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.matrix')}</strong> {item.matrix_runout}</div>
                   )}
                   {item.purchase_source && (
-                    <div><strong style={{ color: 'var(--text-muted)' }}>Bought From:</strong> {item.purchase_source}</div>
+                    <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.boughtFrom')}</strong> {item.purchase_source}</div>
                   )}
                   {item.notes && (
-                    <div><strong style={{ color: 'var(--text-muted)' }}>Notes:</strong> {item.notes}</div>
+                    <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.notes')}</strong> {item.notes}</div>
                   )}
                 </div>
               )}
@@ -1456,30 +1460,30 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               {/* Release-Details von Discogs (höchstens sechs Stunden alt) */}
               {item.discogs_release_id && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
-                  <div style={{ fontWeight: 700 }}>Discogs-Details</div>
+                  <div style={{ fontWeight: 700 }}>{t('record.discogsDetails')}</div>
                   {relDetails ? (
                     <>
                       {relDetails.country && (
-                        <div><strong style={{ color: 'var(--text-muted)' }}>Land:</strong> {relDetails.country}</div>
+                        <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.country')}</strong> {relDetails.country}</div>
                       )}
                       {relDetails.formats.length > 0 && (
                         <div>
-                          <strong style={{ color: 'var(--text-muted)' }}>Format:</strong>{' '}
+                          <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.format')}</strong>{' '}
                           {relDetails.formats.map((f) => [f.qty && f.qty !== '1' ? `${f.qty}×` : '', f.name, (f.descriptions || []).join(', ')].filter(Boolean).join(' ')).join('; ')}
                         </div>
                       )}
                       {editionText(detailItem) && (
-                        <div><strong style={{ color: 'var(--text-muted)' }}>Ausführung:</strong> {editionText(detailItem)}</div>
+                        <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.edition')}</strong> {editionText(detailItem)}</div>
                       )}
                       {relDetails.identifiers.filter((i) => i.type === 'Barcode').length > 0 && (
                         <div>
-                          <strong style={{ color: 'var(--text-muted)' }}>Barcode:</strong>{' '}
+                          <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.barcode')}</strong>{' '}
                           {relDetails.identifiers.filter((i) => i.type === 'Barcode').map((i) => i.value).join(', ')}
                         </div>
                       )}
                       {relDetails.identifiers.filter((i) => i.type.toLowerCase().startsWith('matrix')).length > 0 && (
                         <div>
-                          <strong style={{ color: 'var(--text-muted)' }}>Matrix / Runout:</strong>{' '}
+                          <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.matrix')}</strong>{' '}
                           {relDetails.identifiers
                             .filter((i) => i.type.toLowerCase().startsWith('matrix'))
                             .map((i) => (i.description ? `${i.value} (${i.description})` : i.value))
@@ -1489,7 +1493,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       <DiscogsDataNotice href={item.discogs_url || `https://www.discogs.com/release/${item.discogs_release_id}`} />
                     </>
                   ) : (
-                    <div style={{ color: 'var(--text-muted)' }}>{relLoading ? 'Wird aktualisiert …' : 'Discogs-Details nicht aktuell.'}</div>
+                    <div style={{ color: 'var(--text-muted)' }}>{relLoading ? t('record.updating') : t('record.detailsStale')}</div>
                   )}
                 </div>
               )}
@@ -1498,7 +1502,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               {!linked && item.discogs_release_id && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.86rem' }}>
                   <div>
-                    <strong style={{ color: 'var(--text-muted)' }}>Discogs-Status:</strong> {discogsStatusLabel(item) || 'nicht bei Discogs'}
+                    <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.discogsStatus')}</strong> {discogsStatusLabel(item) || t('status.notAtDiscogs')}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button
@@ -1507,7 +1511,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       disabled={statusBusy}
                       onClick={() => changeDiscogsStatus('pending')}
                     >
-                      Wartet auf Discogs
+                      {t('status.pendingBtn')}
                     </button>
                     <button
                       type="button"
@@ -1515,11 +1519,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       disabled={statusBusy}
                       onClick={() => changeDiscogsStatus('local')}
                     >
-                      Dauerhaft nur lokal
+                      {t('status.keepLocalBtn')}
                     </button>
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                    „Wartet“: wird zugeordnet, sobald du es bei Discogs anlegst. „Nur lokal“: wird nie mit Discogs verknüpft.
+                    {t('status.explain')}
                   </div>
                 </div>
               )}
@@ -1527,24 +1531,24 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               {/* Discogs-Exemplar: Werte von Discogs, nur lesbar */}
               {linked && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
-                  <div style={{ fontWeight: 700 }}>Discogs</div>
+                  <div style={{ fontWeight: 700 }}>{t('record.discogs')}</div>
                   {linked ? (
                     <>
-                      <div><strong style={{ color: 'var(--text-muted)' }}>Status:</strong> verknüpft (Exemplar {item.discogs_instance_id})</div>
+                      <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.status')}</strong> {t('record.linkedInstance', { id: String(item.discogs_instance_id) })}</div>
                       {item.discogs_folder_id != null && (
                         <div>
-                          <strong style={{ color: 'var(--text-muted)' }}>Discogs-Ordner:</strong>{' '}
+                          <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.discogsFolder')}</strong>{' '}
                           {discogsMeta?.folders[item.discogs_folder_id] || item.discogs_folder_id}
                         </div>
                       )}
                       <div>
-                        <strong style={{ color: 'var(--text-muted)' }}>Bewertung:</strong>{' '}
-                        {item.discogs_rating ? '★'.repeat(item.discogs_rating) + '☆'.repeat(Math.max(0, 5 - item.discogs_rating)) : 'keine'}
+                        <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.rating')}</strong>{' '}
+                        {item.discogs_rating ? '★'.repeat(item.discogs_rating) + '☆'.repeat(Math.max(0, 5 - item.discogs_rating)) : t('common.none')}
                       </div>
                       {item.discogs_date_added && (
                         <div>
-                          <strong style={{ color: 'var(--text-muted)' }}>Bei Discogs hinzugefügt:</strong>{' '}
-                          {new Date(item.discogs_date_added).toLocaleDateString('de-DE')}
+                          <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.addedAtDiscogs')}</strong>{' '}
+                          {fmtDate(item.discogs_date_added)}
                         </div>
                       )}
                       {(discogsMeta?.fields || [])
@@ -1555,14 +1559,14 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           </div>
                         ))}
                       <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                        Zustand, Notizen, Bewertung und Ordner werden bei Discogs gepflegt und sind hier nur lesbar.
+                        {t('record.discogsReadOnly')}
                       </div>
                       <DiscogsDataNotice
                         href={item.discogs_url || (item.discogs_release_id ? `https://www.discogs.com/release/${item.discogs_release_id}` : undefined)}
                       />
                     </>
                   ) : (
-                    <div><strong style={{ color: 'var(--text-muted)' }}>Status:</strong> nicht bei Discogs (nur lokal)</div>
+                    <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.status')}</strong> {t('status.notAtDiscogs')}</div>
                   )}
                 </div>
               )}
@@ -1573,7 +1577,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 if (loadingPressing) {
                   return (
                     <div style={{ textAlign: 'center', padding: '28px 0', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                      Loading Discogs pressing details, runouts &amp; notes…
+                      {t('record.loadingPressingDetails')}
                     </div>
                   )
                 }
@@ -1582,7 +1586,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     <div className="card" style={{ background: 'var(--bg-input)', textAlign: 'center', padding: 18, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
                       <div style={{ color: '#fca5a5', fontSize: '0.86rem' }}>{pressingError}</div>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={openPressingTab}>
-                        <RefreshCw size={14} /> Retry
+                        <RefreshCw size={14} /> {t('common.retry')}
                       </button>
                     </div>
                   )
@@ -1606,7 +1610,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 return (
                   <>
                     <div className="runout-panel">
-                      <div className="runout-title">Matrix / Runout Etchings ({fallbackRunouts.length})</div>
+                      <div className="runout-title">{t('record.runouts', { n: fallbackRunouts.length })}</div>
                       {fallbackRunouts.length > 0 ? (
                         <div className="runout-list">
                           {fallbackRunouts.map((ro, i) => (
@@ -1618,7 +1622,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         </div>
                       ) : (
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-dim)' }}>
-                          No matrix / runout codes listed on Discogs for this pressing.
+                          {t('record.noRunouts')}
                         </div>
                       )}
                     </div>
@@ -1626,7 +1630,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     {otherIds.length > 0 && (
                       <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                         <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#7dd3fc' }}>
-                          Identifiers &amp; Codes ({otherIds.length})
+                          {t('record.identifiers', { n: otherIds.length })}
                         </div>
                         {otherIds.map((id, i) => (
                           <div key={i} style={{ fontSize: '0.84rem', padding: '4px 0', borderBottom: i < otherIds.length - 1 ? '1px solid var(--border)' : 'none' }}>
@@ -1641,7 +1645,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
 
                     {pressingDetail.notes && (
                       <div className="notes-panel">
-                        <div className="notes-panel-title">Discogs Pressing Notes</div>
+                        <div className="notes-panel-title">{t('record.pressingNotes')}</div>
                         <div className="notes-panel-body">{pressingDetail.notes}</div>
                       </div>
                     )}
@@ -1649,7 +1653,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     {pressingDetail.companies && pressingDetail.companies.length > 0 && (
                       <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 5 }}>
                         <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#6ee7b7' }}>
-                          Pressing Plant, Printer &amp; Credits
+                          {t('record.credits')}
                         </div>
                         {pressingDetail.companies.map((c, i) => (
                           <div key={i} style={{ fontSize: '0.82rem' }}>
@@ -1662,7 +1666,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     {refImages.length > 0 && (
                       <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                         <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }}>
-                          Discogs Reference Photos ({refImages.length})
+                          {t('record.refPhotos', { n: refImages.length })}
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
                           {refImages.map((src, i) => (
@@ -1680,7 +1684,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                                 cursor: 'zoom-in',
                               }}
                             >
-                              <img src={src} alt={`Discogs reference ${i + 1}`} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                              <img src={src} alt={t('record.refPhoto', { n: i + 1 })} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                             </button>
                           ))}
                         </div>
@@ -1732,7 +1736,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                      Stream or sample <strong>{item.title}</strong> on:
+                      {tn('record.listenOn', { title: <strong>{item.title}</strong> })}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
                       {links.map((l) => (
@@ -1764,7 +1768,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <span style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700, color: 'var(--text-muted)' }}>
-                    Photos &amp; Signatures ({photos.length})
+                    {t('record.photosSignatures', { n: photos.length })}
                   </span>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
@@ -1772,7 +1776,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       className="btn btn-primary btn-sm"
                       onClick={() => triggerTakePhoto(false, '')}
                     >
-                      <Camera size={14} /> Take Photo
+                      <Camera size={14} /> {t('photo.take')}
                     </button>
                     <button
                       type="button"
@@ -1783,7 +1787,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         galleryInputRef.current?.click()
                       }}
                     >
-                      <ImagePlus size={14} /> Upload
+                      <ImagePlus size={14} /> {t('photo.upload')}
                     </button>
                   </div>
                 </div>
@@ -1806,12 +1810,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       >
                         <img
                           src={api.photoSrc(p.url)}
-                          alt={p.caption || 'Record photo'}
+                          alt={p.caption || t('photo.alt')}
                           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                         />
                         {p.is_signature && (
                           <span
-                            title="Signature photo"
+                            title={t('photo.signature')}
                             style={{
                               position: 'absolute',
                               top: 5,
@@ -1827,7 +1831,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                               gap: 3,
                             }}
                           >
-                            <PenTool size={9} /> Signed
+                            <PenTool size={9} /> {t('filters.signed')}
                           </span>
                         )}
                         {p.caption && (
@@ -1854,7 +1858,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: '18px 0', color: 'var(--text-dim)', fontSize: '0.84rem' }}>
-                    No photos yet — snap signatures, inserts, or sleeve condition above.
+                    {t('photo.none')}
                   </div>
                 )}
               </div>
@@ -1878,7 +1882,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
-                    {relLoading ? 'Lade Tracklist von Discogs …' : 'Discogs-Details nicht aktuell.'}
+                    {relLoading ? t('record.loadingTracklist') : t('record.detailsStale')}
                   </div>
                 )
               )}
@@ -1900,7 +1904,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                                 setOpenSections(next)
                               }}
                             >
-                              {allOpen ? 'Collapse all' : 'Expand all'}
+                              {allOpen ? t('record.collapseAll') : t('record.expandAll')}
                             </button>
                           )
                         })()}
@@ -1972,7 +1976,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                                     handleLogSpin(secSummary.name)
                                   }}
                                 >
-                                  <Disc3 size={11} /> Spin
+                                  <Disc3 size={11} /> {t('spin.short')}
                                 </button>
                               </div>
                             </div>
@@ -2001,7 +2005,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   )
                 ) : (
                   <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)', fontSize: '0.86rem' }}>
-                    No tracklist stored yet.{item.discogs_release_id ? ' Tap Refresh Value below to pull it from Discogs.' : ''}
+                    {t('record.noTracklist')}{item.discogs_release_id ? ` ${t('record.noTracklistHint')}` : ''}
                   </div>
                 )
               )}
@@ -2022,7 +2026,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   }}
                 >
                   <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#d8b4fe' }}>
-                    Circles
+                    {t('filters.groups')}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {customFolders.map((f) => {
@@ -2068,43 +2072,43 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 }}
               >
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#5eead4' }}>
-                  Release &amp; Format
+                  {t('record.sec.release')}
                 </div>
                 <div className="form-grid form-grid-2">
                   <div className="field">
-                    <label>Artist</label>
+                    <label>{t('field.artist')}</label>
                     <input className="input" required value={artist} onChange={(e) => setArtist(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>Sort Artist As (optional)</label>
+                    <label>{t('record.f.artistSort')}</label>
                     <input
                       className="input"
-                      placeholder="e.g. Wilson, Steven"
+                      placeholder={t('record.artistSortPlaceholder')}
                       value={artistSort}
                       onChange={(e) => setArtistSort(e.target.value)}
                     />
                   </div>
                 </div>
                 <div className="field">
-                  <label>Title</label>
+                  <label>{t('field.title')}</label>
                   <input className="input" required value={title} onChange={(e) => setTitle(e.target.value)} />
                 </div>
                 <div className="form-grid form-grid-3">
                   <div className="field">
-                    <label>Media Type</label>
+                    <label>{t('record.f.mediaType')}</label>
                     <select className="select" value={mediaType} onChange={(e) => setMediaType(e.target.value as MediaType)}>
-                      <option value="vinyl">Vinyl</option>
+                      <option value="vinyl">{t('mediaOne.vinyl')}</option>
                       <option value="cd">CD</option>
-                      <option value="cassette">Cassette / Tape</option>
-                      <option value="other">Other</option>
+                      <option value="cassette">{t('mediaOne.cassette')}</option>
+                      <option value="other">{t('mediaOne.other')}</option>
                     </select>
                   </div>
                   <div className="field">
-                    <label>Disc Count</label>
+                    <label>{t('field.disc_count')}</label>
                     <input className="input" type="number" min={1} max={50} value={discCount} onChange={(e) => setDiscCount(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>Format / Type</label>
+                    <label>{t('record.f.formatType')}</label>
                     <select
                       className="select"
                       value={releaseFormat}
@@ -2117,11 +2121,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         }
                       }}
                     >
-                      <option value="">Unspecified</option>
+                      <option value="">{t('record.unspecified')}</option>
                       <option value="LP">LP</option>
                       <option value="EP">EP</option>
-                      <option value="Single">Single</option>
-                      <option value="Box Set">Box Set</option>
+                      <option value="Single">{t('fmt.single')}</option>
+                      <option value="Box Set">{t('fmt.boxset')}</option>
                       <option value="Mini-Album">Mini-Album</option>
                       <option value="Album">Album</option>
                     </select>
@@ -2130,7 +2134,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 {mediaType === 'vinyl' && (
                   <div className="form-grid form-grid-2">
                     <div className="field">
-                      <label>Vinyl Size</label>
+                      <label>{t('field.vinyl_size')}</label>
                       <select
                         className="select"
                         value={vinylSize}
@@ -2140,16 +2144,16 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           if (val === '7"' && !rpm) setRpm('45')
                         }}
                       >
-                        <option value="">Unspecified</option>
+                        <option value="">{t('record.unspecified')}</option>
                         <option value='12"'>12&quot;</option>
                         <option value='10"'>10&quot;</option>
                         <option value='7"'>7&quot;</option>
                       </select>
                     </div>
                     <div className="field">
-                      <label>Speed (RPM)</label>
+                      <label>{t('record.f.speed')}</label>
                       <select className="select" value={rpm} onChange={(e) => setRpm(e.target.value)}>
-                        <option value="">Unspecified</option>
+                        <option value="">{t('record.unspecified')}</option>
                         <option value="33">33 ⅓ RPM</option>
                         <option value="45">45 RPM</option>
                         <option value="78">78 RPM</option>
@@ -2159,17 +2163,17 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 )}
                 <div className="form-grid form-grid-2">
                   <div className="field">
-                    <label>Year</label>
+                    <label>{t('field.year')}</label>
                     <input className="input" type="number" value={releaseYear} onChange={(e) => setReleaseYear(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>Label</label>
+                    <label>{t('field.label')}</label>
                     <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
                   </div>
                 </div>
                 {!linked && (
                   <div className="field">
-                    <label>Format Details</label>
+                    <label>{t('field.format_details')}</label>
                     <input className="input" value={formatDetails} onChange={(e) => setFormatDetails(e.target.value)} />
                   </div>
                 )}
@@ -2187,7 +2191,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 }}
               >
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#6ee7b7' }}>
-                  Grading &amp; Valuation
+                  {t('record.sec.grading')}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {(() => {
@@ -2206,7 +2210,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         <label>
                           {labelText}{' '}
                           <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>
-                            — {value ? CONDITION_LABELS[value] || value : 'Not graded'}
+                            — {value ? CONDITION_LABELS[value] || value : t('record.notGraded')}
                           </span>
                         </label>
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
@@ -2237,32 +2241,32 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       return (
                         <div className="field">
                           <label>
-                            Zustand <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>von Discogs</span>
+                            {t('record.condition')} <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span>
                           </label>
                           <div style={{ fontSize: '0.86rem' }}>
-                            Tonträger: {mediaCondition || '—'} · Hülle: {sleeveCondition || '—'}
+                            {t('sync.cond.media', { v: mediaCondition || '—' })} · {t('sync.cond.sleeve', { v: sleeveCondition || '—' })}
                           </div>
                           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                            Wird bei Discogs gepflegt und ist hier nur lesbar, bis die Schreibfunktion kommt.
+                            {t('record.conditionReadOnly')}
                           </div>
                         </div>
                       )
                     }
                     return (
                       <>
-                        {renderGradePills('Media Condition', mediaCondition, setMediaCondition)}
-                        {renderGradePills('Sleeve Condition', sleeveCondition, setSleeveCondition)}
+                        {renderGradePills(t('field.media_condition'), mediaCondition, setMediaCondition)}
+                        {renderGradePills(t('field.sleeve_condition'), sleeveCondition, setSleeveCondition)}
                       </>
                     )
                   })()}
                 </div>
                 <div className="form-grid form-grid-2">
                   <div className="field">
-                    <label>Price Paid ({currencySymbol(item.purchase_currency)})</label>
+                    <label>{t('record.f.pricePaid', { cur: currencySymbol(item.purchase_currency) })}</label>
                     <input className="input" type="number" step="0.01" placeholder={`${currencySymbol(item.purchase_currency)}0.00`} value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>Estimated Value ({currencySymbol(item.value_currency)})</label>
+                    <label>{t('record.f.estValue', { cur: currencySymbol(item.value_currency) })}</label>
                     <input
                       className="input"
                       type="number"
@@ -2278,19 +2282,19 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 </div>
                 <label className="checkbox-row">
                   <input type="checkbox" checked={lockValue} onChange={(e) => setLockValue(e.target.checked)} />
-                  <span>Lock custom value (don&apos;t overwrite on Discogs sync)</span>
+                  <span>{t('record.lockValue')}</span>
                 </label>
                 <div className="form-grid form-grid-2">
                   <div className="field">
-                    <label>Bought From</label>
-                    <input className="input" placeholder="Record shop, Discogs, gig…" value={purchaseSource} onChange={(e) => setPurchaseSource(e.target.value)} />
+                    <label>{t('record.f.boughtFromLabel')}</label>
+                    <input className="input" placeholder={t('record.boughtFromPlaceholder')} value={purchaseSource} onChange={(e) => setPurchaseSource(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>Shelf / Crate Location</label>
+                    <label>{t('record.f.locationLabel')}</label>
                     <input
                       className="input"
                       list="vv-known-locations"
-                      placeholder="e.g. Front Room / Kallax B2…"
+                      placeholder={t('record.locationPlaceholder')}
                       value={shelfLocation}
                       onChange={(e) => setShelfLocation(e.target.value)}
                     />
@@ -2317,26 +2321,26 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 }}
               >
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#fcd34d' }}>
-                  Signed
+                  {t('filters.signed')}
                 </div>
                 <label className="checkbox-row">
                   <input type="checkbox" checked={isSigned} onChange={(e) => setIsSigned(e.target.checked)} />
-                  <span style={{ fontWeight: 600 }}>Signed / Autographed by Artist</span>
+                  <span style={{ fontWeight: 600 }}>{t('record.signedByArtist')}</span>
                 </label>
                 {isSigned && (
                   <>
                     <div className="field">
-                      <label>Signed By / Details</label>
+                      <label>{t('record.f.signedBy')}</label>
                       <input
                         className="input"
-                        placeholder="e.g. Full band on front sleeve, Official Signed Edition"
+                        placeholder={t('record.signedByPlaceholder')}
                         value={signedBy}
                         onChange={(e) => setSignedBy(e.target.value)}
                       />
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 2 }}>
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        Signature Photo{signaturePhotos.length > 0 ? `s (${signaturePhotos.length})` : ''}
+                        {signaturePhotos.length > 0 ? t('record.signaturePhotosN', { n: signaturePhotos.length }) : t('record.signaturePhoto')}
                       </span>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
@@ -2350,22 +2354,22 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           onClick={() =>
                             triggerTakePhoto(
                               true,
-                              signedBy.trim() ? `Signed — ${signedBy.trim()}` : 'Signed sleeve'
+                              signedBy.trim() ? t('photo.signedBy', { v: signedBy.trim() }) : t('photo.signedSleeve')
                             )
                           }
                         >
-                          <Camera size={14} /> Take Photo
+                          <Camera size={14} /> {t('photo.take')}
                         </button>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
                           onClick={() => {
                             setPendingIsSignature(true)
-                            setPhotoCaption(signedBy.trim() ? `Signed — ${signedBy.trim()}` : 'Signed sleeve')
+                            setPhotoCaption(signedBy.trim() ? t('photo.signedBy', { v: signedBy.trim() }) : t('photo.signedSleeve'))
                             galleryInputRef.current?.click()
                           }}
                         >
-                          <ImagePlus size={14} /> Upload
+                          <ImagePlus size={14} /> {t('photo.upload')}
                         </button>
                       </div>
                     </div>
@@ -2376,7 +2380,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                             key={p.id}
                             type="button"
                             onClick={() => setLightboxPhoto(p)}
-                            title={p.caption || 'View signature photo'}
+                            title={p.caption || t('record.viewSignature')}
                             style={{
                               width: 52,
                               height: 52,
@@ -2390,7 +2394,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           >
                             <img
                               src={api.photoSrc(p.url)}
-                              alt={p.caption || 'Signed photo'}
+                              alt={p.caption || t('photo.signature')}
                               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                             />
                           </button>
@@ -2413,17 +2417,17 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 }}
               >
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#7dd3fc' }}>
-                  Notes
+                  {t('field.notes')}
                 </div>
                 <div className="field">
                   {linked && (
                     <label>
-                      <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>von Discogs</span> nur lesbar
+                      <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span> {t('record.readOnly')}
                     </label>
                   )}
                   <textarea
                     className="textarea"
-                    placeholder="Inner sleeve condition, inserts, obi strip…"
+                    placeholder={t('record.notesPlaceholder')}
                     value={notes}
                     readOnly={linked}
                     style={linked ? { opacity: 0.7 } : undefined}
@@ -2444,11 +2448,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 }}
               >
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#c7d2fe' }}>
-                  Pressing &amp; Tags
+                  {t('record.sec.pressing')}
                 </div>
                 <div className="form-grid form-grid-3">
                   <div className="field">
-                    <label>Catalog #</label>
+                    <label>{t('field.catalog_number')}</label>
                     <input
                       className="input"
                       autoCapitalize="characters"
@@ -2459,7 +2463,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     />
                   </div>
                   <div className="field">
-                    <label>Matrix / Runout</label>
+                    <label>{t('record.f.matrixLabel')}</label>
                     <input
                       className="input"
                       autoCapitalize="characters"
@@ -2470,18 +2474,18 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     />
                   </div>
                   <div className="field">
-                    <label>Barcode</label>
+                    <label>{t('record.f.barcodeLabel')}</label>
                     <input className="input" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
                   </div>
                 </div>
                 <div className="form-grid form-grid-2">
                   <div className="field">
-                    <label>Genres (; separated)</label>
-                    <input className="input" placeholder="Rock; Electronic" value={genresText} onChange={(e) => setGenresText(e.target.value)} />
+                    <label>{t('record.f.genres')}</label>
+                    <input className="input" placeholder={t('record.genresPlaceholder')} value={genresText} onChange={(e) => setGenresText(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>Styles (; separated)</label>
-                    <input className="input" placeholder="Prog Rock; Space Rock" value={stylesText} onChange={(e) => setStylesText(e.target.value)} />
+                    <label>{t('record.f.styles')}</label>
+                    <input className="input" placeholder={t('record.stylesPlaceholder')} value={stylesText} onChange={(e) => setStylesText(e.target.value)} />
                   </div>
                 </div>
               </div>
@@ -2509,7 +2513,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   className="btn btn-secondary btn-sm"
                   onClick={() => setSwitchDetail(null)}
                 >
-                  <ArrowLeft size={14} /> Back to list
+                  <ArrowLeft size={14} /> {t('record.backToList')}
                 </button>
                 <button
                   type="button"
@@ -2517,7 +2521,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   disabled={switchSaving}
                   onClick={handleConfirmSwitch}
                 >
-                  <Check size={15} /> {switchSaving ? 'Switching…' : 'Confirm Switch Pressing'}
+                  <Check size={15} /> {switchSaving ? t('record.switching') : t('record.confirmSwitch')}
                 </button>
               </>
             ) : (
@@ -2529,7 +2533,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   setSwitching(false)
                 }}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             )}
           </div>
@@ -2549,10 +2553,10 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
             }}
           >
             <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing(false)}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button className="btn btn-primary btn-sm" type="submit" form="edit-record-form" disabled={saving}>
-              <Check size={14} /> {saving ? 'Saving…' : 'Save Changes'}
+              <Check size={14} /> {saving ? t('common.saving') : t('common.save')}
             </button>
           </div>
         )}
@@ -2562,7 +2566,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {item.discogs_release_id && (
                 <button className="btn btn-primary btn-sm" disabled={refreshing} onClick={handleRefreshValue}>
-                  <RefreshCw size={14} /> {refreshing ? 'Refreshing…' : 'Refresh Value'}
+                  <RefreshCw size={14} /> {refreshing ? t('record.refreshing') : t('record.refreshValue')}
                 </button>
               )}
               {features.sale && item.discogs_release_id && (
@@ -2595,27 +2599,27 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               )}
               {!linked && (
                 <button className="btn btn-secondary btn-sm" onClick={openSwitchPressing}>
-                  <ArrowLeftRight size={14} /> Switch Pressing
+                  <ArrowLeftRight size={14} /> {t('record.switchPressing')}
                 </button>
               )}
               <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
-                <Pencil size={14} /> Edit
+                <Pencil size={14} /> {t('common.edit')}
               </button>
             </div>
 
             {linked ? (
-              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Mit Discogs verknüpft: Löschen erst mit der Schreibfunktion</span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{t('record.linkedNoDelete')}</span>
             ) : !confirmDelete ? (
               <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={14} /> Delete
+                <Trash2 size={14} /> {t('common.delete')}
               </button>
             ) : (
               <div style={{ display: 'flex', gap: 6 }}>
                 <button className="btn btn-danger btn-sm" onClick={handleDelete}>
-                  Confirm
+                  {t('common.confirm')}
                 </button>
                 <button className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(false)}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </div>
             )}
@@ -2699,12 +2703,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
           >
             <img
               src={refPhotoZoom}
-              alt="Discogs reference photo"
+              alt={t('record.refPhoto', { n: '' })}
               style={{ width: '100%', maxHeight: '78dvh', objectFit: 'contain', background: '#000' }}
             />
             <div style={{ padding: '10px 16px', display: 'flex', justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRefPhotoZoom(null)}>
-                Close
+                {t('common.close')}
               </button>
             </div>
           </div>
@@ -2748,7 +2752,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 className="btn btn-secondary btn-sm"
                 onClick={() => setCoverZoomOpen(false)}
               >
-                Close
+                {t('common.close')}
               </button>
             </div>
           </div>
@@ -2781,7 +2785,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
           >
             <img
               src={api.photoSrc(lightboxPhoto.url)}
-              alt={lightboxPhoto.caption || 'Record photo'}
+              alt={lightboxPhoto.caption || t('photo.alt')}
               style={{ width: '100%', minHeight: 0, maxHeight: '60dvh', objectFit: 'contain', background: '#000', flexShrink: 1 }}
             />
             {editingPhotoNote ? (
@@ -2794,7 +2798,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   autoFocus
                   rows={2}
                   maxLength={200}
-                  placeholder="Add a note (e.g. Signed by band, fold-out shield, runout groove…)"
+                  placeholder={t('photo.notePlaceholder')}
                   value={lightboxNoteDraft}
                   onChange={(e) => setLightboxNoteDraft(e.target.value)}
                   style={{ width: '100%', minHeight: 58 }}
@@ -2805,10 +2809,10 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     className="btn btn-secondary btn-sm"
                     onClick={() => setEditingPhotoNote(false)}
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button type="submit" className="btn btn-primary btn-sm" disabled={savingPhotoNote}>
-                    <Check size={14} /> {savingPhotoNote ? 'Saving…' : 'Save'}
+                    <Check size={14} /> {savingPhotoNote ? t('common.saving') : t('common.save')}
                   </button>
                 </div>
               </form>
@@ -2825,7 +2829,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     overflowY: 'auto',
                   }}
                 >
-                  {lightboxPhoto.caption || 'No note added'}
+                  {lightboxPhoto.caption || t('photo.noNote')}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <button
@@ -2842,7 +2846,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     }
                     onClick={() => handleTogglePhotoSignature(lightboxPhoto)}
                   >
-                    <PenTool size={14} /> {lightboxPhoto.is_signature ? 'Signature' : 'Mark Signature'}
+                    <PenTool size={14} /> {lightboxPhoto.is_signature ? t('photo.signature') : t('photo.markSignature')}
                   </button>
                   <button
                     type="button"
@@ -2852,14 +2856,14 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       setEditingPhotoNote(true)
                     }}
                   >
-                    <Pencil size={14} /> {lightboxPhoto.caption ? 'Edit Note' : 'Add Note'}
+                    <Pencil size={14} /> {lightboxPhoto.caption ? t('photo.editNote') : t('photo.addNote')}
                   </button>
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
                     onClick={() => handleDeletePhoto(lightboxPhoto.id)}
                   >
-                    <Trash2 size={14} /> Delete
+                    <Trash2 size={14} /> {t('common.delete')}
                   </button>
                   <button
                     type="button"
@@ -2869,7 +2873,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       setEditingPhotoNote(false)
                     }}
                   >
-                    Close
+                    {t('common.close')}
                   </button>
                 </div>
               </div>

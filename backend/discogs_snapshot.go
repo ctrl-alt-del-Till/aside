@@ -97,7 +97,7 @@ type discogsSnapshot struct {
 }
 
 // errDiscogsInconsistent: Seiten passen nicht zusammen (Sammlung hat sich beim Laden geändert).
-var errDiscogsInconsistent = errors.New("Discogs-Daten unvollständig oder während des Ladens geändert")
+var errDiscogsInconsistent = errCode("discogs_inconsistent", "Discogs-Daten unvollständig oder während des Ladens geändert")
 
 const discogsMaxPages = 100
 
@@ -119,7 +119,7 @@ func (a *App) fetchAllPages(ctx context.Context, da discogsAuth, endpoint, listK
 		}
 		var pg dcPagination
 		if err := json.Unmarshal(resp["pagination"], &pg); err != nil {
-			return nil, fmt.Errorf("Seitenangaben von Discogs fehlen: %w", err)
+			return nil, wrapCode("discogs_bad_response", "Seitenangaben von Discogs fehlen", err)
 		}
 		var items []json.RawMessage
 		if raw, ok := resp[listKey]; ok && string(raw) != "null" {
@@ -154,10 +154,10 @@ func (a *App) fetchInstances(ctx context.Context, da discogsAuth) ([]dcInstance,
 	for _, r := range raws {
 		var in dcInstance
 		if err := json.Unmarshal(r, &in); err != nil {
-			return nil, fmt.Errorf("Exemplar von Discogs nicht lesbar: %w", err)
+			return nil, wrapCode("discogs_bad_response", "Exemplar von Discogs nicht lesbar", err)
 		}
 		if in.InstanceID <= 0 || in.ID <= 0 {
-			return nil, errors.New("Exemplar von Discogs ohne instance_id oder Release-ID")
+			return nil, errCode("discogs_bad_instance", "Exemplar von Discogs ohne instance_id oder Release-ID")
 		}
 		if seen[in.InstanceID] {
 			return nil, errDiscogsInconsistent // doppelt zwischen den Seiten
@@ -212,7 +212,7 @@ func withRetryOnce[T any](what string, fn func() (T, error)) (T, error) {
 // fetchDiscogsSnapshot lädt Ordner, Felder, alle Exemplare und die Wantlist.
 func (a *App) fetchDiscogsSnapshot(ctx context.Context, da discogsAuth) (*discogsSnapshot, error) {
 	if da.DiscogsUser == "" || (da.Mode != "oauth" && da.Mode != "user_token") {
-		return nil, errors.New("Discogs ist nicht verbunden")
+		return nil, errCode("discogs_not_connected", "Discogs ist nicht verbunden")
 	}
 	snap := &discogsSnapshot{}
 	user := url.PathEscape(da.DiscogsUser)

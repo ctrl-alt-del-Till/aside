@@ -3,6 +3,9 @@ import QRCode from 'qrcode'
 import { ArrowUpDown, Copy, Download, ExternalLink, GripVertical, Image, KeyRound, Link2, LogOut, Plus, QrCode, RefreshCw, Star, Tag, Trash2, Unlink, Upload, X } from 'lucide-react'
 import { api, getPublicOrigin } from '../api'
 import type { Currency, User, UserPhoto } from '../types'
+import { t, tp } from '../i18n'
+import { tn } from '../i18n/rich'
+import { LanguageSwitch } from './LanguageSwitch'
 import type { RefreshStatus } from './PortfolioView'
 import { PhotoManagerModal } from './PhotoManagerModal'
 import { BackupSection } from './BackupSection'
@@ -192,9 +195,9 @@ export function SettingsView({
       setNewLocInput('')
       onUserUpdated({ ...user, custom_locations: res.custom_locations })
       loadLocations()
-      notify(`Added location "${res.path}"`)
+      notify(t('loc.added', { path: res.path }))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not add location')
+      notify(err instanceof Error ? err.message : t('srv.location_save_failed'))
     } finally {
       setBusyLoc(false)
     }
@@ -216,13 +219,13 @@ export function SettingsView({
       onCollectionImported()
       notify(
         toPath.trim()
-          ? `${verb} "${fromPath}" → "${toPath.trim()}" (${res.updated} record${res.updated === 1 ? '' : 's'} updated)`
+          ? tp(verb === 'Moved' ? 'loc.moved' : 'loc.renamed', res.updated, { from: fromPath, to: toPath.trim() })
           : res.updated > 0
-            ? `Cleared location "${fromPath}" from ${res.updated} record${res.updated === 1 ? '' : 's'}`
-            : `Removed location "${fromPath}"`
+            ? tp('loc.cleared', res.updated, { path: fromPath })
+            : t('loc.removed', { path: fromPath })
       )
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update location')
+      notify(err instanceof Error ? err.message : t('srv.locations_update_failed'))
     } finally {
       setBusyLoc(false)
     }
@@ -252,9 +255,9 @@ export function SettingsView({
     try {
       const res = await api.updateShareSettings({ enabled })
       onUserUpdated(res.user)
-      notify(enabled ? 'Public collection share link enabled!' : 'Public collection sharing disabled')
+      notify(enabled ? t('share.enabled') : t('share.disabled'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update share settings')
+      notify(err instanceof Error ? err.message : t('srv.sharing_save_failed'))
     } finally {
       setBusyShare(false)
     }
@@ -265,9 +268,9 @@ export function SettingsView({
     try {
       const res = await api.updateShareSettings({ for_sale_enabled: forSaleEnabled })
       onUserUpdated(res.user)
-      notify(forSaleEnabled ? 'For Sale showcase enabled!' : 'For Sale showcase disabled')
+      notify(forSaleEnabled ? t('share.enabled') : t('share.disabled'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update For Sale settings')
+      notify(err instanceof Error ? err.message : t('srv.sharing_save_failed'))
     } finally {
       setBusyShare(false)
     }
@@ -279,9 +282,9 @@ export function SettingsView({
     try {
       const res = await api.updateProfile({ username, currency })
       onUserUpdated(res.user)
-      notify('Profile updated')
+      notify(t('settings.profileSaved'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Update failed')
+      notify(err instanceof Error ? err.message : t('settings.saveFailed'))
     } finally {
       setSavingProfile(false)
     }
@@ -298,12 +301,12 @@ export function SettingsView({
       onUserUpdated(res.user)
       if (assignUnassigned) {
         onCollectionImported()
-        notify(`Assigned all untagged items to "${nextDefault}"`)
+        notify(t('groups.assigned', { name: nextDefault }))
       } else {
-        notify('Circles saved')
+        notify(t('groups.saved'))
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not save circles')
+      notify(err instanceof Error ? err.message : t('srv.categories_save_failed'))
     } finally {
       setSavingFolders(false)
     }
@@ -326,9 +329,9 @@ export function SettingsView({
       await api.setArtistSort(artist, nextSort)
       setArtistsList((prev) => prev.map((a) => (a.artist === artist ? { ...a, artist_sort: nextSort } : a)))
       onCollectionImported()
-      notify(nextSort ? `${artist} → sorted as "${nextSort}"` : `${artist} → sorted as "${artist}"`)
+      notify(t('artists.sortedAs', { artist, sort: nextSort || artist }))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update sort order')
+      notify(err instanceof Error ? err.message : t('srv.artist_sort_failed'))
     }
   }
 
@@ -337,12 +340,12 @@ export function SettingsView({
       const st = await api.autoDetectSurnames()
       setSurnameJob(st)
       if (st.running) {
-        notify(`Checking ${st.total} multi-word artists on Discogs…`)
+        notify(t('artists.checking', { n: st.total }))
       } else {
-        notify('All candidate artists are already checked!')
+        notify(t('artists.allChecked'))
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Auto-detect failed')
+      notify(err instanceof Error ? err.message : t('artists.detectFailed'))
     }
   }
 
@@ -355,7 +358,7 @@ export function SettingsView({
         if (!st.running) {
           onCollectionImported()
           if (artistsOpen) loadArtistsList()
-          notify(`Detected ${st.detected} solo artists — now sorted by surname!`)
+          notify(t('artists.detected', { n: st.detected }))
         }
       } catch {
         // ignore transient poll error
@@ -387,9 +390,9 @@ export function SettingsView({
       const res = await api.updateProfile({ discogs_personal_token: personalToken.trim() })
       onUserUpdated(res.user)
       setPersonalToken('')
-      notify(`Connected Discogs as ${res.user.discogs_username || 'verified account'}`)
+      notify(t('discogs.connectedAs', { name: res.user.discogs_username || '—' }))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Invalid Discogs token')
+      notify(err instanceof Error ? err.message : t('discogs.tokenInvalid'))
     } finally {
       setBusyDiscogs(false)
     }
@@ -401,7 +404,7 @@ export function SettingsView({
       const res = await api.discogsConnect()
       window.location.href = res.authorize_url
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Discogs OAuth unavailable')
+      notify(err instanceof Error ? err.message : t('discogs.oauthUnavailable'))
       setBusyDiscogs(false)
     }
   }
@@ -411,9 +414,9 @@ export function SettingsView({
     try {
       const res = await api.discogsDisconnect()
       onUserUpdated(res.user)
-      notify('Discogs disconnected')
+      notify(t('discogs.disconnected'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Disconnect failed')
+      notify(err instanceof Error ? err.message : t('srv.discogs_disconnect_failed'))
     } finally {
       setBusyDiscogs(false)
     }
@@ -558,7 +561,7 @@ export function SettingsView({
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault()
     if (newPw !== confirmPw) {
-      notify('New passwords do not match')
+      notify(t('auth.mismatch'))
       return
     }
     setSavingPw(true)
@@ -567,9 +570,9 @@ export function SettingsView({
       setCurPw('')
       setNewPw('')
       setConfirmPw('')
-      notify('Password updated')
+      notify(t('settings.passwordSaved'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Password change failed')
+      notify(err instanceof Error ? err.message : t('srv.password_save_failed'))
     } finally {
       setSavingPw(false)
     }
@@ -585,9 +588,9 @@ export function SettingsView({
       })
       setEmailChangePw('')
       setNewEmail('')
-      notify(res.message || 'Confirmation link sent to your new email')
+      notify(t('settings.emailLinkSent'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Email change request failed')
+      notify(err instanceof Error ? err.message : t('settings.emailChangeFailed'))
     } finally {
       setSavingEmail(false)
     }
@@ -597,9 +600,9 @@ export function SettingsView({
     setResendingVerify(true)
     try {
       await api.resendVerification()
-      notify('Verification email sent — check your inbox')
+      notify(t('settings.verifySent'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not send verification email')
+      notify(err instanceof Error ? err.message : t('settings.verifyFailed'))
     } finally {
       setResendingVerify(false)
     }
@@ -611,7 +614,7 @@ export function SettingsView({
       await api.deleteAccount(deletePw)
       onLoggedOut()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Account deletion failed')
+      notify(err instanceof Error ? err.message : t('srv.account_delete_failed'))
     }
   }
 
@@ -619,11 +622,11 @@ export function SettingsView({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 680 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <h2 style={{ fontSize: '1.35rem', fontWeight: 700 }}>Account &amp; Discogs</h2>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 700 }}>{t('nav.settings')}</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>{user.email}</p>
             {user.email_verified ? (
-              <span className="pl-badge pl-pos" style={{ fontSize: '0.7rem' }}>Verified</span>
+              <span className="pl-badge pl-pos" style={{ fontSize: '0.7rem' }}>{t('settings.verified')}</span>
             ) : (
               <button
                 type="button"
@@ -632,7 +635,7 @@ export function SettingsView({
                 disabled={resendingVerify}
                 onClick={handleResendVerify}
               >
-                {resendingVerify ? 'Sending…' : 'Verify Email'}
+                {resendingVerify ? t('settings.sending') : t('settings.verifyEmail')}
               </button>
             )}
           </div>
@@ -644,8 +647,21 @@ export function SettingsView({
             onLoggedOut()
           }}
         >
-          <LogOut size={16} /> Sign Out
+          <LogOut size={16} /> {t('settings.signOut')}
         </button>
+      </div>
+
+      {/* Sprache: wirkt sofort, gespeichert im Konto */}
+      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('lang.label')}</h3>
+        <LanguageSwitch
+          onChange={(l) => {
+            api
+              .updateProfile({ locale: l })
+              .then((res) => onUserUpdated(res.user))
+              .catch((err) => notify(err instanceof Error ? err.message : t('srv.locale_save_failed')))
+          }}
+        />
       </div>
 
       {/* Sicherung: Export, automatische Sicherungen, Wiederherstellung */}
@@ -655,15 +671,15 @@ export function SettingsView({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Discogs Account</h3>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('discogs.account')}</h3>
             <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
               {user.discogs_connected
-                ? `Connected as @${user.discogs_username || 'Discogs user'} — live valuation & barcode/matrix lookup active.`
-                : 'Connect Discogs for exact pressing lookups, high-res cover art, condition-based pricing & collection import.'}
+                ? t('discogs.connectedText', { name: user.discogs_username || '—' })
+                : t('discogs.connectText')}
             </p>
           </div>
           {user.discogs_connected && (
-            <span className="pl-badge pl-pos">Connected</span>
+            <span className="pl-badge pl-pos">{t('discogs.connected')}</span>
           )}
         </div>
 
@@ -713,7 +729,7 @@ export function SettingsView({
                 </>
               )}
               <button className="btn btn-secondary btn-sm" disabled={busyDiscogs} onClick={disconnectDiscogs}>
-                <Unlink size={15} /> Disconnect
+                <Unlink size={15} /> {t('discogs.disconnect')}
               </button>
             </div>
             {auditResult && (() => {
@@ -913,12 +929,14 @@ export function SettingsView({
                 lineHeight: 1.5,
               }}
             >
-              <strong style={{ color: 'var(--text)' }}>Want full condition-based pricing for all grades?</strong>{' '}
-              Discogs only unlocks per-condition price suggestions for accounts with{' '}
-              <a href="https://www.discogs.com/settings/seller" target="_blank" rel="noreferrer">
-                Discogs Seller Settings <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-              </a>{' '}
-              completed (you don&apos;t need to list anything for sale). Without it, VinylVault uses Discogs&apos;s lowest live marketplace listing price.
+              <strong style={{ color: 'var(--text)' }}>{t('discogs.pricingTitle')}</strong>{' '}
+              {tn('discogs.pricingText', {
+                link: (
+                  <a href="https://www.discogs.com/settings/seller" target="_blank" rel="noreferrer">
+                    {t('discogs.sellerSettings')} <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                  </a>
+                ),
+              })}
             </div>
           </div>
         ) : (
@@ -926,7 +944,7 @@ export function SettingsView({
             {discogsOAuthConfigured ? (
               <>
                 <button className="btn btn-primary" disabled={busyDiscogs} onClick={connectOAuth}>
-                  <Link2 size={16} /> Connect with Discogs
+                  <Link2 size={16} /> {t('discogs.connectOAuth')}
                 </button>
                 <div
                   style={{
@@ -939,38 +957,40 @@ export function SettingsView({
                     lineHeight: 1.5,
                   }}
                 >
-                  <strong style={{ color: 'var(--text)' }}>Tip for full condition-based pricing:</strong> Connecting your Discogs account enables collection import and live lowest marketplace prices. To also unlock Discogs&apos;s{' '}
-                  <strong>Low / Median (VG+) / High (Mint)</strong> price scale, complete your{' '}
-                  <a href="https://www.discogs.com/settings/seller" target="_blank" rel="noreferrer">
-                    Discogs Seller Settings <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
-                  </a>{' '}
-                  (you don&apos;t have to sell anything).
+                  <strong style={{ color: 'var(--text)' }}>{t('discogs.pricingTitle')}</strong>{' '}
+                  {tn('discogs.pricingText', {
+                    link: (
+                      <a href="https://www.discogs.com/settings/seller" target="_blank" rel="noreferrer">
+                        {t('discogs.sellerSettings')} <ExternalLink size={11} style={{ verticalAlign: 'middle' }} />
+                      </a>
+                    ),
+                  })}
                 </div>
               </>
             ) : (
               <form onSubmit={savePersonalToken} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="field">
                   <label>
-                    Discogs Personal Access Token{' '}
+                    {t('discogs.tokenLabel')}{' '}
                     <a
                       href="https://www.discogs.com/settings/developers"
                       target="_blank"
                       rel="noreferrer"
                       style={{ textTransform: 'none', fontWeight: 500, marginLeft: 6 }}
                     >
-                      Get token <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
+                      {t('discogs.getToken')} <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
                     </a>
                   </label>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       className="input"
                       type="password"
-                      placeholder="Paste your Discogs personal access token"
+                      placeholder={t('discogs.tokenPlaceholder')}
                       value={personalToken}
                       onChange={(e) => setPersonalToken(e.target.value)}
                     />
                     <button className="btn btn-secondary" type="submit" disabled={busyDiscogs || !personalToken.trim()}>
-                      <KeyRound size={15} /> Connect
+                      <KeyRound size={15} /> {t('discogs.connect')}
                     </button>
                   </div>
                 </div>
@@ -987,10 +1007,10 @@ export function SettingsView({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Tag size={18} color="#14b8a6" /> Circles
+            <Tag size={18} color="#14b8a6" /> {t('filters.groups')}
           </h3>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
-            Group items by owner, shelf, or mood (e.g. <strong>Lounge</strong>, <strong>Favourites</strong>, <strong>For Sale</strong>). Items can belong to one or multiple circles.
+            {t('groups.text')}
           </p>
         </div>
 
@@ -998,13 +1018,13 @@ export function SettingsView({
           <input
             className="input"
             maxLength={40}
-            placeholder="Add circle (e.g. Lounge, Favourites, For Sale…)"
+            placeholder={t('groups.addPlaceholder')}
             value={newFolderInput}
             onChange={(e) => setNewFolderInput(e.target.value)}
             style={{ flex: 1 }}
           />
           <button type="submit" className="btn btn-primary btn-sm" disabled={savingFolders || !newFolderInput.trim()}>
-            <Plus size={15} /> Add
+            <Plus size={15} /> {t('common.add')}
           </button>
         </form>
 
@@ -1030,17 +1050,17 @@ export function SettingsView({
                     type="button"
                     disabled={savingFolders}
                     onClick={() => saveFolders(user.custom_folders || [], isDef ? '' : f)}
-                    title={isDef ? 'Default for new items (click to clear)' : 'Set as default for new items'}
+                    title={isDef ? t('groups.defaultClear') : t('groups.setDefault')}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: isDef ? '#5eead4' : 'var(--text)' }}
                   >
                     <Star size={13} fill={isDef ? '#14b8a6' : 'none'} color={isDef ? '#14b8a6' : 'var(--text-dim)'} />
                     <span style={{ fontWeight: isDef ? 700 : 500 }}>{f}</span>
-                    {isDef && <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>(Default)</span>}
+                    {isDef && <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>{t('groups.default')}</span>}
                   </button>
                   <button
                     type="button"
                     disabled={savingFolders}
-                    aria-label={`Remove ${f}`}
+                    aria-label={t('groups.remove', { name: f })}
                     onClick={() => {
                       const next = (user.custom_folders || []).filter((x) => x !== f)
                       saveFolders(next, isDef ? '' : user.default_folder || '')
@@ -1058,7 +1078,7 @@ export function SettingsView({
         {user.default_folder && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
-              New items automatically start in <strong>{user.default_folder}</strong>.
+              {tn('groups.newStartIn', { name: <strong>{user.default_folder}</strong> })}
             </span>
             <button
               type="button"
@@ -1066,7 +1086,7 @@ export function SettingsView({
               disabled={savingFolders}
               onClick={() => saveFolders(user.custom_folders || [], user.default_folder, true)}
             >
-              Assign untagged items to {user.default_folder}
+              {t('groups.assign', { name: user.default_folder })}
             </button>
           </div>
         )}
@@ -1076,10 +1096,10 @@ export function SettingsView({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ArrowUpDown size={18} color="#f59e0b" /> Artist Sorting (Band vs. Surname)
+            <ArrowUpDown size={18} color="#f59e0b" /> {t('artists.title')}
           </h3>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
-            Sort solo artists by surname (e.g. <strong>Wilson, Steven</strong>) while keeping bands under their band name (e.g. <strong>Pink Floyd</strong>). New albums by the same artist inherit your choice automatically.
+            {t('artists.text')}
           </p>
         </div>
 
@@ -1091,8 +1111,8 @@ export function SettingsView({
             onClick={runAutoDetectSurnames}
           >
             {surnameJob?.running
-              ? `Checking ${surnameJob.processed}/${surnameJob.total}…`
-              : 'Auto-Detect Solo Artists (Discogs)'}
+              ? t('artists.progress', { done: surnameJob.processed, total: surnameJob.total })
+              : t('artists.detect')}
           </button>
           <button
             type="button"
@@ -1103,13 +1123,13 @@ export function SettingsView({
               if (next && artistsList.length === 0) loadArtistsList()
             }}
           >
-            {artistsOpen ? 'Hide Artist List' : 'Manage Artists'}
+            {artistsOpen ? t('artists.hide') : t('artists.manage')}
           </button>
         </div>
 
         {surnameJob?.running && surnameJob.last_artist && (
           <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-            Checking: {surnameJob.last_artist} ({surnameJob.detected} soloists found so far)
+            {t('artists.checkingNow', { artist: surnameJob.last_artist, n: surnameJob.detected })}
           </div>
         )}
 
@@ -1117,7 +1137,7 @@ export function SettingsView({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <input
               className="input"
-              placeholder="Filter artists…"
+              placeholder={t('artists.filter')}
               value={artistFilter}
               onChange={(e) => setArtistFilter(e.target.value)}
             />
@@ -1153,7 +1173,7 @@ export function SettingsView({
                           </span>
                         </div>
                         {a.artist_sort && (
-                          <div style={{ fontSize: '0.75rem', color: '#5eead4' }}>Sorted as: {a.artist_sort}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#5eead4' }}>{t('artists.sortedAsShort', { sort: a.artist_sort })}</div>
                         )}
                       </div>
                       <button
@@ -1162,7 +1182,7 @@ export function SettingsView({
                         style={{ padding: '4px 10px', fontSize: '0.75rem', flexShrink: 0 }}
                         onClick={() => toggleArtistSurname(a.artist, a.artist_sort)}
                       >
-                        {isBySurname ? 'By Surname ✓' : 'Sort by Surname'}
+                        {isBySurname ? t('artists.bySurname') : t('artists.sortBySurname')}
                       </button>
                     </div>
                   )
@@ -1176,14 +1196,14 @@ export function SettingsView({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Tag size={18} color="#34d399" /> Shelf &amp; Crate Locations
+            <Tag size={18} color="#34d399" /> {t('loc.title')}
           </h3>
           <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-            {locations.length} location{locations.length === 1 ? '' : 's'}
+            {tp('loc.count', locations.length)}
           </span>
         </div>
         <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-          Use <code>/</code> to nest rooms and shelves (e.g. <code>Front Room / Kallax A1</code>). Drag and drop any location onto another (or click <strong>Move</strong>) to re-nest it — renaming or moving a parent automatically updates all sub-shelves underneath.
+          {t('loc.text')}
         </p>
 
         <form onSubmit={handleAddLocation} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1192,7 +1212,7 @@ export function SettingsView({
             className="input"
             value={newLocInput}
             onChange={(e) => setNewLocInput(e.target.value)}
-            placeholder="New room or shelf (e.g. Office or Front Room / Kallax A1)"
+            placeholder={t('loc.newPlaceholder')}
             style={{ flex: '1 1 240px', padding: '7px 11px', fontSize: '0.86rem' }}
           />
           <button
@@ -1200,13 +1220,13 @@ export function SettingsView({
             className="btn btn-primary btn-sm"
             disabled={busyLoc || !newLocInput.trim()}
           >
-            <Plus size={15} /> Add Location
+            <Plus size={15} /> {t('loc.add')}
           </button>
         </form>
 
         {locations.length === 0 ? (
           <div style={{ fontSize: '0.84rem', color: 'var(--text-dim)' }}>
-            No locations assigned yet. Add a room above or set a <strong>Shelf / Crate Location</strong> on any record to start organizing your physical storage.
+            {t('loc.empty')}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1231,7 +1251,7 @@ export function SettingsView({
                   textAlign: 'center',
                 }}
               >
-                Drop here to move <strong>{splitLocPath(draggingLoc).leaf}</strong> to Top Level
+                {tn('loc.dropTop', { name: <strong>{splitLocPath(draggingLoc).leaf}</strong> })}
               </div>
             )}
 
@@ -1314,14 +1334,14 @@ export function SettingsView({
                         autoFocus
                         value={renameDraft}
                         onChange={(e) => setRenameDraft(e.target.value)}
-                        placeholder="Node name"
+                        placeholder={t('loc.nodeName')}
                         style={{ flex: 1, minWidth: 150, padding: '6px 10px', fontSize: '0.84rem' }}
                       />
                       <button type="submit" className="btn btn-primary btn-sm" disabled={busyLoc || !renameDraft.trim()}>
-                        Save
+                        {t('common.save')}
                       </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRenamingLoc(null)}>
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                     </form>
                   ) : isMoving ? (
@@ -1333,7 +1353,7 @@ export function SettingsView({
                       style={{ display: 'flex', gap: 6, flex: 1, flexWrap: 'wrap', alignItems: 'center' }}
                     >
                       <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                        Move <strong>{leaf}</strong> into:
+                        {tn('loc.moveInto', { name: <strong>{leaf}</strong> })}
                       </span>
                       <select
                         className="select"
@@ -1342,11 +1362,11 @@ export function SettingsView({
                         onChange={(e) => setMoveTarget(e.target.value)}
                         style={{ flex: 1, minWidth: 170, padding: '6px 10px', fontSize: '0.82rem' }}
                       >
-                        {parent !== '' && <option value="__root__">Top Level (No Parent)</option>}
-                        {validMoveTargets.map((t) => (
-                          <option key={t.path} value={t.path}>
-                            {t.depth > 0 ? `${'  '.repeat(t.depth)}↳ ` : ''}
-                            {t.path}
+                        {parent !== '' && <option value="__root__">{t('loc.topLevel')}</option>}
+                        {validMoveTargets.map((mt) => (
+                          <option key={mt.path} value={mt.path}>
+                            {mt.depth > 0 ? `${'  '.repeat(mt.depth)}↳ ` : ''}
+                            {mt.path}
                           </option>
                         ))}
                       </select>
@@ -1355,17 +1375,17 @@ export function SettingsView({
                         className="btn btn-primary btn-sm"
                         disabled={busyLoc || !canMoveUnder(loc.path, moveTarget)}
                       >
-                        Move Here
+                        {t('loc.moveHere')}
                       </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMovingLoc(null)}>
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                     </form>
                   ) : (
                     <>
                       <div
                         style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, cursor: 'grab' }}
-                        title={`${loc.path} — drag onto another location to move`}
+                        title={t('loc.dragTitle', { path: loc.path })}
                       >
                         <GripVertical size={14} style={{ color: 'var(--text-dim)', flexShrink: 0 }} />
                         {loc.depth > 0 && <span style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>↳</span>}
@@ -1375,7 +1395,7 @@ export function SettingsView({
                         </span>
                         {isDragOver && (
                           <span style={{ fontSize: '0.74rem', color: '#6ee7b7', fontWeight: 600 }}>
-                            Drop to nest here
+                            {t('loc.dropHere')}
                           </span>
                         )}
                       </div>
@@ -1388,9 +1408,9 @@ export function SettingsView({
                             setNewLocInput(`${loc.path} / `)
                             setTimeout(() => newLocInputRef.current?.focus(), 20)
                           }}
-                          title={`Add a sub-shelf inside ${loc.path}`}
+                          title={t('loc.subTitle', { path: loc.path })}
                         >
-                          <Plus size={13} /> Sub-shelf
+                          <Plus size={13} /> {t('loc.sub')}
                         </button>
                         <button
                           type="button"
@@ -1402,7 +1422,7 @@ export function SettingsView({
                             setRenameDraft(leaf)
                           }}
                         >
-                          Rename
+                          {t('loc.rename')}
                         </button>
                         {(parent !== '' || validMoveTargets.length > 0) && (
                           <button
@@ -1415,7 +1435,7 @@ export function SettingsView({
                               setMoveTarget(parent !== '' ? '__root__' : (validMoveTargets[0]?.path || '__root__'))
                             }}
                           >
-                            Move
+                            {t('loc.move')}
                           </button>
                         )}
                         <button
@@ -1425,14 +1445,14 @@ export function SettingsView({
                           onClick={() => {
                             const msg =
                               loc.total_count > 0
-                                ? `Clear "${loc.path}" (and any sub-shelves) from ${loc.total_count} record${loc.total_count === 1 ? '' : 's'}?`
-                                : `Remove empty location "${loc.path}"?`
+                                ? tp('loc.confirmClear', loc.total_count, { path: loc.path })
+                                : t('loc.confirmRemove', { path: loc.path })
                             if (window.confirm(msg)) {
                               handleRenameLocation(loc.path, '')
                             }
                           }}
                         >
-                          {loc.total_count > 0 ? 'Clear' : 'Remove'}
+                          {loc.total_count > 0 ? t('loc.clear') : t('loc.remove')}
                         </button>
                       </div>
                     </>
@@ -1448,24 +1468,26 @@ export function SettingsView({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Image size={18} color="#f59e0b" /> Photos &amp; Uploads
+            <Image size={18} color="#f59e0b" /> {t('photos.title')}
           </h3>
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() => setPhotoManagerOpen(true)}
           >
-            <Image size={14} /> Manage Photos ({allPhotos.length})
+            <Image size={14} /> {t('photos.manage', { n: allPhotos.length })}
           </button>
         </div>
         <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
           {allPhotos.length === 0 ? (
-            'No photos uploaded yet. Upload sleeve signatures, inserts, or tickets from any record.'
+            t('photos.empty')
           ) : (
             <>
-              <strong>{allPhotos.length}</strong> uploaded photo{allPhotos.length === 1 ? '' : 's'} ·{' '}
-              <strong style={{ color: '#fcd34d' }}>{allPhotos.filter((p) => p.is_signature).length}</strong> signature{allPhotos.filter((p) => p.is_signature).length === 1 ? '' : 's'} ·{' '}
-              <strong>{allPhotos.filter((p) => !p.is_signature).length}</strong> other. Browse, edit notes, toggle signature flags, or jump straight to the linked record.
+              {t('photos.summary', {
+                total: allPhotos.length,
+                signatures: allPhotos.filter((p) => p.is_signature).length,
+                other: allPhotos.filter((p) => !p.is_signature).length,
+              })}
             </>
           )}
         </p>
@@ -1530,7 +1552,8 @@ export function SettingsView({
         />
       )}
 
-      {/* Public Visitor QR Code Sharing */}
+      {/* Public Visitor QR Code Sharing – ausgeblendet (öffentliche Seiten, CLAUDE.md Phase 2c/6) */}
+      {features.publicPages && (
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div>
@@ -1646,17 +1669,18 @@ export function SettingsView({
         </>
         )}
       </div>
+      )}
 
       {/* Profile */}
       <form className="card" onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Profile &amp; Currency</h3>
+        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('settings.profile')}</h3>
         <div className="form-grid form-grid-2">
           <div className="field">
-            <label>Display Name</label>
+            <label>{t('auth.displayName')}</label>
             <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} required />
           </div>
           <div className="field">
-            <label>Default Currency</label>
+            <label>{t('auth.currency')}</label>
             <select className="select" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
               <option value="GBP">GBP (£)</option>
               <option value="USD">USD ($)</option>
@@ -1666,7 +1690,7 @@ export function SettingsView({
         </div>
         <div>
           <button className="btn btn-primary btn-sm" type="submit" disabled={savingProfile}>
-            {savingProfile ? 'Saving…' : 'Save Preferences'}
+            {savingProfile ? t('common.saving') : t('common.save')}
           </button>
         </div>
       </form>
@@ -1674,25 +1698,25 @@ export function SettingsView({
       {/* Change Email */}
       <form className="card" onSubmit={handleRequestEmailChange} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
-          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Change Email Address</h3>
+          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('settings.changeEmail')}</h3>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
-            We&apos;ll send a confirmation link to your new email address before switching it.
+            {t('settings.changeEmailText')}
           </p>
         </div>
         <div className="form-grid form-grid-2">
           <div className="field">
-            <label>New Email Address</label>
+            <label>{t('settings.newEmail')}</label>
             <input
               className="input"
               type="email"
               required
-              placeholder="new@example.com"
+              placeholder={t('settings.newEmailPlaceholder')}
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
             />
           </div>
           <div className="field">
-            <label>Current Password</label>
+            <label>{t('settings.currentPassword')}</label>
             <input
               className="input"
               type="password"
@@ -1705,48 +1729,48 @@ export function SettingsView({
         </div>
         <div>
           <button className="btn btn-secondary btn-sm" type="submit" disabled={savingEmail}>
-            {savingEmail ? 'Sending link…' : 'Send Confirmation Link'}
+            {savingEmail ? t('settings.sending') : t('settings.sendLink')}
           </button>
         </div>
       </form>
 
       {/* Password */}
       <form className="card" onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Change Password</h3>
+        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('settings.changePassword')}</h3>
         <div className="field">
-          <label>Current Password</label>
+          <label>{t('settings.currentPassword')}</label>
           <input className="input" type="password" required autoComplete="current-password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
         </div>
         <div className="form-grid form-grid-2">
           <div className="field">
-            <label>New Password</label>
+            <label>{t('auth.newPassword')}</label>
             <input
               className="input"
               type="password"
               required
               minLength={8}
               autoComplete="new-password"
-              placeholder="At least 8 characters"
+              placeholder={t('auth.passwordPlaceholder')}
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
             />
           </div>
           <div className="field">
-            <label>Confirm New Password</label>
+            <label>{t('auth.confirmNewPassword')}</label>
             <input
               className="input"
               type="password"
               required
               minLength={8}
               autoComplete="new-password"
-              placeholder="Re-enter new password"
+              placeholder={t('auth.confirmPlaceholder')}
               value={confirmPw}
               onChange={(e) => setConfirmPw(e.target.value)}
             />
           </div>
         </div>
         {confirmPw && newPw !== confirmPw && (
-          <div style={{ fontSize: '0.82rem', color: '#f87171' }}>New passwords do not match.</div>
+          <div style={{ fontSize: '0.82rem', color: '#f87171' }}>{t('auth.mismatch')}</div>
         )}
         <div>
           <button
@@ -1754,20 +1778,20 @@ export function SettingsView({
             type="submit"
             disabled={savingPw || (Boolean(confirmPw) && newPw !== confirmPw)}
           >
-            {savingPw ? 'Updating…' : 'Update Password'}
+            {savingPw ? t('common.saving') : t('settings.changePassword')}
           </button>
         </div>
       </form>
 
       {/* Delete Account */}
       <div className="card" style={{ borderColor: 'rgba(239,68,68,0.35)' }}>
-        <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fca5a5', marginBottom: 6 }}>Danger Zone</h3>
+        <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fca5a5', marginBottom: 6 }}>{t('settings.danger')}</h3>
         <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-          Permanently delete your VinylVault account and every record in your collection. This cannot be undone.
+          {t('settings.deleteText')}
         </p>
         {!showDelete ? (
           <button className="btn btn-danger btn-sm" onClick={() => setShowDelete(true)}>
-            <Trash2 size={15} /> Delete My Account
+            <Trash2 size={15} /> {t('settings.deleteAccount')}
           </button>
         ) : (
           <form onSubmit={handleDeleteAccount} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1775,16 +1799,16 @@ export function SettingsView({
               className="input"
               type="password"
               required
-              placeholder="Confirm your password"
+              placeholder={t('settings.confirmPasswordPlaceholder')}
               value={deletePw}
               onChange={(e) => setDeletePw(e.target.value)}
               style={{ maxWidth: 260 }}
             />
             <button className="btn btn-danger btn-sm" type="submit">
-              Confirm Permanent Deletion
+              {t('settings.confirmDelete')}
             </button>
             <button className="btn btn-secondary btn-sm" type="button" onClick={() => setShowDelete(false)}>
-              Cancel
+              {t('common.cancel')}
             </button>
           </form>
         )}

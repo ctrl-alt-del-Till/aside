@@ -28,7 +28,7 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
 - Eigene Commits nur mit `73937489+ctrl-alt-del-Till@users.noreply.github.com`, alle neuen Commits
   nur mit GitHub-noreply-Adressen.
 - Danach `scripts/check.sh` für alle gepushten Bereiche: gitleaks, private Daten
-  (`scripts/check-private.sh`), go vet, staticcheck, govulncheck, npm audit, Hook-Tests
+  (`scripts/check-private.sh`), gofmt, go vet, staticcheck, govulncheck, npm audit, Hook-Tests
   (`scripts/test-hook.sh`), Go-Tests, Vitest, Build. GitHub Actions führt dasselbe über die ganze
   Historie aus.
 - Private Daten: keine `.env`, Sicherungen, Exporte, Dumps, Uploads, `*.ts.net`, Adressen aus
@@ -143,8 +143,10 @@ Kommt vor Phase 3.
 - Englisch ist britisch („colour“). Die Währung ist eine eigene Einstellung und hängt nicht an der
   Sprache.
 - Sprachwahl in den Einstellungen und auf der Anmeldeseite. Vor der Anmeldung: deutscher Browser
-  Deutsch, alle anderen Englisch. Nach der Anmeldung gilt die Einstellung im Konto (`users.locale`,
-  in der Sicherung). `html lang` folgt der Sprache. Wechsel ohne Neuladen.
+  Deutsch, alle anderen Englisch. Nach der Anmeldung gilt die Einstellung im Konto (`users.locale`).
+  `html lang` folgt der Sprache. Wechsel ohne Neuladen.
+  - Abweichung (entschieden bei der Umsetzung): `users.locale` steht nicht in der Sicherung, damit eine
+    Wiederherstellung die gewählte Sprache nicht umstellt.
 - Alles übersetzen: sichtbare Texte, `placeholder`, `title`, `aria-label`, `alt`, Toasts,
   Bestätigungsdialoge, Mails und das Bestätigungswort (VERWERFEN / DISCARD).
 - Server liefert Codes mit Werten statt fertiger Texte: Fehler, Begründungen in der

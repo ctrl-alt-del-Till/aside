@@ -2,19 +2,17 @@ import { ChangeEvent, CSSProperties, useCallback, useEffect, useRef, useState } 
 import { AlertTriangle, Archive, Download, FileJson, FileSpreadsheet, RotateCcw, Share2 } from 'lucide-react'
 import { api, saveFile } from '../api'
 import type { BackupFileInfo, BackupStatus, CsvSeparator, RestorePreview } from '../types'
+import { fmtDateTime, fmtNumber, hasKey, t, tm, tp, type MessageKey } from '../i18n'
 
 // Export, automatische Sicherungen und Wiederherstellung.
 // Alles bleibt lokal; es wird nichts an Discogs gesendet.
 
-function formatDate(iso?: string) {
-  if (!iso) return ''
-  return new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
-}
+const formatDate = (iso?: string) => fmtDateTime(iso)
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toLocaleString('de-DE', { maximumFractionDigits: 0 })} KB`
-  return `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`
+  if (bytes < 1024 * 1024) return `${fmtNumber(bytes / 1024, { maximumFractionDigits: 0 })} KB`
+  return `${fmtNumber(bytes / 1024 / 1024, { maximumFractionDigits: 1 })} MB`
 }
 
 function canShareFile(file: File) {
@@ -25,11 +23,8 @@ function canShareFile(file: File) {
   }
 }
 
-const separatorLabels: Record<CsvSeparator, string> = {
-  semicolon: 'Semikolon (Excel deutsch)',
-  comma: 'Komma',
-  tab: 'Tabulator',
-}
+const SEPARATORS: CsvSeparator[] = ['semicolon', 'comma', 'tab']
+const tableLabel = (table: string, fallback: string) => (hasKey(`backup.table.${table}`) ? t(`backup.table.${table}` as MessageKey) : fallback)
 
 const errorBox: CSSProperties = {
   display: 'flex',
@@ -80,7 +75,7 @@ export function BackupSection() {
       const file = await load()
       setPrepared({ key, file })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Laden fehlgeschlagen')
+      setError(e instanceof Error ? e.message : t('backup.err.load'))
     } finally {
       setLoadingKey(null)
     }
@@ -91,7 +86,7 @@ export function BackupSection() {
     // Kein await davor: Der Aufruf muss direkt im Tipp passieren.
     navigator.share({ files: [file], title: file.name }).catch((e: unknown) => {
       if (e instanceof Error && e.name === 'AbortError') return // Abbruch durch Nutzer ist kein Fehler
-      setError('Teilen nicht möglich. Bitte „Speichern“ verwenden.')
+      setError(t('backup.err.share'))
     })
   }
 
@@ -111,15 +106,15 @@ export function BackupSection() {
         }}
       >
         <span style={{ fontSize: '0.84rem', flex: '1 1 100%', wordBreak: 'break-all' }}>
-          Bereit: <strong>{file.name}</strong> ({formatSize(file.size)})
+          {t('backup.ready')} <strong>{file.name}</strong> ({formatSize(file.size)})
         </span>
         {canShareFile(file) && (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => share(file)}>
-            <Share2 size={15} /> Teilen
+            <Share2 size={15} /> {t('backup.share')}
           </button>
         )}
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => saveFile(file)}>
-          <Download size={15} /> Speichern
+          <Download size={15} /> {t('backup.saveFile')}
         </button>
       </div>
     )
@@ -140,7 +135,7 @@ export function BackupSection() {
       setRestoreName(file.name)
       setPreview(p)
     } catch (err) {
-      setRestoreError(err instanceof Error ? err.message : 'Vorschau fehlgeschlagen')
+      setRestoreError(err instanceof Error ? err.message : t('srv.restore_preview_failed'))
     } finally {
       setRestoreBusy(false)
     }
@@ -148,22 +143,25 @@ export function BackupSection() {
 
   async function doRestore() {
     if (!restoreText) return
-    const ok = window.confirm(
-      'Alle lokalen Daten dieses Kontos werden durch die Sicherung ersetzt. Der aktuelle Stand wird vorher automatisch gesichert. Es wird nichts an Discogs gesendet.\n\nJetzt wiederherstellen?',
-    )
+    const ok = window.confirm(t('backup.confirmRestore'))
     if (!ok) return
     setRestoreBusy(true)
     setRestoreError('')
     try {
       const r = await api.restoreBackup(restoreText)
       setRestoreDone(
-        `Wiederhergestellt: ${r.restored.collection_items ?? 0} Exemplare, ${r.restored.wantlist_items ?? 0} Wantlist-Einträge, ${r.restored.playlists ?? 0} Playlists. Vorheriger Stand gesichert als ${r.pre_restore_backup}.`,
+        t('backup.restored', {
+          items: r.restored.collection_items ?? 0,
+          wants: r.restored.wantlist_items ?? 0,
+          playlists: r.restored.playlists ?? 0,
+          backup: r.pre_restore_backup,
+        }),
       )
       setPreview(null)
       setRestoreText('')
       reload()
     } catch (err) {
-      setRestoreError(err instanceof Error ? err.message : 'Wiederherstellung fehlgeschlagen')
+      setRestoreError(err instanceof Error ? err.message : t('backup.err.restore'))
     } finally {
       setRestoreBusy(false)
     }
@@ -175,29 +173,29 @@ export function BackupSection() {
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div>
         <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Archive size={18} color="var(--accent)" /> Sicherung
+          <Archive size={18} color="var(--accent)" /> {t('backup.title')}
         </h3>
         <p style={{ ...mutedText, marginTop: 2 }}>
-          Export und Sicherung betreffen nur die Daten in dieser App. Es wird nichts an Discogs gesendet.
+          {t('backup.intro')}
         </p>
       </div>
 
       {/* Status der automatischen Sicherung */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ fontSize: '0.9rem' }}>
-          Letzte automatische Sicherung:{' '}
-          <strong>{status?.last_success_at ? formatDate(status.last_success_at) : 'noch keine'}</strong>
+          {t('backup.lastAuto')}{' '}
+          <strong>{status?.last_success_at ? formatDate(status.last_success_at) : t('backup.noneYet')}</strong>
         </div>
         {status && (
           <div style={mutedText}>
-            {status.schedule}, {status.retention_days} Tage aufbewahrt, mindestens die {status.keep_min_daily} neuesten.
-            {status.next_run_at ? ` Nächste: ${formatDate(status.next_run_at)}.` : ''}
+            {t('backup.schedule', { schedule: tm(status.schedule), days: status.retention_days, keep: status.keep_min_daily })}
+            {status.next_run_at ? ` ${t('backup.next', { date: formatDate(status.next_run_at) })}` : ''}
           </div>
         )}
         {statusError && (
           <div style={errorBox} role="alert">
             <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span>{statusError}</span>
+            <span>{tm(statusError)}</span>
           </div>
         )}
       </div>
@@ -205,11 +203,11 @@ export function BackupSection() {
       {/* Export */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
-          Trennzeichen für CSV
+          {t('backup.separator')}
           <select className="select" value={separator} onChange={(e) => setSeparator(e.target.value as CsvSeparator)}>
-            {(Object.keys(separatorLabels) as CsvSeparator[]).map((s) => (
+            {SEPARATORS.map((s) => (
               <option key={s} value={s}>
-                {separatorLabels[s]}
+                {t(`backup.sep.${s}` as MessageKey)}
               </option>
             ))}
           </select>
@@ -222,7 +220,7 @@ export function BackupSection() {
             disabled={loadingKey !== null}
             onClick={() => prepare('csv', () => api.exportCollection('csv', separator))}
           >
-            <FileSpreadsheet size={16} /> {loadingKey === 'csv' ? 'Wird erstellt…' : 'Sammlung exportieren'}
+            <FileSpreadsheet size={16} /> {loadingKey === 'csv' ? t('backup.creating') : t('backup.exportCsv')}
           </button>
           <button
             type="button"
@@ -231,7 +229,7 @@ export function BackupSection() {
             disabled={loadingKey !== null}
             onClick={() => prepare('json', () => api.exportCollection('json'))}
           >
-            <FileJson size={16} /> {loadingKey === 'json' ? 'Wird erstellt…' : 'Vollsicherung (JSON)'}
+            <FileJson size={16} /> {loadingKey === 'json' ? t('backup.creating') : t('backup.exportJson')}
           </button>
         </div>
         {renderPrepared('csv')}
@@ -246,15 +244,15 @@ export function BackupSection() {
 
       {/* Liste der Sicherungen */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Gespeicherte Sicherungen</div>
-        {files.length === 0 && <div style={mutedText}>Noch keine Sicherungen vorhanden.</div>}
+        <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('backup.files')}</div>
+        {files.length === 0 && <div style={mutedText}>{t('backup.noFiles')}</div>}
         {files.map((f) => (
           <div key={f.name} style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '0.84rem', wordBreak: 'break-all' }}>{f.name}</div>
                 <div style={{ ...mutedText, fontSize: '0.76rem' }}>
-                  {f.kind === 'pre-restore' ? 'Vor Änderung · ' : ''}
+                  {f.kind === 'pre-restore' ? `${t('backup.beforeChange')} · ` : ''}
                   {formatDate(f.created_at)} · {formatSize(f.size)}
                 </div>
               </div>
@@ -265,7 +263,7 @@ export function BackupSection() {
                 disabled={loadingKey !== null}
                 onClick={() => prepare('file:' + f.name, () => api.backupFile(f.name))}
               >
-                {loadingKey === 'file:' + f.name ? 'Lädt…' : 'Laden'}
+                {loadingKey === 'file:' + f.name ? t('common.loading') : t('backup.download')}
               </button>
             </div>
             {renderPrepared('file:' + f.name)}
@@ -275,11 +273,8 @@ export function BackupSection() {
 
       {/* Wiederherstellung */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Wiederherstellen</div>
-        <p style={mutedText}>
-          Ersetzt alle lokalen Daten dieses Kontos durch eine JSON-Sicherung. Vorher wird der aktuelle Stand automatisch
-          gesichert. Fotodateien werden nie gelöscht.
-        </p>
+        <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('backup.restore')}</div>
+        <p style={mutedText}>{t('backup.restoreText')}</p>
         <input ref={fileInput} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={onRestoreFile} />
         <button
           type="button"
@@ -288,43 +283,43 @@ export function BackupSection() {
           disabled={restoreBusy}
           onClick={() => fileInput.current?.click()}
         >
-          <RotateCcw size={16} /> {restoreBusy && !preview ? 'Wird geprüft…' : 'Sicherung auswählen…'}
+          <RotateCcw size={16} /> {restoreBusy && !preview ? t('backup.checking') : t('backup.chooseFile')}
         </button>
 
         {preview && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={mutedText}>
-              Vorschau für <strong>{restoreName}</strong>, erstellt {formatDate(preview.exported_at)}
+              {t('backup.previewFor')} <strong>{restoreName}</strong>, {t('backup.createdAt', { date: formatDate(preview.exported_at) })}
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ textAlign: 'right', color: 'var(--text-muted)' }}>
-                    <th style={{ textAlign: 'left', padding: '4px 6px 4px 0' }}>Bereich</th>
-                    <th style={{ padding: 4 }}>Datei</th>
-                    <th style={{ padding: 4 }}>Jetzt</th>
-                    <th style={{ padding: 4 }}>Neu</th>
-                    <th style={{ padding: 4 }}>Geändert</th>
-                    <th style={{ padding: 4 }}>Entfällt</th>
+                    <th style={{ textAlign: 'left', padding: '4px 6px 4px 0' }}>{t('backup.col.area')}</th>
+                    <th style={{ padding: 4 }}>{t('backup.col.file')}</th>
+                    <th style={{ padding: 4 }}>{t('backup.col.now')}</th>
+                    <th style={{ padding: 4 }}>{t('backup.col.new')}</th>
+                    <th style={{ padding: 4 }}>{t('backup.col.changed')}</th>
+                    <th style={{ padding: 4 }}>{t('backup.col.removed')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.tables.map((t) =>
-                    t.not_in_backup ? (
-                      <tr key={t.table} style={{ borderTop: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-                        <td style={{ padding: '4px 6px 4px 0' }}>{t.label}</td>
+                  {preview.tables.map((tb) =>
+                    tb.not_in_backup ? (
+                      <tr key={tb.table} style={{ borderTop: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                        <td style={{ padding: '4px 6px 4px 0' }}>{tableLabel(tb.table, tb.label)}</td>
                         <td colSpan={5} style={{ padding: 4 }}>
-                          nicht in der Datei, bleibt unverändert ({t.current})
+                          {t('backup.notInFile', { n: tb.current })}
                         </td>
                       </tr>
                     ) : (
-                    <tr key={t.table} style={{ textAlign: 'right', borderTop: '1px solid var(--border)' }}>
-                      <td style={{ textAlign: 'left', padding: '4px 6px 4px 0' }}>{t.label}</td>
-                      <td style={{ padding: 4 }}>{t.in_backup}</td>
-                      <td style={{ padding: 4 }}>{t.current}</td>
-                      <td style={{ padding: 4 }}>{t.new}</td>
-                      <td style={{ padding: 4 }}>{t.changed}</td>
-                      <td style={{ padding: 4, color: t.removed > 0 ? '#fca5a5' : undefined }}>{t.removed}</td>
+                    <tr key={tb.table} style={{ textAlign: 'right', borderTop: '1px solid var(--border)' }}>
+                      <td style={{ textAlign: 'left', padding: '4px 6px 4px 0' }}>{tableLabel(tb.table, tb.label)}</td>
+                      <td style={{ padding: 4 }}>{tb.in_backup}</td>
+                      <td style={{ padding: 4 }}>{tb.current}</td>
+                      <td style={{ padding: 4 }}>{tb.new}</td>
+                      <td style={{ padding: 4 }}>{tb.changed}</td>
+                      <td style={{ padding: 4, color: tb.removed > 0 ? '#fca5a5' : undefined }}>{tb.removed}</td>
                     </tr>
                     ),
                   )}
@@ -335,18 +330,17 @@ export function BackupSection() {
               <div style={errorBox}>
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
                 <span>
-                  {preview.missing_photos.length} Fotodatei(en) fehlen auf dem Server. Die Verweise werden trotzdem
-                  wiederhergestellt.
+                  {tp('backup.missingPhotos', preview.missing_photos.length)}
                   {preview.missing_photos.length <= 5 && <> ({preview.missing_photos.join(', ')})</>}
                 </span>
               </div>
             )}
             {preview.unknown_columns.length > 0 && (
-              <div style={mutedText}>Wird ignoriert (unbekannte Felder): {preview.unknown_columns.join(', ')}</div>
+              <div style={mutedText}>{t('backup.unknownColumns', { list: preview.unknown_columns.join(', ') })}</div>
             )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-danger" style={{ flex: '1 1 160px', minHeight: 44 }} disabled={restoreBusy} onClick={doRestore}>
-                {restoreBusy ? 'Wird wiederhergestellt…' : 'Wiederherstellen'}
+                {restoreBusy ? t('backup.restoring') : t('backup.restore')}
               </button>
               <button
                 type="button"
@@ -358,7 +352,7 @@ export function BackupSection() {
                   setRestoreText('')
                 }}
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -373,7 +367,7 @@ export function BackupSection() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: '0.84rem' }}>{restoreDone}</div>
             <button type="button" className="btn btn-primary" style={{ minHeight: 44 }} onClick={() => window.location.reload()}>
-              App neu laden
+              {t('backup.reloadApp')}
             </button>
           </div>
         )}

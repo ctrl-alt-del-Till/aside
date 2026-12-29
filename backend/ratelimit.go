@@ -84,7 +84,7 @@ func (rl *ipRateLimiter) wrap(next http.HandlerFunc) http.HandlerFunc {
 		ip := extractClientIP(r)
 		if !rl.allow(ip) {
 			w.Header().Set("Retry-After", strconv.Itoa(rl.retrySec))
-			writeError(w, http.StatusTooManyRequests, "Too many requests — please slow down and try again shortly.")
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests — please slow down and try again shortly.")
 			return
 		}
 		next(w, r)

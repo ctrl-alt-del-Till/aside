@@ -2,6 +2,8 @@ import { FormEvent, useState } from 'react'
 import { Disc3 } from 'lucide-react'
 import { api } from '../api'
 import type { Currency, User } from '../types'
+import { getLocale, t } from '../i18n'
+import { LanguageSwitch } from './LanguageSwitch'
 
 interface Props {
   onSuccess: (user: User) => void
@@ -33,30 +35,30 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
         onSuccess(res.user)
       } else if (mode === 'register') {
         if (password !== confirmPassword) {
-          setError('Passwords do not match')
+          setError(t('auth.mismatch'))
           setLoading(false)
           return
         }
-        const res = await api.register({ email, username, password, currency })
+        const res = await api.register({ email, username, password, currency, locale: getLocale() })
         onSuccess(res.user)
       } else if (mode === 'forgot') {
-        const res = await api.forgotPassword(email)
-        setInfo(res.message || 'If an account exists for that email, a reset link has been sent.')
+        await api.forgotPassword(email)
+        setInfo(t('auth.resetSent'))
       } else if (mode === 'reset') {
         if (password !== confirmPassword) {
-          setError('Passwords do not match')
+          setError(t('auth.mismatch'))
           setLoading(false)
           return
         }
         await api.resetPassword(initialResetToken || '', password)
-        setInfo('Password updated! You can now sign in with your new password.')
+        setInfo(t('auth.passwordUpdated'))
         setPassword('')
         setConfirmPassword('')
         setMode('login')
         onResetComplete?.()
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Request failed')
+      setError(err instanceof Error ? err.message : t('common.error'))
     } finally {
       setLoading(false)
     }
@@ -65,14 +67,15 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
   return (
     <div className="auth-page">
       <div className="auth-card">
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <LanguageSwitch compact />
+        </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
           <div className="brand-icon" style={{ width: 52, height: 52, borderRadius: 16 }}>
             <Disc3 size={30} />
           </div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.03em' }}>VinylVault</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', textAlign: 'center' }}>
-            Catalog your vinyl, CDs &amp; tapes with live barcode scanning, Discogs valuation, and profit/loss tracking.
-          </p>
+          <h1 style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.03em' }}>{t('app.name')}</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', textAlign: 'center' }}>{t('app.subtitle')}</p>
         </div>
 
         {(mode === 'login' || mode === 'register') && (
@@ -86,7 +89,7 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
                 setInfo(null)
               }}
             >
-              Sign In
+              {t('auth.signIn')}
             </button>
             <button
               type="button"
@@ -97,39 +100,35 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
                 setInfo(null)
               }}
             >
-              Create Account
+              {t('auth.register')}
             </button>
           </div>
         )}
 
         {mode === 'forgot' && (
           <div>
-            <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 4 }}>Forgot Password</h2>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Enter your email address and we&apos;ll send you a link to reset your password.
-            </p>
+            <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 4 }}>{t('auth.forgotTitle')}</h2>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t('auth.forgotText')}</p>
           </div>
         )}
 
         {mode === 'reset' && (
           <div>
-            <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 4 }}>Choose New Password</h2>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Enter your new password below (at least 8 characters).
-            </p>
+            <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 4 }}>{t('auth.resetTitle')}</h2>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{t('auth.resetText')}</p>
           </div>
         )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {mode !== 'reset' && (
             <div className="field">
-              <label>Email</label>
+              <label>{t('auth.email')}</label>
               <input
                 className="input"
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="you@example.com"
+                placeholder={t('auth.emailPlaceholder')}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -139,19 +138,19 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
           {mode === 'register' && (
             <>
               <div className="field">
-                <label>Display Name</label>
+                <label>{t('auth.displayName')}</label>
                 <input
                   className="input"
                   type="text"
                   required
-                  placeholder="CrateDigger"
+                  placeholder={t('auth.displayNamePlaceholder')}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                 />
               </div>
 
               <div className="field">
-                <label>Preferred Currency</label>
+                <label>{t('auth.currency')}</label>
                 <select
                   className="select"
                   value={currency}
@@ -167,14 +166,14 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
 
           {mode !== 'forgot' && (
             <div className="field">
-              <label>{mode === 'reset' ? 'New Password' : 'Password'}</label>
+              <label>{mode === 'reset' ? t('auth.newPassword') : t('auth.password')}</label>
               <input
                 className="input"
                 type="password"
                 required
                 minLength={8}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                placeholder="At least 8 characters"
+                placeholder={t('auth.passwordPlaceholder')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -183,14 +182,14 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
 
           {(mode === 'register' || mode === 'reset') && (
             <div className="field">
-              <label>{mode === 'reset' ? 'Confirm New Password' : 'Confirm Password'}</label>
+              <label>{mode === 'reset' ? t('auth.confirmNewPassword') : t('auth.confirmPassword')}</label>
               <input
                 className="input"
                 type="password"
                 required
                 minLength={8}
                 autoComplete="new-password"
-                placeholder="Re-enter password"
+                placeholder={t('auth.confirmPlaceholder')}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
@@ -227,14 +226,14 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
 
           <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: '100%', padding: 12 }}>
             {loading
-              ? 'Please wait…'
+              ? t('auth.wait')
               : mode === 'login'
-              ? 'Sign In'
+              ? t('auth.signIn')
               : mode === 'register'
-              ? 'Create Account'
+              ? t('auth.register')
               : mode === 'forgot'
-              ? 'Send Reset Link'
-              : 'Save New Password'}
+              ? t('auth.sendLink')
+              : t('auth.savePassword')}
           </button>
 
           {mode === 'login' && (
@@ -247,7 +246,7 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
                 setInfo(null)
               }}
             >
-              Forgot your password?
+              {t('auth.forgotLink')}
             </button>
           )}
 
@@ -262,7 +261,7 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
                 onResetComplete?.()
               }}
             >
-              ← Back to Sign In
+              {t('auth.backToSignIn')}
             </button>
           )}
         </form>

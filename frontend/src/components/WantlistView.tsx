@@ -30,6 +30,7 @@ import {
   type MediaType,
   type WantlistItem,
 } from '../types'
+import { t } from '../i18n'
 
 interface Props {
   items: WantlistItem[]
@@ -153,7 +154,7 @@ export function WantlistView({
       const res = await api.lookupSearch({ q: lookupQ.trim() })
       setResults(res.results || [])
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Search failed')
+      notify(err instanceof Error ? err.message : t('add.searchFailed'))
     } finally {
       setSearching(false)
     }
@@ -164,7 +165,7 @@ export function WantlistView({
     const artist = (pickedResult?.artist || draftArtist).trim()
     const title = (pickedResult?.title || draftTitle).trim()
     if (!artist || !title) {
-      notify('Artist and title are required')
+      notify(t('srv.artist_title_required'))
       return
     }
     setSavingAdd(true)
@@ -196,9 +197,9 @@ export function WantlistView({
       })
       setAddOpen(false)
       onChanged()
-      notify('Added to Wantlist')
+      notify(t('want.added'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to add to wantlist')
+      notify(err instanceof Error ? err.message : t('srv.wantlist_save_failed'))
     } finally {
       setSavingAdd(false)
     }
@@ -209,9 +210,9 @@ export function WantlistView({
     try {
       const res = await api.importDiscogsWantlist()
       onChanged()
-      notify(`Discogs Wantlist: imported ${res.imported}, skipped ${res.skipped} already listed`)
+      notify(t('want.imported', { imported: res.imported, skipped: res.skipped }))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Discogs wantlist import failed')
+      notify(err instanceof Error ? err.message : t('want.importFailed'))
     } finally {
       setImporting(false)
     }
@@ -222,9 +223,9 @@ export function WantlistView({
     try {
       await api.refreshWantlistValue(it.id)
       onChanged()
-      notify('Updated Discogs price')
+      notify(t('want.priceUpdated'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not refresh price')
+      notify(err instanceof Error ? err.message : t('record.valueRefreshFailed'))
     } finally {
       setRefreshingId(null)
     }
@@ -252,9 +253,9 @@ export function WantlistView({
       })
       setEditingItem(null)
       onChanged()
-      notify('Wantlist item updated')
+      notify(t('want.updated'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Update failed')
+      notify(err instanceof Error ? err.message : t('settings.saveFailed'))
     } finally {
       setSavingEdit(false)
     }
@@ -264,9 +265,9 @@ export function WantlistView({
     try {
       await api.deleteWantlistItem(id)
       onChanged()
-      notify('Removed from Wantlist')
+      notify(t('want.removed'))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Remove failed')
+      notify(err instanceof Error ? err.message : t('srv.wantlist_save_failed'))
     }
   }
 
@@ -278,9 +279,9 @@ export function WantlistView({
       setMovingItem(null)
       onChanged()
       onMovedToVault(created, false)
-      notify(`Moved "${created.title}" to your Vault!`)
+      notify(t('want.moved', { title: created.title }))
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not move to Vault')
+      notify(err instanceof Error ? err.message : t('srv.wantlist_move_failed'))
     } finally {
       setMovingBusy(false)
     }
@@ -296,10 +297,10 @@ export function WantlistView({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h1 style={{ fontSize: '1.35rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Heart size={20} color="#f59e0b" /> Wantlist ({items.length})
+            <Heart size={20} color="#f59e0b" /> {t('want.titleN', { n: items.length })}
           </h1>
           <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
-            Records you&apos;re hunting for — tagged with Circles and ready to move into your Vault.
+            {t('want.intro')}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -314,15 +315,15 @@ export function WantlistView({
             }}
             onClick={() => setCrateDigOpen(true)}
           >
-            <Sparkles size={14} /> Crate Dig
+            <Sparkles size={14} /> {t('dig.short')}
           </button>
           {features.legacyDiscogsSync && discogsConnected && (
             <button type="button" className="btn btn-secondary btn-sm" disabled={importing} onClick={handleImportDiscogs}>
-              <Download size={14} /> {importing ? 'Importing…' : 'Sync Discogs Wantlist'}
+              <Download size={14} /> {importing ? t('want.importing') : t('want.import')}
             </button>
           )}
           <button type="button" className="btn btn-primary btn-sm" onClick={openAddModal}>
-            <Plus size={15} /> Add to Wantlist
+            <Plus size={15} /> {t('want.add')}
           </button>
         </div>
       </div>
@@ -333,7 +334,7 @@ export function WantlistView({
           <Search size={16} />
           <input
             className="input"
-            placeholder="Search wantlist…"
+            placeholder={t('want.search')}
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
             style={{ paddingRight: searchQ ? 32 : undefined }}
@@ -341,7 +342,7 @@ export function WantlistView({
           {searchQ && (
             <button
               type="button"
-              aria-label="Clear search"
+              aria-label={t('collection.clearSearch')}
               onClick={() => setSearchQ('')}
               style={{
                 position: 'absolute',
@@ -361,17 +362,17 @@ export function WantlistView({
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button className={`pill ${filterMode === 'all' ? 'active' : ''}`} onClick={() => setFilterMode('all')}>
-            All <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.all}</span>
+            {t('media.all')} <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.all}</span>
           </button>
           <button
             className={`pill pill-signed ${filterMode === 'high' ? 'active' : ''}`}
             onClick={() => setFilterMode(filterMode === 'high' ? 'all' : 'high')}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
-            <Star size={12} /> High Priority <span style={{ opacity: 0.78, fontSize: '0.8em' }}>{counts.high}</span>
+            <Star size={12} /> {t('want.highPriority')} <span style={{ opacity: 0.78, fontSize: '0.8em' }}>{counts.high}</span>
           </button>
           <button className={`pill ${filterMode === 'vinyl' ? 'active' : ''}`} onClick={() => setFilterMode('vinyl')}>
-            Vinyl <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.vinyl}</span>
+            {t('media.vinyl')} <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.vinyl}</span>
           </button>
           <button className={`pill ${filterMode === 'cd' ? 'active' : ''}`} onClick={() => setFilterMode('cd')}>
             CD <span style={{ opacity: 0.72, fontSize: '0.8em' }}>{counts.cd}</span>
@@ -383,7 +384,7 @@ export function WantlistView({
       {customFolders.length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700, marginRight: 2 }}>
-            Circles:
+            {t('want.groupsLabel')}
           </span>
           <button
             className="pill"
@@ -394,7 +395,7 @@ export function WantlistView({
                 : undefined
             }
           >
-            All
+            {t('media.all')}
           </button>
           {customFolders.map((f) => {
             const active = circleFilter === f
@@ -422,21 +423,21 @@ export function WantlistView({
         <div className="empty-state card">
           <Heart size={36} color="var(--text-dim)" />
           <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text)' }}>
-            {items.length === 0 ? 'Your Wantlist is empty' : 'No wantlist items match your filters'}
+            {items.length === 0 ? t('want.empty') : t('want.noMatch')}
           </div>
           <div style={{ fontSize: '0.84rem', maxWidth: 360 }}>
             {items.length === 0
-              ? 'Add records you are hunting for — or sync your existing Discogs Wantlist in one tap.'
-              : 'Try clearing your search or Circle filter.'}
+              ? t('want.emptyText')
+              : t('want.noMatchText')}
           </div>
           {items.length === 0 && (
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button type="button" className="btn btn-primary btn-sm" onClick={openAddModal}>
-                <Plus size={15} /> Add to Wantlist
+                <Plus size={15} /> {t('want.add')}
               </button>
               {discogsConnected && (
                 <button type="button" className="btn btn-secondary btn-sm" disabled={importing} onClick={handleImportDiscogs}>
-                  <Download size={14} /> Sync Discogs Wantlist
+                  <Download size={14} /> {t('want.import')}
                 </button>
               )}
             </div>
@@ -488,7 +489,7 @@ export function WantlistView({
                       <span style={{ fontWeight: 700, fontSize: '0.95rem', lineHeight: 1.25 }}>{it.title}</span>
                       {it.priority === 'high' && (
                         <span className="signed-pill" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
-                          <Star size={10} /> High
+                          <Star size={10} /> {t('want.high')}
                         </span>
                       )}
                       {(it.folders || []).map((f) => (
@@ -519,7 +520,7 @@ export function WantlistView({
                       </div>
                     )}
                     {it.discogs_notes && (
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>Discogs: {it.discogs_notes}</div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{t('want.discogsNotes', { v: it.discogs_notes })}</div>
                     )}
                     {it.notes && (
                       <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{it.notes}</div>
@@ -534,7 +535,7 @@ export function WantlistView({
                           target="_blank"
                           rel="noreferrer"
                           className="filter-link"
-                          title="View on Discogs"
+                          title={t('record.openDiscogs')}
                           style={{
                             fontSize: '0.78rem',
                             fontWeight: 700,
@@ -556,7 +557,7 @@ export function WantlistView({
                     </div>
                     {it.target_price !== undefined && it.target_price !== null && (
                       <div>
-                        <div style={{ fontSize: '0.64rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Target</div>
+                        <div style={{ fontSize: '0.64rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>{t('want.target')}</div>
                         <div style={{ fontWeight: 700, fontSize: '0.82rem' }}>{formatMoney(it.target_price, it.value_currency)}</div>
                       </div>
                     )}
@@ -570,14 +571,14 @@ export function WantlistView({
                     className="btn btn-primary btn-sm"
                     onClick={() => setMovingItem(it)}
                   >
-                    <ShoppingBag size={13} /> Got It → Vault
+                    <ShoppingBag size={13} /> {t('want.gotIt')}
                   </button>
                   <div style={{ display: 'flex', gap: 6 }}>
                     {it.discogs_release_id && (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        title="Refresh Discogs price"
+                        title={t('want.refreshPrice')}
                         disabled={refreshingId === it.id}
                         onClick={() => handleRefreshPrice(it)}
                       >
@@ -590,15 +591,15 @@ export function WantlistView({
                         target="_blank"
                         rel="noreferrer"
                         className="btn btn-secondary btn-sm"
-                        title="View on Discogs"
+                        title={t('record.openDiscogs')}
                       >
                         <ExternalLink size={13} />
                       </a>
                     )}
-                    <button type="button" className="btn btn-secondary btn-sm" title="Edit" onClick={() => openEdit(it)}>
+                    <button type="button" className="btn btn-secondary btn-sm" title={t('common.edit')} onClick={() => openEdit(it)}>
                       <Pencil size={13} />
                     </button>
-                    <button type="button" className="btn btn-danger btn-sm" title="Remove" onClick={() => handleRemove(it.id)}>
+                    <button type="button" className="btn btn-danger btn-sm" title={t('loc.remove')} onClick={() => handleRemove(it.id)}>
                       <Trash2 size={13} />
                     </button>
                   </div>
@@ -615,9 +616,9 @@ export function WantlistView({
           <div className="modal-panel" style={{ height: 'min(720px, 88dvh)' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header" style={{ flexShrink: 0 }}>
               <h2 style={{ fontSize: '1.05rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Heart size={17} color="#f59e0b" /> Add to Wantlist
+                <Heart size={17} color="#f59e0b" /> {t('want.add')}
               </h2>
-              <button type="button" onClick={() => setAddOpen(false)} aria-label="Close">
+              <button type="button" onClick={() => setAddOpen(false)} aria-label={t('common.close')}>
                 <X size={20} />
               </button>
             </div>
@@ -628,21 +629,21 @@ export function WantlistView({
                     <input
                       className="input"
                       autoFocus
-                      placeholder="Search artist, album, catalog #, or Discogs #ID…"
+                      placeholder={t('want.searchPlaceholder')}
                       value={lookupQ}
                       onChange={(e) => setLookupQ(e.target.value)}
                       style={{ flex: 1 }}
                     />
                     <button type="submit" className="btn btn-primary btn-sm" disabled={searching}>
-                      <Search size={14} /> {searching ? 'Searching…' : 'Search'}
+                      <Search size={14} /> {searching ? t('record.searching') : t('common.search')}
                     </button>
                   </form>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-                      {results.length > 0 ? `${results.length} matches on Discogs` : 'Search Discogs or enter manually'}
+                      {results.length > 0 ? t('want.matches', { n: results.length }) : t('want.searchOrManual')}
                     </span>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManualMode(true)}>
-                      Enter Manually
+                      {t('want.manual')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -693,37 +694,37 @@ export function WantlistView({
                         </div>
                       </div>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPickedResult(null)}>
-                        Change
+                        {t('want.change')}
                       </button>
                     </div>
                   ) : (
                     <>
                       <div className="form-grid form-grid-2">
                         <div className="field">
-                          <label>Artist</label>
+                          <label>{t('field.artist')}</label>
                           <input className="input" required value={draftArtist} onChange={(e) => setDraftArtist(e.target.value)} />
                         </div>
                         <div className="field">
-                          <label>Title</label>
+                          <label>{t('field.title')}</label>
                           <input className="input" required value={draftTitle} onChange={(e) => setDraftTitle(e.target.value)} />
                         </div>
                       </div>
                       <div className="form-grid form-grid-3">
                         <div className="field">
-                          <label>Format</label>
+                          <label>{t('field.release_format')}</label>
                           <select className="select" value={draftMediaType} onChange={(e) => setDraftMediaType(e.target.value as MediaType)}>
-                            <option value="vinyl">Vinyl</option>
+                            <option value="vinyl">{t('mediaOne.vinyl')}</option>
                             <option value="cd">CD</option>
-                            <option value="cassette">Cassette</option>
-                            <option value="other">Other</option>
+                            <option value="cassette">{t('mediaOne.cassette')}</option>
+                            <option value="other">{t('mediaOne.other')}</option>
                           </select>
                         </div>
                         <div className="field">
-                          <label>Year</label>
+                          <label>{t('field.year')}</label>
                           <input className="input" type="number" value={draftYear} onChange={(e) => setDraftYear(e.target.value)} />
                         </div>
                         <div className="field">
-                          <label>Label</label>
+                          <label>{t('field.label')}</label>
                           <input className="input" value={draftLabel} onChange={(e) => setDraftLabel(e.target.value)} />
                         </div>
                       </div>
@@ -732,7 +733,7 @@ export function WantlistView({
 
                   <div className="form-grid form-grid-2">
                     <div className="field">
-                      <label>Target Max Price ({currencySymbol(defaultCurrency)})</label>
+                      <label>{t('want.targetPrice', { cur: currencySymbol(defaultCurrency) })}</label>
                       <input
                         className="input"
                         type="number"
@@ -743,7 +744,7 @@ export function WantlistView({
                       />
                     </div>
                     <div className="field">
-                      <label>Priority</label>
+                      <label>{t('want.priority')}</label>
                       <div style={{ display: 'flex', gap: 6 }}>
                         {(['high', 'normal', 'low'] as const).map((p) => (
                           <button
@@ -762,7 +763,7 @@ export function WantlistView({
 
                   {customFolders.length > 0 && (
                     <div className="field">
-                      <label>Circles</label>
+                      <label>{t('filters.groups')}</label>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {customFolders.map((f) => {
                           const active = draftFolders.includes(f)
@@ -787,10 +788,10 @@ export function WantlistView({
                   )}
 
                   <div className="field">
-                    <label>Notes</label>
+                    <label>{t('field.notes')}</label>
                     <textarea
                       className="textarea"
-                      placeholder="Specific pressing, colour variant, signed edition…"
+                      placeholder={t('want.notesPlaceholder')}
                       value={draftNotes}
                       onChange={(e) => setDraftNotes(e.target.value)}
                     />
@@ -800,11 +801,11 @@ export function WantlistView({
             </div>
             <div style={{ flexShrink: 0, padding: '10px 16px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAddOpen(false)}>
-                Cancel
+                {t('common.cancel')}
               </button>
               {(pickedResult || manualMode) && (
                 <button type="submit" form="want-add-form" className="btn btn-primary btn-sm" disabled={savingAdd}>
-                  <Check size={14} /> {savingAdd ? 'Saving…' : 'Add to Wantlist'}
+                  <Check size={14} /> {savingAdd ? t('common.saving') : t('want.add')}
                 </button>
               )}
             </div>
@@ -817,8 +818,8 @@ export function WantlistView({
         <div className="modal-backdrop" onClick={() => setEditingItem(null)}>
           <div className="modal-panel" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>Edit Wantlist Item</h2>
-              <button type="button" onClick={() => setEditingItem(null)} aria-label="Close">
+              <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('want.editTitle')}</h2>
+              <button type="button" onClick={() => setEditingItem(null)} aria-label={t('common.close')}>
                 <X size={20} />
               </button>
             </div>
@@ -828,11 +829,11 @@ export function WantlistView({
               </div>
               <div className="form-grid form-grid-2">
                 <div className="field">
-                  <label>Target Max Price ({currencySymbol(editingItem.value_currency)})</label>
+                  <label>{t('want.targetPrice', { cur: currencySymbol(editingItem.value_currency) })}</label>
                   <input className="input" type="number" step="0.01" value={editTarget} onChange={(e) => setEditTarget(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label>Priority</label>
+                  <label>{t('want.priority')}</label>
                   <div style={{ display: 'flex', gap: 6 }}>
                     {(['high', 'normal', 'low'] as const).map((p) => (
                       <button
@@ -850,7 +851,7 @@ export function WantlistView({
               </div>
               {customFolders.length > 0 && (
                 <div className="field">
-                  <label>Circles</label>
+                  <label>{t('filters.groups')}</label>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {customFolders.map((f) => {
                       const active = editFolders.includes(f)
@@ -874,15 +875,15 @@ export function WantlistView({
                 </div>
               )}
               <div className="field">
-                <label>Notes</label>
+                <label>{t('field.notes')}</label>
                 <textarea className="textarea" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingItem(null)}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm" disabled={savingEdit}>
-                  <Check size={14} /> {savingEdit ? 'Saving…' : 'Save'}
+                  <Check size={14} /> {savingEdit ? t('common.saving') : t('common.save')}
                 </button>
               </div>
             </form>
@@ -894,7 +895,7 @@ export function WantlistView({
       {movingItem && (
         <QuickVaultModal
           hint={<DuplicateHint existing={collectionItems} releaseId={movingItem.discogs_release_id} masterId={movingItem.discogs_master_id} />}
-          heading="Move to Your Vault"
+          heading={t('qv.move')}
           title={movingItem.title}
           artist={movingItem.artist}
           defaultCurrency={defaultCurrency}

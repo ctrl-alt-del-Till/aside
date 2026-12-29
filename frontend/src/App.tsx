@@ -42,7 +42,8 @@ import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
 import { features } from './features'
-import { albumKey, discogsStatusLabel, groupByAlbum, groupSummary, locationsText, plural, versionLabel } from './versions'
+import { albumKey, discogsStatusLabel, groupByAlbum, groupSummary, locationsText, versionLabel } from './versions'
+import { getLocale, isLocale, setLocale, t, tp, useI18n } from './i18n'
 import { DiscogsDataNotice } from './components/DiscogsAttribution'
 
 type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
@@ -62,11 +63,12 @@ function getForSaleRoute(): { slug: string; itemId: string | null } | null {
 }
 
 export function App() {
-  const publicSlug = getPublicShareSlug()
+  // Öffentliche Seiten sind ausgeblendet (CLAUDE.md, Phase 2c und 6)
+  const publicSlug = features.publicPages ? getPublicShareSlug() : null
   if (publicSlug) {
     return <PublicCollectionView slug={publicSlug} />
   }
-  const forSale = getForSaleRoute()
+  const forSale = features.publicPages && features.sale ? getForSaleRoute() : null
   if (forSale) {
     return <PublicForSaleView slug={forSale.slug} initialItemId={forSale.itemId} />
   }
@@ -117,6 +119,8 @@ function loadPrefs(): {
 }
 
 function AuthenticatedApp() {
+  // Sprachwechsel rendert die ganze App neu (ohne Neuladen)
+  useI18n()
   const [initialPrefs] = useState(loadPrefs)
   const [user, setUser] = useState<User | null>(null)
   const [discogsOAuthConfigured, setDiscogsOAuthConfigured] = useState(false)
@@ -408,7 +412,7 @@ function AuthenticatedApp() {
   )
   // Zähler „x Alben, y Exemplare“: immer sichtbar, unabhängig vom Zusammenfassen
   const albumTotal = useMemo(() => groupByAlbum(visibleItems).length, [visibleItems])
-  const albumCountText = `${plural(albumTotal, 'Album', 'Alben')}, ${plural(visibleItems.length, 'Exemplar', 'Exemplare')}`
+  const albumCountText = `${tp('collection.albums', albumTotal)}, ${tp('collection.items', visibleItems.length)}`
 
   const totalRenderedCount = stackedGridGroups.length
   const hasMoreToRender = renderLimit < totalRenderedCount
@@ -529,6 +533,22 @@ function AuthenticatedApp() {
       .finally(() => setBooting(false))
   }, [])
 
+  // Nach der Anmeldung gilt die Sprache im Konto. Ist dort noch keine
+  // gewählt, wird die Sprache der Anmeldeseite übernommen.
+  const userId = user?.id
+  const userLocale = user?.locale
+  useEffect(() => {
+    if (!userId) return
+    if (isLocale(userLocale)) {
+      setLocale(userLocale)
+    } else {
+      api
+        .updateProfile({ locale: getLocale() })
+        .then((res) => setUser(res.user))
+        .catch(() => {})
+    }
+  }, [userId, userLocale])
+
   // Handle Discogs OAuth & Email verification/change redirect toasts
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -536,24 +556,24 @@ function AuthenticatedApp() {
     const notice = params.get('notice')
     if (d) {
       if (d === 'connected') {
-        notify('Discogs account connected!')
+        notify(t('app.discogsConnected'))
         setActiveTab('settings')
       } else if (d === 'cancelled') {
-        notify('Discogs authorization cancelled')
+        notify(t('app.discogsCancelled'))
       } else {
-        notify('Discogs connection could not be completed')
+        notify(t('app.discogsFailed'))
       }
       window.history.replaceState({}, '', '/')
     } else if (notice) {
       if (notice === 'email_verified') {
-        notify('Email address confirmed!')
+        notify(t('app.emailConfirmed'))
       } else if (notice === 'email_changed') {
-        notify('Email address updated!')
+        notify(t('app.emailUpdated'))
         api.me().then((res) => setUser(res.user)).catch(() => {})
       } else if (notice === 'email_taken') {
-        notify('That email address is already in use')
+        notify(t('srv.email_taken'))
       } else if (notice === 'invalid_link') {
-        notify('That link is invalid or has expired')
+        notify(t('app.linkInvalid'))
       }
       window.history.replaceState({}, '', '/')
     }
@@ -597,12 +617,12 @@ function AuthenticatedApp() {
       const st = await api.discogsRefreshAll()
       setRefreshStatus(st)
       if (st.total === 0) {
-        notify('No Discogs-linked records to refresh')
+        notify(t('app.refreshNone'))
       } else {
-        notify(`Refreshing prices for ${st.total} records…`)
+        notify(t('app.refreshStarted', { n: st.total }))
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to start price refresh')
+      notify(err instanceof Error ? err.message : t('app.refreshFailed'))
     }
   }, [notify])
 
@@ -615,7 +635,7 @@ function AuthenticatedApp() {
         if (!st.running) {
           loadCollection()
           loadStats()
-          notify(`Updated prices for ${st.updated} of ${st.total} records`)
+          notify(t('app.refreshDone', { updated: st.updated, total: st.total }))
         }
       } catch {
         // ignore transient poll errors
@@ -631,7 +651,7 @@ function AuthenticatedApp() {
           <div className="brand-icon" style={{ width: 48, height: 48, borderRadius: 14 }}>
             <Disc3 size={28} />
           </div>
-          <span style={{ color: 'var(--text-muted)' }}>Loading VinylVault…</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('app.loading')}</span>
         </div>
       </div>
     )
@@ -647,7 +667,7 @@ function AuthenticatedApp() {
         }}
         onSuccess={(u) => {
           setUser(u)
-          notify(`Welcome, ${u.username}!`)
+          notify(t('app.welcome', { name: u.username }))
         }}
       />
     )
@@ -663,24 +683,24 @@ function AuthenticatedApp() {
           <div className="brand-icon">
             <Disc3 size={20} />
           </div>
-          VinylVault
+          {t('app.name')}
         </div>
 
         <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setAddModalTab('scan')}>
-          <ScanBarcode size={18} /> Scan / Add Record
+          <ScanBarcode size={18} /> {t('nav.scanAdd')}
         </button>
 
         <button
           className={`nav-item ${activeTab === 'collection' ? 'active' : ''}`}
           onClick={() => setActiveTab('collection')}
         >
-          <Library size={18} /> Collection
+          <Library size={18} /> {t('nav.collection')}
         </button>
         <button
           className={`nav-item ${activeTab === 'wantlist' ? 'active' : ''}`}
           onClick={() => setActiveTab('wantlist')}
         >
-          <Heart size={18} /> Wantlist
+          <Heart size={18} /> {t('nav.wantlist')}
           {wantlistItems.length > 0 && (
             <span style={{ marginLeft: 'auto', fontSize: '0.74rem', opacity: 0.78 }}>{wantlistItems.length}</span>
           )}
@@ -689,14 +709,14 @@ function AuthenticatedApp() {
           className={`nav-item ${activeTab === 'portfolio' ? 'active' : ''}`}
           onClick={() => setActiveTab('portfolio')}
         >
-          <TrendingUp size={18} /> Portfolio &amp; P/L
+          <TrendingUp size={18} /> {t('nav.stats')}
         </button>
-        {(allItems.length >= 4 || items.length >= 4) && (
+        {features.quiz && (allItems.length >= 4 || items.length >= 4) && (
           <button
             className="nav-item"
             onClick={() => setQuizOpen(true)}
           >
-            <Sparkles size={18} /> Vault Quiz
+            <Sparkles size={18} /> {t('nav.quiz')}
           </button>
         )}
         {(allItems.length > 0 || items.length > 0) && (
@@ -704,28 +724,28 @@ function AuthenticatedApp() {
             className="nav-item"
             onClick={() => setCoverWallOpen(true)}
           >
-            <LayoutGrid size={18} /> Cover Wall
+            <LayoutGrid size={18} /> {t('nav.coverWall')}
           </button>
         )}
         <button
           className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
           onClick={() => setActiveTab('settings')}
         >
-          <Settings size={18} /> Account &amp; Discogs
+          <Settings size={18} /> {t('nav.settings')}
         </button>
         {user.is_admin && (
           <button
             className={`nav-item ${activeTab === 'admin' ? 'active' : ''}`}
             onClick={() => setActiveTab('admin')}
           >
-            <Shield size={18} /> Admin
+            <Shield size={18} /> {t('nav.admin')}
           </button>
         )}
 
         <div className="sidebar-footer">
           <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{user.username}</div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-            {stats ? `${stats.total_items} items · ${formatMoney(stats.total_estimated_value, stats.currency)}` : user.email}
+            {stats ? `${tp('collection.items', stats.total_items)} · ${formatMoney(stats.total_estimated_value, stats.currency)}` : user.email}
           </div>
         </div>
       </aside>
@@ -737,17 +757,17 @@ function AuthenticatedApp() {
             <div className="brand-icon">
               <Disc3 size={19} />
             </div>
-            VinylVault
+            {t('app.name')}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {(allItems.length >= 4 || items.length >= 4) && (
+            {features.quiz && (allItems.length >= 4 || items.length >= 4) && (
               <button
                 className="pill"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 10px', fontSize: '0.78rem' }}
                 onClick={() => setQuizOpen(true)}
-                title="Play Vault Quiz"
+                title={t('nav.quiz')}
               >
-                <Sparkles size={13} /> Quiz
+                <Sparkles size={13} /> {t('nav.quiz')}
               </button>
             )}
             {user.is_admin && (
@@ -756,7 +776,7 @@ function AuthenticatedApp() {
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 10px', fontSize: '0.78rem' }}
                 onClick={() => setActiveTab('admin')}
               >
-                <Shield size={13} /> Admin
+                <Shield size={13} /> {t('nav.admin')}
               </button>
             )}
             {installPrompt && (
@@ -769,7 +789,7 @@ function AuthenticatedApp() {
                   setInstallPrompt(null)
                 }}
               >
-                <Download size={13} /> Install App
+                <Download size={13} /> {t('app.install')}
               </button>
             )}
             {stats && (
@@ -789,14 +809,14 @@ function AuthenticatedApp() {
                   <input
                     className="input"
                     style={{ paddingRight: searchQ ? 36 : undefined }}
-                    placeholder="Search artist, album, track, catalog #, label…"
+                    placeholder={t('collection.searchPlaceholder')}
                     value={searchQ}
                     onChange={(e) => setSearchQ(e.target.value)}
                   />
                   {searchQ && (
                     <button
                       type="button"
-                      aria-label="Clear search"
+                      aria-label={t('collection.clearSearch')}
                       onClick={() => setSearchQ('')}
                       style={{
                         position: 'absolute',
@@ -822,8 +842,8 @@ function AuthenticatedApp() {
                     const pick = visibleItems[Math.floor(Math.random() * visibleItems.length)]
                     setSelectedItem(pick)
                   }}
-                  title="Zufälliges Album aus der aktuellen Ansicht"
-                  aria-label="Zufälliges Album"
+                  title={t('collection.randomTitle')}
+                  aria-label={t('collection.random')}
                 >
                   <Shuffle size={18} />
                 </button>
@@ -835,40 +855,40 @@ function AuthenticatedApp() {
                     if (visibleItems.length === 0) return
                     const unplayed = visibleItems.filter((x) => !x.play_count || x.play_count === 0)
                     let pool = unplayed
-                    let reason = 'Never spun yet!'
+                    let reason = t('dust.neverSpun')
                     if (pool.length === 0) {
                       const sortedOldest = [...visibleItems].sort((a, b) =>
                         (a.last_played_at || '').localeCompare(b.last_played_at || '')
                       )
                       pool = sortedOldest.slice(0, Math.max(1, Math.ceil(sortedOldest.length * 0.25)))
-                      reason = 'Least recently spun'
+                      reason = t('dust.leastRecent')
                     }
                     const pick = pool[Math.floor(Math.random() * pool.length)]
                     setSelectedItem(pick)
                     notify(
                       activePlaylist
-                        ? `Dust Off (${activePlaylist.name}): ${pick.title} (${reason})`
+                        ? t('dust.pickPlaylist', { playlist: activePlaylist.name, title: pick.title, reason })
                         : activePlaylistId === '__unassigned__'
-                          ? `Dust Off (Not in a Playlist): ${pick.title} (${reason})`
-                          : `Dust Off: ${pick.title} (${reason})`
+                          ? t('dust.pickUnlisted', { title: pick.title, reason })
+                          : t('dust.pick', { title: pick.title, reason })
                     )
                   }}
-                  aria-label="Dust Off"
+                  aria-label={t('dust.label')}
                   title={
                     activePlaylist
-                      ? `Dust Off: pick an unplayed or least-recently-spun album from "${activePlaylist.name}"`
+                      ? t('dust.titlePlaylist', { playlist: activePlaylist.name })
                       : activePlaylistId === '__unassigned__'
-                        ? 'Dust Off: pick an unplayed or least-recently-spun album not in any playlist'
-                        : 'Dust Off: pick an unplayed or least-recently-spun album from current view'
+                        ? t('dust.titleUnlisted')
+                        : t('dust.title')
                   }
                 >
                   <Sparkles size={15} color="#f59e0b" />{' '}
                   <span className="btn-label">
                     {activePlaylist
-                      ? `Dust Off · ${activePlaylist.name}`
+                      ? `${t('dust.label')} · ${activePlaylist.name}`
                       : activePlaylistId === '__unassigned__'
-                        ? 'Dust Off · Unlisted'
-                        : 'Dust Off'}
+                        ? `${t('dust.label')} · ${t('playlists.unlistedShort')}`
+                        : t('dust.label')}
                   </span>
                 </button>
                 <button
@@ -876,17 +896,17 @@ function AuthenticatedApp() {
                   style={{ padding: '10px 12px', fontSize: '0.8rem' }}
                   aria-pressed={combineAlbums}
                   onClick={() => setCombineAlbums((v) => !v)}
-                  title="Gleiche Alben (Master-ID, sonst Release-ID) zu einer Karte zusammenfassen"
-                  aria-label="Gleiche Alben zusammenfassen"
+                  title={t('collection.combineTitle')}
+                  aria-label={t('collection.combine')}
                 >
-                  <Copy size={15} /> <span className="btn-label">Gleiche Alben zusammenfassen</span>
+                  <Copy size={15} /> <span className="btn-label">{t('collection.combine')}</span>
                 </button>
                 <button
                   className="btn btn-secondary"
                   style={{ padding: '10px 12px' }}
                   onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
-                  title="Kacheln oder Liste"
-                  aria-label={viewMode === 'grid' ? 'Als Liste anzeigen' : 'Als Kacheln anzeigen'}
+                  title={t('collection.viewTitle')}
+                  aria-label={viewMode === 'grid' ? t('collection.showList') : t('collection.showGrid')}
                 >
                   {viewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
                 </button>
@@ -904,7 +924,7 @@ function AuthenticatedApp() {
                     marginRight: 2,
                   }}
                 >
-                  <ListMusic size={13} color="#f59e0b" /> Playlists:
+                  <ListMusic size={13} color="#f59e0b" /> {t('playlists.label')}
                 </span>
                 <button
                   type="button"
@@ -912,7 +932,7 @@ function AuthenticatedApp() {
                   style={{ padding: '4px 10px', fontSize: '0.76rem' }}
                   onClick={() => setActivePlaylistId(null)}
                 >
-                  All Vault
+                  {t('playlists.all')}
                 </button>
                 {playlists.map((pl) => {
                   const active = activePlaylistId === pl.id
@@ -930,7 +950,7 @@ function AuthenticatedApp() {
                         gap: 5,
                       }}
                       onClick={() => setActivePlaylistId(active ? null : pl.id)}
-                      title={pl.description || (pl.kind === 'smart' ? 'Smart filter playlist' : 'Curated album playlist')}
+                      title={pl.description || (pl.kind === 'smart' ? t('playlists.smartTitle') : t('playlists.manualTitle'))}
                     >
                       {pl.kind === 'smart' && <Sparkles size={11} color={active ? '#0c0d10' : '#f59e0b'} />}
                       {pl.name}
@@ -952,9 +972,9 @@ function AuthenticatedApp() {
                     onClick={() =>
                       setActivePlaylistId(activePlaylistId === '__unassigned__' ? null : '__unassigned__')
                     }
-                    title="Show albums that aren't in any playlist yet"
+                    title={t('playlists.unlistedTitle')}
                   >
-                    Not in a Playlist
+                    {t('playlists.unlisted')}
                     <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{unassignedPlaylistCount}</span>
                   </button>
                 )}
@@ -971,9 +991,9 @@ function AuthenticatedApp() {
                       color: 'var(--text-muted)',
                     }}
                     onClick={() => setPlaylistModal({ open: true, editing: activePlaylist })}
-                    title={`Edit "${activePlaylist.name}"`}
+                    title={t('playlists.editTitle', { name: activePlaylist.name })}
                   >
-                    <Pencil size={11} /> Edit
+                    <Pencil size={11} /> {t('common.edit')}
                   </button>
                 )}
                 <button
@@ -990,18 +1010,18 @@ function AuthenticatedApp() {
                   }}
                   onClick={() => setPlaylistModal({ open: true, editing: null, initialMode: 'manual' })}
                 >
-                  <Plus size={12} /> New Playlist
+                  <Plus size={12} /> {t('playlists.new')}
                 </button>
               </div>
 
               <div className="filter-row">
                 <div className="pills">
                   {[
-                    { id: 'all', label: 'All', count: filterCounts.all },
-                    { id: 'vinyl', label: 'Vinyl', count: filterCounts.vinyl },
-                    { id: 'cd', label: 'CDs', count: filterCounts.cd },
-                    { id: 'cassette', label: 'Tapes', count: filterCounts.cassette },
-                    { id: 'other', label: 'Other', count: filterCounts.other },
+                    { id: 'all', label: t('media.all'), count: filterCounts.all },
+                    { id: 'vinyl', label: t('media.vinyl'), count: filterCounts.vinyl },
+                    { id: 'cd', label: t('media.cd'), count: filterCounts.cd },
+                    { id: 'cassette', label: t('media.cassette'), count: filterCounts.cassette },
+                    { id: 'other', label: t('media.other'), count: filterCounts.other },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -1030,7 +1050,7 @@ function AuthenticatedApp() {
                     }}
                   >
                     <ArrowUpDown size={14} />
-                    <span>Sort:</span>
+                    <span>{t('sort.label')}</span>
                     <select
                       className="select"
                       style={{ width: 'auto', padding: '6px 10px', fontSize: '0.84rem' }}
@@ -1048,18 +1068,18 @@ function AuthenticatedApp() {
                         else if (v === 'year_asc' && wasOrig) setSortBy('orig_year_asc')
                         else setSortBy(v)
                       }}
-                      aria-label="Sort collection"
+                      aria-label={t('sort.aria')}
                     >
-                      <option value="created_desc">Recently Added</option>
-                      <option value="artist_asc">Artist (A–Z)</option>
-                      <option value="title_asc">Title (A–Z)</option>
-                      <option value="year_desc">Year (Newest)</option>
-                      <option value="year_asc">Year (Oldest)</option>
-                      <option value="value_desc">Highest Value</option>
-                      <option value="demand_desc">Highest Demand</option>
-                      <option value="pl_desc">Top Profit</option>
-                      <option value="played_desc">Recently Spun</option>
-                      <option value="plays_desc">Most Played</option>
+                      <option value="created_desc">{t('sort.created_desc')}</option>
+                      <option value="artist_asc">{t('sort.artist_asc')}</option>
+                      <option value="title_asc">{t('sort.title_asc')}</option>
+                      <option value="year_desc">{t('sort.year_desc')}</option>
+                      <option value="year_asc">{t('sort.year_asc')}</option>
+                      <option value="value_desc">{t('sort.value_desc')}</option>
+                      {features.demand && <option value="demand_desc">{t('sort.demand_desc')}</option>}
+                      {features.profitLoss && <option value="pl_desc">{t('sort.pl_desc')}</option>}
+                      <option value="played_desc">{t('sort.played_desc')}</option>
+                      <option value="plays_desc">{t('sort.plays_desc')}</option>
                     </select>
                   </label>
 
@@ -1079,11 +1099,11 @@ function AuthenticatedApp() {
                         onClick={flip}
                         title={
                           isOrig
-                            ? 'Sorting by Original album release year — click to flip to Pressing / Reissue year'
-                            : 'Sorting by Pressing / Reissue year — click to flip to Original album release year'
+                            ? t('sort.origTitle')
+                            : t('sort.pressTitle')
                         }
                       >
-                        {isOrig ? 'Original ⇄' : 'Pressing ⇄'}
+                        {isOrig ? t('sort.orig') : t('sort.press')}
                       </button>
                     )
                   })()}
@@ -1096,7 +1116,7 @@ function AuthenticatedApp() {
                     aria-expanded={filtersOpen}
                   >
                     <SlidersHorizontal size={15} />
-                    Filters
+                    {t('filters.title')}
                     {drawerFilterCount > 0 && (
                       <span
                         style={{
@@ -1123,21 +1143,21 @@ function AuthenticatedApp() {
               {hasActiveFilter && (() => {
                 const chips: Array<{ key: string; label: string; onRemove: () => void }> = []
                 if (artistFilter !== 'all')
-                  chips.push({ key: 'artist', label: `Artist: ${artistFilter}`, onRemove: () => setArtistFilter('all') })
+                  chips.push({ key: 'artist', label: t('chip.artist', { v: artistFilter }), onRemove: () => setArtistFilter('all') })
                 if (genreFilter !== 'all')
-                  chips.push({ key: 'genre', label: `Genre: ${genreFilter}`, onRemove: () => setGenreFilter('all') })
+                  chips.push({ key: 'genre', label: t('chip.genre', { v: genreFilter }), onRemove: () => setGenreFilter('all') })
                 if (labelFilter !== 'all')
-                  chips.push({ key: 'label', label: `Label: ${labelFilter}`, onRemove: () => setLabelFilter('all') })
+                  chips.push({ key: 'label', label: t('chip.label', { v: labelFilter }), onRemove: () => setLabelFilter('all') })
                 if (countryFilter !== 'all')
-                  chips.push({ key: 'country', label: `Country: ${countryFilter}`, onRemove: () => setCountryFilter('all') })
+                  chips.push({ key: 'country', label: t('chip.country', { v: countryFilter }), onRemove: () => setCountryFilter('all') })
                 if (decadeFilter !== 'all')
-                  chips.push({ key: 'decade', label: `Decade: ${decadeFilter}`, onRemove: () => setDecadeFilter('all') })
+                  chips.push({ key: 'decade', label: t('chip.decade', { v: decadeFilter }), onRemove: () => setDecadeFilter('all') })
                 if (vinylFormat !== 'all') {
                   const fmtLabels: Record<string, string> = {
                     lp: 'LP',
                     ep: 'EP',
                     single: 'Single',
-                    boxset: 'Box Set',
+                    boxset: t('fmt.boxset'),
                     '12': '12"',
                     '10': '10"',
                     '7': '7" / 45s',
@@ -1145,36 +1165,36 @@ function AuthenticatedApp() {
                   }
                   chips.push({
                     key: 'fmt',
-                    label: `Format: ${fmtLabels[vinylFormat] || vinylFormat}`,
+                    label: t('chip.format', { v: fmtLabels[vinylFormat] || vinylFormat }),
                     onRemove: () => setVinylFormat('all'),
                   })
                 }
                 if (minGradeFilter !== 'all')
-                  chips.push({ key: 'grade', label: `Grade ≥ ${minGradeFilter}`, onRemove: () => setMinGradeFilter('all') })
+                  chips.push({ key: 'grade', label: t('chip.grade', { v: minGradeFilter }), onRemove: () => setMinGradeFilter('all') })
                 if (demandFilter !== 'all')
                   chips.push({
                     key: 'demand',
-                    label: `Demand: ${demandFilter[0].toUpperCase() + demandFilter.slice(1)}`,
+                    label: t('chip.demand', { v: demandFilter[0].toUpperCase() + demandFilter.slice(1) }),
                     onRemove: () => setDemandFilter('all'),
                   })
                 if (locationFilter !== 'all')
                   chips.push({
                     key: 'loc',
-                    label: `Location: ${locationFilter === '__unassigned__' ? 'No Location' : locationFilter}`,
+                    label: t('chip.location', { v: locationFilter === '__unassigned__' ? t('filters.noLocation') : locationFilter }),
                     onRemove: () => setLocationFilter('all'),
                   })
                 if (signedOnly)
-                  chips.push({ key: 'signed', label: 'Signed', onRemove: () => setSignedOnly(false) })
+                  chips.push({ key: 'signed', label: t('filters.signed'), onRemove: () => setSignedOnly(false) })
                 if (neverSpunOnly)
-                  chips.push({ key: 'unspun', label: 'Never Spun', onRemove: () => setNeverSpunOnly(false) })
+                  chips.push({ key: 'unspun', label: t('filters.neverSpun'), onRemove: () => setNeverSpunOnly(false) })
                 if (forSaleOnly)
-                  chips.push({ key: 'forsale', label: 'For Sale', onRemove: () => setForSaleOnly(false) })
+                  chips.push({ key: 'forsale', label: t('filters.forSale'), onRemove: () => setForSaleOnly(false) })
                 if (duplicatesOnly)
-                  chips.push({ key: 'dups', label: 'Duplicates', onRemove: () => setDuplicatesOnly(false) })
+                  chips.push({ key: 'dups', label: t('filters.duplicates'), onRemove: () => setDuplicatesOnly(false) })
                 for (const c of selectedCircles) {
                   chips.push({
                     key: `circle-${c}`,
-                    label: `Circle: ${c === '__unassigned__' ? 'Untagged' : c}`,
+                    label: t('chip.group', { v: c === '__unassigned__' ? t('filters.noGroup') : c }),
                     onRemove: () => setSelectedCircles((prev) => prev.filter((x) => x !== c)),
                   })
                 }
@@ -1189,7 +1209,7 @@ function AuthenticatedApp() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong> (von {stats?.total_items || filterCounts.all})
+                      <strong style={{ color: 'var(--text)' }}>{albumCountText}</strong> {t('collection.ofTotal', { n: stats?.total_items || filterCounts.all })}
                       {filteredValue > 0 && (
                         <>
                           {' · '}
@@ -1212,7 +1232,7 @@ function AuthenticatedApp() {
                           gap: 5,
                         }}
                         onClick={ch.onRemove}
-                        title={`Remove ${ch.label} filter`}
+                        title={t('chip.remove', { v: ch.label })}
                       >
                         {ch.label}
                         <X size={12} />
@@ -1228,7 +1248,7 @@ function AuthenticatedApp() {
                       }}
                       onClick={resetAllFilters}
                     >
-                      Clear all
+                      {t('filters.clearAll')}
                     </button>
                     {visibleItems.length > 0 && (
                       <button
@@ -1244,9 +1264,9 @@ function AuthenticatedApp() {
                           gap: 4,
                         }}
                         onClick={() => setBulkEditOpen(true)}
-                        title="Bulk update location, circle, or playlist for these filtered records"
+                        title={t('filters.bulkTitle')}
                       >
-                        <Layers size={11} /> Bulk Edit ({visibleItems.length})
+                        <Layers size={11} /> {t('filters.bulk', { n: visibleItems.length })}
                       </button>
                     )}
                     {!activePlaylist && (searchQ || mediaFilter !== 'all' || drawerFilterCount > 0) && (
@@ -1263,9 +1283,9 @@ function AuthenticatedApp() {
                           gap: 4,
                         }}
                         onClick={() => setPlaylistModal({ open: true, editing: null, initialMode: 'smart' })}
-                        title="Save this filter combination as an auto-updating Smart Playlist"
+                        title={t('filters.saveSmartTitle')}
                       >
-                        <Sparkles size={11} /> Save as Smart Playlist
+                        <Sparkles size={11} /> {t('filters.saveSmart')}
                       </button>
                     )}
                   </div>
@@ -1295,7 +1315,7 @@ function AuthenticatedApp() {
                         color: 'var(--text-dim)',
                       }}
                     >
-                      Music
+                      {t('filters.music')}
                     </span>
                     <div
                       style={{
@@ -1309,9 +1329,9 @@ function AuthenticatedApp() {
                         style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                         value={artistFilter}
                         onChange={(e) => setArtistFilter(e.target.value)}
-                        aria-label="Artist filter"
+                        aria-label={t('filters.artistAria')}
                       >
-                        <option value="all">All Artists ({facets.artists.length})</option>
+                        <option value="all">{t('filters.allArtists', { n: facets.artists.length })}</option>
                         {facets.artists.map((a) => (
                           <option key={a.name} value={a.name}>
                             {a.name} ({a.count})
@@ -1325,9 +1345,9 @@ function AuthenticatedApp() {
                           style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                           value={genreFilter}
                           onChange={(e) => setGenreFilter(e.target.value)}
-                          aria-label="Genre filter"
+                          aria-label={t('filters.genreAria')}
                         >
-                          <option value="all">All Genres</option>
+                          <option value="all">{t('filters.allGenres')}</option>
                           {facets.genres.map((g) => (
                             <option key={g} value={g}>
                               {g}
@@ -1342,9 +1362,9 @@ function AuthenticatedApp() {
                           style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                           value={labelFilter}
                           onChange={(e) => setLabelFilter(e.target.value)}
-                          aria-label="Label filter"
+                          aria-label={t('filters.labelAria')}
                         >
-                          <option value="all">All Labels</option>
+                          <option value="all">{t('filters.allLabels')}</option>
                           {facets.labels.map((l) => (
                             <option key={l.name} value={l.name}>
                               {l.name} ({l.count})
@@ -1359,9 +1379,9 @@ function AuthenticatedApp() {
                           style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                           value={countryFilter}
                           onChange={(e) => setCountryFilter(e.target.value)}
-                          aria-label="Country filter"
+                          aria-label={t('filters.countryAria')}
                         >
-                          <option value="all">All Countries</option>
+                          <option value="all">{t('filters.allCountries')}</option>
                           {facets.countries.map((c) => (
                             <option key={c.name} value={c.name}>
                               {c.name} ({c.count})
@@ -1376,9 +1396,9 @@ function AuthenticatedApp() {
                           style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                           value={decadeFilter}
                           onChange={(e) => setDecadeFilter(e.target.value)}
-                          aria-label="Decade filter"
+                          aria-label={t('filters.decadeAria')}
                         >
-                          <option value="all">All Decades</option>
+                          <option value="all">{t('filters.allDecades')}</option>
                           {facets.decades.map((d) => (
                             <option key={d.name} value={d.name}>
                               {d.name} ({d.count})
@@ -1400,7 +1420,7 @@ function AuthenticatedApp() {
                         color: 'var(--text-dim)',
                       }}
                     >
-                      Format &amp; Grade
+                      {t('filters.formatGrade')}
                     </span>
                     <div
                       style={{
@@ -1415,16 +1435,16 @@ function AuthenticatedApp() {
                           style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                           value={vinylFormat}
                           onChange={(e) => setVinylFormat(e.target.value)}
-                          aria-label="Vinyl format filter"
+                          aria-label={t('filters.formatAria')}
                         >
-                          <option value="all">All Vinyl Formats</option>
-                          <optgroup label="Release Type">
-                            <option value="lp">LP (Album)</option>
+                          <option value="all">{t('filters.allFormats')}</option>
+                          <optgroup label={t('filters.releaseType')}>
+                            <option value="lp">{t('fmt.lpAlbum')}</option>
                             <option value="ep">EP</option>
-                            <option value="single">Single</option>
-                            <option value="boxset">Box Set</option>
+                            <option value="single">{t('fmt.single')}</option>
+                            <option value="boxset">{t('fmt.boxset')}</option>
                           </optgroup>
-                          <optgroup label="Size &amp; Speed">
+                          <optgroup label={t('filters.sizeSpeed')}>
                             <option value="12">12&quot;</option>
                             <option value="10">10&quot;</option>
                             <option value="7">7&quot; / 45s</option>
@@ -1438,13 +1458,13 @@ function AuthenticatedApp() {
                         style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                         value={minGradeFilter}
                         onChange={(e) => setMinGradeFilter(e.target.value)}
-                        aria-label="Minimum media grade filter"
+                        aria-label={t('filters.gradeAria')}
                       >
-                        <option value="all">Any Media Grade</option>
-                        <option value="M">M (Mint only)</option>
-                        <option value="NM">NM or better</option>
-                        <option value="VG+">VG+ or better</option>
-                        <option value="VG">VG or better</option>
+                        <option value="all">{t('filters.anyGrade')}</option>
+                        <option value="M">{t('filters.gradeM')}</option>
+                        <option value="NM">{t('filters.gradeBetter', { g: 'NM' })}</option>
+                        <option value="VG+">{t('filters.gradeBetter', { g: 'VG+' })}</option>
+                        <option value="VG">{t('filters.gradeBetter', { g: 'VG' })}</option>
                       </select>
 
                       {facets.locations.length > 0 && (
@@ -1453,9 +1473,9 @@ function AuthenticatedApp() {
                           style={{ padding: '7px 10px', fontSize: '0.82rem' }}
                           value={locationFilter}
                           onChange={(e) => setLocationFilter(e.target.value)}
-                          aria-label="Location filter"
+                          aria-label={t('filters.locationAria')}
                         >
-                          <option value="all">All Locations</option>
+                          <option value="all">{t('filters.allLocations')}</option>
                           {facets.locations.map((loc) => (
                             <option key={loc.label} value={loc.label}>
                               {loc.depth > 0 ? `${'  '.repeat(loc.depth)}↳ ` : ''}
@@ -1464,7 +1484,7 @@ function AuthenticatedApp() {
                           ))}
                           {facets.unassignedLocationCount > 0 && (
                             <option value="__unassigned__">
-                              No Location ({facets.unassignedLocationCount})
+                              {t('filters.noLocation')} ({facets.unassignedLocationCount})
                             </option>
                           )}
                         </select>
@@ -1483,14 +1503,14 @@ function AuthenticatedApp() {
                         color: 'var(--text-dim)',
                       }}
                     >
-                      Market &amp; Status
+                      {t('filters.status')}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       {(() => {
                         const dCounts = facets.demandCounts
                         const totalWithDemand =
                           dCounts.grail + dCounts.sought + dCounts.steady + dCounts.common
-                        if (totalWithDemand === 0) return null
+                        if (!features.demand || totalWithDemand === 0) return null
                         const tiers: Array<{
                           key: DemandTier
                           label: string
@@ -1577,7 +1597,7 @@ function AuthenticatedApp() {
                         style={{ padding: '4px 10px', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                         onClick={() => setSignedOnly((v) => !v)}
                       >
-                        <PenTool size={12} /> Signed
+                        <PenTool size={12} /> {t('filters.signed')}
                         {filterCounts.signed > 0 && (
                           <span style={{ opacity: 0.75, fontSize: '0.78em' }}>{filterCounts.signed}</span>
                         )}
@@ -1590,7 +1610,7 @@ function AuthenticatedApp() {
                           style={{ padding: '4px 10px', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           onClick={() => setNeverSpunOnly((v) => !v)}
                         >
-                          <Disc3 size={12} /> Never Spun
+                          <Disc3 size={12} /> {t('filters.neverSpun')}
                           <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{filterCounts.neverSpun}</span>
                         </button>
                       )}
@@ -1602,7 +1622,7 @@ function AuthenticatedApp() {
                           style={{ padding: '4px 10px', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           onClick={() => setForSaleOnly((v) => !v)}
                         >
-                          <Tag size={12} /> For Sale
+                          <Tag size={12} /> {t('filters.forSale')}
                           <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{filterCounts.forSale}</span>
                         </button>
                       )}
@@ -1614,7 +1634,7 @@ function AuthenticatedApp() {
                           style={{ padding: '4px 10px', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           onClick={() => setDuplicatesOnly((v) => !v)}
                         >
-                          <Copy size={12} /> Duplicates
+                          <Copy size={12} /> {t('filters.duplicates')}
                           <span style={{ opacity: 0.75, fontSize: '0.78em' }}>{dupCount}</span>
                         </button>
                       )}
@@ -1641,7 +1661,7 @@ function AuthenticatedApp() {
                             color: 'var(--text-dim)',
                           }}
                         >
-                          Circles
+                          {t('filters.groups')}
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           {folders.map((f) => {
@@ -1669,7 +1689,7 @@ function AuthenticatedApp() {
                               style={{ padding: '4px 10px', fontSize: '0.78rem' }}
                               onClick={() => toggleCircle('__unassigned__')}
                             >
-                              Untagged
+                              {t('filters.noGroup')}
                               <span style={{ opacity: 0.72, fontSize: '0.78em', marginLeft: 5 }}>
                                 {untaggedCount}
                               </span>
@@ -1686,9 +1706,9 @@ function AuthenticatedApp() {
                                 color: 'var(--accent)',
                               }}
                               onClick={() => setCircleMatchMode((m) => (m === 'any' ? 'all' : 'any'))}
-                              title="Switch between matching ANY selected circle or ALL selected circles"
+                              title={t('filters.matchTitle')}
                             >
-                              Match: {circleMatchMode === 'any' ? 'Any' : 'All'}
+                              {circleMatchMode === 'any' ? t('filters.matchAny') : t('filters.matchAll')}
                             </button>
                           )}
                         </div>
@@ -1708,7 +1728,7 @@ function AuthenticatedApp() {
                     }}
                   >
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      <strong>{albumCountText}</strong> (von {stats?.total_items || filterCounts.all})
+                      <strong>{albumCountText}</strong> {t('collection.ofTotal', { n: stats?.total_items || filterCounts.all })}
                     </span>
                     <div style={{ display: 'flex', gap: 8 }}>
                       {hasActiveFilter && (
@@ -1718,7 +1738,7 @@ function AuthenticatedApp() {
                           style={{ padding: '5px 12px', fontSize: '0.8rem' }}
                           onClick={resetAllFilters}
                         >
-                          Reset All
+                          {t('filters.resetAll')}
                         </button>
                       )}
                       <button
@@ -1727,7 +1747,7 @@ function AuthenticatedApp() {
                         style={{ padding: '5px 14px', fontSize: '0.8rem' }}
                         onClick={() => setFiltersOpen(false)}
                       >
-                        Done
+                        {t('common.done')}
                       </button>
                     </div>
                   </div>
@@ -1736,25 +1756,25 @@ function AuthenticatedApp() {
             </div>
 
             {loadingList && visibleItems.length === 0 ? (
-              <div className="empty-state">Loading your collection…</div>
+              <div className="empty-state">{t('collection.loading')}</div>
             ) : visibleItems.length === 0 ? (
               <div className="empty-state">
                 <Disc3 size={48} color="#4b5563" />
                 <h3 style={{ color: 'var(--text)', fontSize: '1.1rem' }}>
-                  {hasActiveFilter ? 'No matching items' : 'Your vault is empty'}
+                  {hasActiveFilter ? t('collection.noMatch') : t('collection.empty')}
                 </h3>
                 <p style={{ maxWidth: 340, fontSize: '0.88rem' }}>
                   {hasActiveFilter
-                    ? 'Try clearing your search or active filters.'
-                    : 'Scan a vinyl barcode, enter a catalog/matrix code, or import your Discogs collection to get started.'}
+                    ? t('collection.noMatchText')
+                    : t('collection.emptyText')}
                 </p>
                 {hasActiveFilter ? (
                   <button className="btn btn-secondary" onClick={resetAllFilters}>
-                    Reset Filters
+                    {t('filters.reset')}
                   </button>
                 ) : (
                   <button className="btn btn-primary" onClick={() => setAddModalTab('scan')}>
-                    <Plus size={18} /> Add Your First Record
+                    <Plus size={18} /> {t('collection.addFirst')}
                   </button>
                 )}
               </div>
@@ -1767,12 +1787,12 @@ function AuthenticatedApp() {
                   const anySigned = group.some((g) => g.is_signed)
                   const totalValue = group.reduce((acc, g) => acc + (g.estimated_value ?? 0), 0)
                   const hasAnyValue = group.some((g) => g.estimated_value !== undefined)
-                  const mediaLabelMap: Record<string, string> = { vinyl: 'Vinyl', cd: 'CD', cassette: 'Cassette', other: 'Other' }
+                  const mediaLabelMap: Record<string, string> = { vinyl: t('mediaOne.vinyl'), cd: t('mediaOne.cd'), cassette: t('mediaOne.cassette'), other: t('mediaOne.other') }
                   const stackMediaLabel = (() => {
                     if (!isStack) return formatBadge(it)
                     const counts = new Map<string, number>()
                     for (const g of group) {
-                      const lbl = mediaLabelMap[g.media_type] || 'Other'
+                      const lbl = mediaLabelMap[g.media_type] || t('mediaOne.other')
                       counts.set(lbl, (counts.get(lbl) || 0) + 1)
                     }
                     return Array.from(counts.entries())
@@ -1803,7 +1823,7 @@ function AuthenticatedApp() {
                         </span>
                         {anySigned && (
                           <span className="signed-badge">
-                            <PenTool size={11} /> Signed
+                            <PenTool size={11} /> {t('filters.signed')}
                           </span>
                         )}
                       </div>
@@ -1831,7 +1851,7 @@ function AuthenticatedApp() {
                                 : it.release_year
                               const reissueHint =
                                 it.original_year && it.release_year && it.original_year !== it.release_year
-                                  ? `Original: ${it.original_year} · Pressing: ${it.release_year}`
+                                  ? t('record.yearHint', { orig: it.original_year, press: it.release_year })
                                   : undefined
                               return (
                                 <span title={reissueHint}>
@@ -1842,7 +1862,7 @@ function AuthenticatedApp() {
                             })()}
                             {(() => {
                               const rank: Record<DemandTier, number> = { grail: 4, sought: 3, steady: 2, common: 1 }
-                              let best = getDemandInfo(it.community_want, it.community_have)
+                              let best = features.demand ? getDemandInfo(it.community_want, it.community_have) : null
                               let mixed = false
                               if (isStack) {
                                 const tiers = new Set<string>()
@@ -1861,8 +1881,8 @@ function AuthenticatedApp() {
                                 <span
                                   title={
                                     mixed
-                                      ? `Top demand in stack: ${best.label} (${best.want.toLocaleString()}W · ${best.have.toLocaleString()}H) — tap to see each edition`
-                                      : `Discogs Demand: ${best.label} (${best.want.toLocaleString()}W · ${best.have.toLocaleString()}H)`
+                                      ? `${best.label} (${best.want}W · ${best.have}H)`
+                                      : `${best.label} (${best.want}W · ${best.have}H)`
                                   }
                                   style={{
                                     background: best.bg,
@@ -1888,9 +1908,9 @@ function AuthenticatedApp() {
                                 {formatMoney(totalValue, it.value_currency)}
                               </span>
                             ) : (
-                              <span>{group.length} copies</span>
+                              <span>{tp('collection.items', group.length)}</span>
                             )
-                          ) : it.profit_loss !== undefined ? (
+                          ) : features.profitLoss && it.profit_loss !== undefined ? (
                             <span className={`pl-badge ${plPos ? 'pl-pos' : 'pl-neg'}`}>
                               {plPos ? '+' : ''}
                               {formatMoney(it.profit_loss, it.value_currency)}
@@ -1911,7 +1931,7 @@ function AuthenticatedApp() {
                           const locText = locs.join(' · ')
                           return (
                             <div
-                              title={`Location: ${locText}`}
+                              title={t('sync.shelf', { shelf: locText })}
                               style={{
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1976,15 +1996,15 @@ function AuthenticatedApp() {
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.title}</span>
                           {it.is_signed && (
                             <span className="signed-pill" style={{ flexShrink: 0, fontSize: '0.68rem', padding: '1px 6px' }}>
-                              <PenTool size={10} /> Signed
+                              <PenTool size={10} /> {t('filters.signed')}
                             </span>
                           )}
                           {(() => {
-                            const di = getDemandInfo(it.community_want, it.community_have)
+                            const di = features.demand ? getDemandInfo(it.community_want, it.community_have) : null
                             if (!di) return null
                             return (
                               <span
-                                title={`Discogs Demand: ${di.label} (${di.want.toLocaleString()}W · ${di.have.toLocaleString()}H)`}
+                                title={`${di.label} (${di.want}W · ${di.have}H)`}
                                 style={{
                                   flexShrink: 0,
                                   background: di.bg,
@@ -2006,8 +2026,8 @@ function AuthenticatedApp() {
                             <span className={`dup-pill ${dup.kind === 'pressing' ? 'dup-pill-pressing' : ''}`}>
                               <Copy size={10} />
                               {dup.kind === 'copy'
-                                ? `Copy ${dup.index}/${dup.total}${it.media_condition ? ` · ${it.media_condition}${it.sleeve_condition ? `/${it.sleeve_condition}` : ''}` : ''}`
-                                : `${dup.total} pressings`}
+                                ? `${t('record.copyOf', { i: dup.index, n: dup.total })}${it.media_condition ? ` · ${it.media_condition}${it.sleeve_condition ? `/${it.sleeve_condition}` : ''}` : ''}`
+                                : tp('collection.versions', dup.total)}
                             </span>
                           )}
                         </div>
@@ -2030,7 +2050,7 @@ function AuthenticatedApp() {
                         <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--accent)' }}>
                           {formatMoney(it.estimated_value, it.value_currency)}
                         </div>
-                        {it.profit_loss !== undefined && (
+                        {features.profitLoss && it.profit_loss !== undefined && (
                           <span className={`pl-badge ${plPos ? 'pl-pos' : 'pl-neg'}`}>
                             {plPos ? '+' : ''}
                             {formatMoney(it.profit_loss, it.value_currency)}
@@ -2047,7 +2067,7 @@ function AuthenticatedApp() {
                 ref={loadMoreRef}
                 style={{ textAlign: 'center', padding: '18px 0', color: 'var(--text-dim)', fontSize: '0.82rem' }}
               >
-                Loading more…
+                {t('collection.loadingMore')}
               </div>
             )}
           </>
@@ -2119,26 +2139,26 @@ function AuthenticatedApp() {
 
       {/* Mobile Bottom Navigation */}
       <nav className="bottom-nav">
-        <button aria-label="Sammlung" className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
+        <button aria-label={t('nav.collection')} className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
           <Library size={21} />
-          <span>Collection</span>
+          <span>{t('nav.collection')}</span>
         </button>
-        <button aria-label="Wantlist" className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
+        <button aria-label={t('nav.wantlist')} className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
           <Heart size={21} />
-          <span>Wantlist</span>
+          <span>{t('nav.wantlist')}</span>
         </button>
-        <button className="scan-tab" aria-label="Scannen / Platte hinzufügen" onClick={() => setAddModalTab('scan')}>
+        <button className="scan-tab" aria-label={t('nav.scanAdd')} onClick={() => setAddModalTab('scan')}>
           <div className="scan-pill">
             <ScanBarcode size={22} />
           </div>
         </button>
-        <button aria-label="Statistik" className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
+        <button aria-label={t('nav.stats')} className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
           <TrendingUp size={21} />
-          <span>P/L</span>
+          <span>{t('nav.statsShort')}</span>
         </button>
-        <button aria-label="Einstellungen" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
+        <button aria-label={t('nav.settings')} className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
           <Settings size={21} />
-          <span>Account</span>
+          <span>{t('nav.settingsShort')}</span>
         </button>
       </nav>
 
@@ -2170,7 +2190,7 @@ function AuthenticatedApp() {
                 </div>
               </div>
               <button className="btn btn-secondary btn-sm" onClick={() => setStackChooser(null)}>
-                Close
+                {t('common.close')}
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -2194,24 +2214,24 @@ function AuthenticatedApp() {
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span className="dup-pill">Exemplar {idx + 1}</span>
+                      <span className="dup-pill">{t('record.copyN', { n: idx + 1 })}</span>
                       <span className="pl-badge" style={{ background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: '0.7rem' }}>
                         {formatBadge(copy)}
                       </span>
                       <span className="pl-badge pl-neutral" style={{ fontSize: '0.7rem' }}>
-                        {copy.media_condition || 'Not graded'}{copy.sleeve_condition ? ` / ${copy.sleeve_condition}` : ''}
+                        {copy.media_condition || t('record.notGraded')}{copy.sleeve_condition ? ` / ${copy.sleeve_condition}` : ''}
                       </span>
                       {copy.is_signed && (
                         <span className="signed-pill" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
-                          <PenTool size={10} /> Signed
+                          <PenTool size={10} /> {t('filters.signed')}
                         </span>
                       )}
                       {(() => {
-                        const di = getDemandInfo(copy.community_want, copy.community_have)
+                        const di = features.demand ? getDemandInfo(copy.community_want, copy.community_have) : null
                         if (!di) return null
                         return (
                           <span
-                            title={`Discogs Demand: ${di.label} (${di.want.toLocaleString()}W · ${di.have.toLocaleString()}H)`}
+                            title={`${di.label} (${di.want}W · ${di.have}H)`}
                             style={{
                               background: di.bg,
                               border: `1px solid ${di.border}`,
@@ -2233,12 +2253,12 @@ function AuthenticatedApp() {
                       {versionLabel(copy) || [copy.release_year, copy.country, copy.label, copy.catalog_number].filter(Boolean).join(' · ')}
                     </div>
                     <div style={{ fontSize: '0.8rem', color: '#6ee7b7', marginTop: 2 }}>
-                      Standort: {copy.shelf_location?.trim() || 'ohne Standort'}
+                      {t('sync.shelf', { shelf: copy.shelf_location?.trim() || t('sync.noShelf') })}
                       {discogsStatusLabel(copy) ? ` · ${discogsStatusLabel(copy)}` : ''}
                     </div>
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)', marginTop: 2 }}>
                       {variantLabel(copy)}
-                      {copy.play_count > 0 ? ` · Spun ${copy.play_count}×` : ''}
+                      {copy.play_count > 0 ? ` · ${t('record.played', { n: copy.play_count })}` : ''}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -2247,7 +2267,7 @@ function AuthenticatedApp() {
                     </div>
                     {copy.purchase_price !== undefined && (
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                        Paid {formatMoney(copy.purchase_price, copy.purchase_currency)}
+                        {t('record.paid', { price: formatMoney(copy.purchase_price, copy.purchase_currency) })}
                       </div>
                     )}
                   </div>

@@ -6,23 +6,24 @@ import (
 )
 
 type User struct {
-	ID                     string     `json:"id"`
-	Email                  string     `json:"email"`
-	EmailVerified          bool       `json:"email_verified"`
-	Username               string     `json:"username"`
-	Currency               string     `json:"currency"`
-	IsAdmin                bool       `json:"is_admin"`
-	DiscogsUsername        string     `json:"discogs_username"`
-	DiscogsConnected       bool       `json:"discogs_connected"`
-	HasPersonalToken       bool       `json:"has_personal_token"`
-	DiscogsConnectedAt     *time.Time `json:"discogs_connected_at,omitempty"`
-	PublicShareEnabled     bool       `json:"public_share_enabled"`
-	PublicForSaleEnabled   bool       `json:"public_for_sale_enabled"`
-	PublicShareSlug        string     `json:"public_share_slug"`
-	CustomFolders          []string   `json:"custom_folders"`
-	CustomLocations        []string   `json:"custom_locations"`
-	DefaultFolder          string     `json:"default_folder"`
-	CreatedAt              time.Time  `json:"created_at"`
+	ID                   string     `json:"id"`
+	Email                string     `json:"email"`
+	EmailVerified        bool       `json:"email_verified"`
+	Username             string     `json:"username"`
+	Currency             string     `json:"currency"`
+	Locale               string     `json:"locale"` // "de", "en" oder "" (noch nicht gewählt)
+	IsAdmin              bool       `json:"is_admin"`
+	DiscogsUsername      string     `json:"discogs_username"`
+	DiscogsConnected     bool       `json:"discogs_connected"`
+	HasPersonalToken     bool       `json:"has_personal_token"`
+	DiscogsConnectedAt   *time.Time `json:"discogs_connected_at,omitempty"`
+	PublicShareEnabled   bool       `json:"public_share_enabled"`
+	PublicForSaleEnabled bool       `json:"public_for_sale_enabled"`
+	PublicShareSlug      string     `json:"public_share_slug"`
+	CustomFolders        []string   `json:"custom_folders"`
+	CustomLocations      []string   `json:"custom_locations"`
+	DefaultFolder        string     `json:"default_folder"`
+	CreatedAt            time.Time  `json:"created_at"`
 }
 
 type Track struct {
@@ -33,51 +34,51 @@ type Track struct {
 }
 
 type CollectionItem struct {
-	ID               string     `json:"id"`
-	UserID           string     `json:"user_id"`
-	MediaType        string     `json:"media_type"`
-	Artist           string     `json:"artist"`
-	ArtistSort       string     `json:"artist_sort"`
+	ID                        string         `json:"id"`
+	UserID                    string         `json:"user_id"`
+	MediaType                 string         `json:"media_type"`
+	Artist                    string         `json:"artist"`
+	ArtistSort                string         `json:"artist_sort"`
 	Title                     string         `json:"title"`
 	ReleaseYear               *int           `json:"release_year,omitempty"`
 	OriginalYear              *int           `json:"original_year,omitempty"`
 	Label                     string         `json:"label"`
-	CatalogNumber    string     `json:"catalog_number"`
-	MatrixRunout     string     `json:"matrix_runout"`
-	Barcode          string     `json:"barcode"`
-	Country          string     `json:"country"`
-	DiscCount        int        `json:"disc_count"`
-	VinylSize        string     `json:"vinyl_size"`
-	ReleaseFormat    string     `json:"release_format"`
-	RPM              string     `json:"rpm"`
-	FormatDetails    string     `json:"format_details"`
-	Genres           []string   `json:"genres"`
-	Styles           []string   `json:"styles"`
-	Tracklist        []Track    `json:"tracklist"`
-	CoverURL         string     `json:"cover_url"`
-	ThumbURL         string     `json:"thumb_url"`
-	DiscogsReleaseID *int64     `json:"discogs_release_id,omitempty"`
-	DiscogsMasterID  *int64     `json:"discogs_master_id,omitempty"`
-	DiscogsURL       string     `json:"discogs_url"`
-	MediaCondition   string     `json:"media_condition"`
-	SleeveCondition  string     `json:"sleeve_condition"`
-	PurchasePrice    *float64   `json:"purchase_price,omitempty"`
-	PurchaseCurrency string     `json:"purchase_currency"`
-	PurchaseDate     *string    `json:"purchase_date,omitempty"`
-	PurchaseSource   string     `json:"purchase_source"`
-	EstimatedValue   *float64   `json:"estimated_value,omitempty"`
-	ValueLow         *float64   `json:"value_low,omitempty"`
-	ValueMedian      *float64   `json:"value_median,omitempty"`
-	ValueHigh        *float64   `json:"value_high,omitempty"`
-	ValueCurrency    string     `json:"value_currency"`
-	ValueSource      string     `json:"value_source"`
-	ValueUpdatedAt   *time.Time `json:"value_updated_at,omitempty"`
-	IsSigned         bool       `json:"is_signed"`
-	SignedBy         string     `json:"signed_by"`
-	LockValue        bool       `json:"lock_value"`
-	Folders          []string   `json:"folders"`
-	PlayCount        int            `json:"play_count"`
-	LastPlayedAt     *time.Time     `json:"last_played_at,omitempty"`
+	CatalogNumber             string         `json:"catalog_number"`
+	MatrixRunout              string         `json:"matrix_runout"`
+	Barcode                   string         `json:"barcode"`
+	Country                   string         `json:"country"`
+	DiscCount                 int            `json:"disc_count"`
+	VinylSize                 string         `json:"vinyl_size"`
+	ReleaseFormat             string         `json:"release_format"`
+	RPM                       string         `json:"rpm"`
+	FormatDetails             string         `json:"format_details"`
+	Genres                    []string       `json:"genres"`
+	Styles                    []string       `json:"styles"`
+	Tracklist                 []Track        `json:"tracklist"`
+	CoverURL                  string         `json:"cover_url"`
+	ThumbURL                  string         `json:"thumb_url"`
+	DiscogsReleaseID          *int64         `json:"discogs_release_id,omitempty"`
+	DiscogsMasterID           *int64         `json:"discogs_master_id,omitempty"`
+	DiscogsURL                string         `json:"discogs_url"`
+	MediaCondition            string         `json:"media_condition"`
+	SleeveCondition           string         `json:"sleeve_condition"`
+	PurchasePrice             *float64       `json:"purchase_price,omitempty"`
+	PurchaseCurrency          string         `json:"purchase_currency"`
+	PurchaseDate              *string        `json:"purchase_date,omitempty"`
+	PurchaseSource            string         `json:"purchase_source"`
+	EstimatedValue            *float64       `json:"estimated_value,omitempty"`
+	ValueLow                  *float64       `json:"value_low,omitempty"`
+	ValueMedian               *float64       `json:"value_median,omitempty"`
+	ValueHigh                 *float64       `json:"value_high,omitempty"`
+	ValueCurrency             string         `json:"value_currency"`
+	ValueSource               string         `json:"value_source"`
+	ValueUpdatedAt            *time.Time     `json:"value_updated_at,omitempty"`
+	IsSigned                  bool           `json:"is_signed"`
+	SignedBy                  string         `json:"signed_by"`
+	LockValue                 bool           `json:"lock_value"`
+	Folders                   []string       `json:"folders"`
+	PlayCount                 int            `json:"play_count"`
+	LastPlayedAt              *time.Time     `json:"last_played_at,omitempty"`
 	LastPlayedSide            string         `json:"last_played_side"`
 	DiscPlays                 map[string]int `json:"disc_plays,omitempty"`
 	DiscogsListingID          *int64         `json:"discogs_listing_id,omitempty"`
@@ -104,12 +105,12 @@ type CollectionItem struct {
 	DiscogsDetailsStale bool            `json:"discogs_details_stale,omitempty"`
 	// Nur in der schlanken Liste (view=list): Tracktitel, Identifiers und
 	// Label-Angaben als Suchtext statt der vollständigen Listen
-	SearchExtra string `json:"search_extra,omitempty"`
-	Notes                     string         `json:"notes"`
-	ProfitLoss       *float64   `json:"profit_loss,omitempty"`
-	ProfitLossPct    *float64   `json:"profit_loss_pct,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	SearchExtra   string    `json:"search_extra,omitempty"`
+	Notes         string    `json:"notes"`
+	ProfitLoss    *float64  `json:"profit_loss,omitempty"`
+	ProfitLossPct *float64  `json:"profit_loss_pct,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type PortfolioStats struct {
@@ -127,24 +128,24 @@ type PortfolioStats struct {
 }
 
 type LookupResult struct {
-	Source           string   `json:"source"` // "discogs" or "musicbrainz"
-	DiscogsReleaseID *int64   `json:"discogs_release_id,omitempty"`
-	DiscogsMasterID  *int64   `json:"discogs_master_id,omitempty"`
-	MBID             string   `json:"mbid,omitempty"`
-	Title            string   `json:"title"`
-	Artist           string   `json:"artist"`
-	Year             string   `json:"year"`
-	Country          string   `json:"country"`
-	Label            string   `json:"label"`
-	CatalogNumber    string   `json:"catalog_number"`
-	Barcode          string   `json:"barcode"`
-	Format           string   `json:"format"`
-	PressingText     string   `json:"pressing_text,omitempty"`
-	MediaType        string   `json:"media_type"`
-	ThumbURL         string   `json:"thumb_url"`
-	CoverURL         string   `json:"cover_url"`
-	CommunityHave    int      `json:"community_have"`
-	CommunityWant    int      `json:"community_want"`
+	Source           string `json:"source"` // "discogs" or "musicbrainz"
+	DiscogsReleaseID *int64 `json:"discogs_release_id,omitempty"`
+	DiscogsMasterID  *int64 `json:"discogs_master_id,omitempty"`
+	MBID             string `json:"mbid,omitempty"`
+	Title            string `json:"title"`
+	Artist           string `json:"artist"`
+	Year             string `json:"year"`
+	Country          string `json:"country"`
+	Label            string `json:"label"`
+	CatalogNumber    string `json:"catalog_number"`
+	Barcode          string `json:"barcode"`
+	Format           string `json:"format"`
+	PressingText     string `json:"pressing_text,omitempty"`
+	MediaType        string `json:"media_type"`
+	ThumbURL         string `json:"thumb_url"`
+	CoverURL         string `json:"cover_url"`
+	CommunityHave    int    `json:"community_have"`
+	CommunityWant    int    `json:"community_want"`
 }
 
 type PriceSuggestion struct {

@@ -33,10 +33,6 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
-
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -59,7 +55,7 @@ func (a *App) spaHandler(staticDir string) http.Handler {
 	fs := http.FileServer(http.Dir(staticDir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			writeError(w, http.StatusNotFound, "API endpoint not found")
+			writeError(w, http.StatusNotFound, "endpoint_not_found", "API endpoint not found")
 			return
 		}
 		clean := filepath.Clean(r.URL.Path)
@@ -124,9 +120,9 @@ func main() {
 	})
 
 	// Per-IP rate limiters (auth brute-force protection + public scraper protection)
-	authLimiter := newIPRateLimiter(10, 10)          // 10 req/min, burst 10
-	publicLimiter := newIPRateLimiter(60, 30)        // 60 req/min, burst 30
-	publicPhotoLimiter := newIPRateLimiter(180, 60)  // 180 req/min, burst 60
+	authLimiter := newIPRateLimiter(10, 10)         // 10 req/min, burst 10
+	publicLimiter := newIPRateLimiter(60, 30)       // 60 req/min, burst 30
+	publicPhotoLimiter := newIPRateLimiter(180, 60) // 180 req/min, burst 60
 
 	// Auth & Account
 	mux.HandleFunc("POST /api/auth/register", authLimiter.wrap(app.handleRegister))

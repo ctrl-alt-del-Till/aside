@@ -368,6 +368,16 @@ INSERT INTO discogs_detail_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_pending_since TIMESTAMPTZ;
 ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS discogs_keep_local BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Phase 2c: Servertexte als Code mit Werten (JSON {code, params, text}).
+-- Die alten Textspalten bleiben; alte Zeilen erscheinen mit ihrem Text.
+ALTER TABLE discogs_sync_state ADD COLUMN IF NOT EXISTS last_error_msg JSONB;
+ALTER TABLE discogs_sync_runs ADD COLUMN IF NOT EXISTS error_msg JSONB;
+ALTER TABLE discogs_releases ADD COLUMN IF NOT EXISTS last_error_msg JSONB;
+ALTER TABLE discogs_detail_state ADD COLUMN IF NOT EXISTS last_error_msg JSONB;
+ALTER TABLE trash_items ADD COLUMN IF NOT EXISTS reason_msg JSONB;
+-- Phase 2c: Sprache der Oberfläche ('' = noch nicht gewählt)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT '';
+
 CREATE TABLE IF NOT EXISTS discogs_match_decisions (
 	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	instance_id BIGINT NOT NULL,

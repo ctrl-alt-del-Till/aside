@@ -1,4 +1,5 @@
 import type { CollectionItem } from './types'
+import { t, tp } from './i18n'
 
 // Versionen und gleiche Alben (Phase 2b). Release-Details nur, wenn der
 // Server sie mitliefert (jünger als sechs Stunden).
@@ -53,28 +54,23 @@ export function versionCount(group: CollectionItem[]): number {
   return new Set(group.map((g) => (g.discogs_release_id && g.discogs_release_id > 0 ? `r:${g.discogs_release_id}` : `i:${g.id}`))).size
 }
 
-export function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`
-}
-
 export function groupSummary(group: CollectionItem[]): string {
-  const v = versionCount(group)
-  return `${plural(group.length, 'Exemplar', 'Exemplare')}, ${plural(v, 'Version', 'Versionen')}`
+  return `${tp('collection.items', group.length)}, ${tp('collection.versions', versionCount(group))}`
 }
 
 export function discogsStatusLabel(it: CollectionItem): string {
-  if (linked(it)) return 'bei Discogs'
-  if (it.discogs_keep_local) return 'nur lokal'
-  if (it.discogs_pending_since) return 'wartet auf Discogs'
-  if (it.discogs_local_only_since) return 'nicht bei Discogs'
+  if (linked(it)) return t('status.linked')
+  if (it.discogs_keep_local) return t('status.keepLocal')
+  if (it.discogs_pending_since) return t('status.pending')
+  if (it.discogs_local_only_since) return t('status.notAtDiscogs')
   return ''
 }
 
-// Alle Standorte, gleiche zusammengezählt: „Regal links, 2x ohne Standort“
+// Alle Standorte, gleiche zusammengezählt: „Regal links, 2x ohne Standort“ / „…, 2x no location“
 export function locationsText(items: CollectionItem[]): string {
   const counts = new Map<string, number>()
   for (const i of items) {
-    const loc = i.shelf_location?.trim() || 'ohne Standort'
+    const loc = i.shelf_location?.trim() || t('sync.noShelf')
     counts.set(loc, (counts.get(loc) || 0) + 1)
   }
   return Array.from(counts.entries())
