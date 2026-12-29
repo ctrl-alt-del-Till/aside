@@ -37,7 +37,7 @@ cd aside
 cp .env.example .env
 ```
 
-Edit `.env` and set strong random values for `JWT_SECRET`, `ENCRYPTION_KEY`, and `POSTGRES_PASSWORD` (e.g. `openssl rand -hex 32`), plus `ADMIN_EMAIL` for your first admin account.
+Edit `.env` and set strong random values for `JWT_SECRET`, `ENCRYPTION_KEY`, and `POSTGRES_PASSWORD` (e.g. `openssl rand -hex 32`). The app refuses to start with the placeholders from `.env.example`. The first account you create becomes the admin; after that, registration is closed.
 
 Create the backup folder (the app container runs as non-root UID 1000):
 
@@ -52,6 +52,54 @@ docker compose up -d --build
 ```
 
 Open `http://localhost:8092` and create your account.
+
+## Zugriff: Tailscale mit HTTPS und Heimnetz (aside)
+
+Die App lauscht im Container auf Port 8092. Docker veröffentlicht den Port
+standardmäßig nur auf `127.0.0.1` des Hosts (`BIND_ADDR` in `.env`).
+
+**Tailscale mit HTTPS** (Scanner, Kamera und Teilen brauchen HTTPS):
+
+```bash
+tailscale serve --bg --https=443 http://127.0.0.1:8092
+```
+
+In `.env`: `APP_BASE_URL=https://<name>.<tailnet>.ts.net`.
+
+**Direkt im Heimnetz** über `http://<IP>:8092`, zusätzlich zu Tailscale:
+
+```
+BIND_ADDR=0.0.0.0
+ALLOWED_ORIGINS=http://<IP>:8092
+```
+
+`tailscale serve` zeigt weiter auf `127.0.0.1:8092` und funktioniert in beiden
+Fällen. Ohne HTTPS weist die App in den Einstellungen darauf hin, dass Scanner
+und Teilen dort nicht gehen und die Verbindung unverschlüsselt ist.
+
+**Erlaubte Adressen:** Die App beantwortet nur Anfragen an die Hosts aus
+`APP_BASE_URL`, `ALLOWED_ORIGINS` und `localhost` (Schutz gegen DNS-Rebinding).
+Schreibende Anfragen müssen von einer dieser Adressen kommen (`Origin`). Andere
+Adressen bekommen `421`; das Log nennt den abgelehnten Host.
+
+**Absenderadressen im Container** (wichtig für `X-Forwarded-*` und den Schutz
+gegen Durchprobieren):
+
+| Weg | Absender im Container | X-Forwarded-* |
+|---|---|---|
+| `tailscale serve` → `127.0.0.1:8092` auf dem Host | Gateway des Docker-Netzes (z. B. `172.18.0.1`), weil Docker Verbindungen an `127.0.0.1` über seinen Proxy weiterreicht | wird ausgewertet |
+| Heimnetz → `http://<IP>:8092` | die eigene Adresse des Geräts im Heimnetz, Docker leitet per NAT weiter | wird ignoriert |
+
+Vertrauenswürdig sind standardmäßig `127.0.0.0/8`, `::1` und das Gateway des
+Containers. Das Log nennt beim Start die erkannten Proxys und bei jeder
+fehlgeschlagenen Anmeldung Absender und Weg. Mit `TRUSTED_PROXIES` (Liste von
+IPs oder CIDRs, `none` für keinen) lässt sich das festlegen. Das Cookie bekommt
+`Secure` nur, wenn die Anfrage über HTTPS kam.
+
+Prüfen auf dem Server: einmal über jede Adresse falsch anmelden, dann
+`docker compose logs app | grep "Fehlgeschlagene Anmeldung"`. Über Tailscale
+muss `über Proxy: true` und die Tailnet-Adresse (`100.x.y.z`) erscheinen, aus
+dem Heimnetz `über Proxy: false` und die Adresse des Geräts.
 
 ## Connecting Discogs
 
