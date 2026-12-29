@@ -1211,6 +1211,7 @@ export const de = {
   'srv.origin_forbidden': "Anfrage von einer nicht freigegebenen Adresse abgelehnt.",
   'settings.insecure.title': "Verbindung ohne HTTPS",
   'settings.insecure.text': "Die App ist über eine unverschlüsselte Adresse geöffnet. Scanner, Kamera und Teilen funktionieren hier nicht, und die Verbindung ist nicht verschlüsselt. Über die Tailscale-Adresse mit HTTPS geht alles.",
+  'srv.request_too_large': "Die Anfrage ist zu groß.",
   // @@ENDE
 }
 

@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"strings"
 )
 
 // msg ist ein Servertext als Code mit Werten. Die Oberfläche übersetzt anhand
@@ -121,7 +123,56 @@ func writeError(w http.ResponseWriter, status int, code, text string) {
 }
 
 func writeErrorMsg(w http.ResponseWriter, status int, m msg) {
-	writeJSON(w, status, apiError{Error: m.Text, Code: m.Code, Params: m.Params})
+	pm, stripped := publicMsg(m)
+	if stripped {
+		log.Printf("Fehler %s (Details nur im Log): %s", m.Code, m.Text)
+	}
+	writeJSON(w, status, apiError{Error: pm.Text, Code: pm.Code, Params: pm.Params})
+}
+
+// publicMsg entfernt Ursachen ohne Code (interne Fehlertexte von Datenbank,
+// Netz oder Mailserver) aus einer Meldung für den Browser. Ursachen mit Code
+// bleiben erhalten. stripped: es wurde etwas entfernt.
+func publicMsg(m msg) (msg, bool) {
+	if len(m.Params) == 0 {
+		return m, false
+	}
+	out := msg{Code: m.Code, Text: m.Text, Params: map[string]any{}}
+	stripped := false
+	for k, v := range m.Params {
+		var sub *msg
+		switch x := v.(type) {
+		case msg:
+			sub = &x
+		case *msg:
+			sub = x
+		}
+		if sub == nil {
+			out.Params[k] = v
+			continue
+		}
+		if sub.Code == "raw" || sub.Code == "" {
+			stripped = true
+			if sub.Text != "" {
+				if strings.Contains(out.Text, ": "+sub.Text) {
+					out.Text = strings.Replace(out.Text, ": "+sub.Text, "", 1)
+				} else {
+					out.Text = strings.Replace(out.Text, sub.Text, "", 1)
+				}
+			}
+			continue
+		}
+		pub, s := publicMsg(*sub)
+		stripped = stripped || s
+		out.Params[k] = pub
+	}
+	if len(out.Params) == 0 {
+		out.Params = nil
+	}
+	if strings.TrimSpace(out.Text) == "" {
+		out.Text = "Fehler (" + out.Code + ")"
+	}
+	return out, stripped
 }
 
 // writeErrorErr: Fehler mit Code unverändert, sonst fallback mit der Ursache.

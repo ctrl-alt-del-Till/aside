@@ -87,6 +87,7 @@ func scanWantRow(row pgx.Row) (*WantlistItem, error) {
 	if w.Folders == nil {
 		w.Folders = []string{}
 	}
+	w.DiscogsURL = safeDiscogsURL(w.DiscogsURL)
 	return &w, nil
 }
 
@@ -171,7 +172,7 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 		RETURNING `+selectWantCols,
 		uid, req.MediaType, req.Artist, req.Title, req.ReleaseYear,
 		strings.TrimSpace(req.Label), strings.TrimSpace(req.CatalogNumber), strings.TrimSpace(req.Country), strings.TrimSpace(req.FormatDetails),
-		strings.TrimSpace(req.CoverURL), strings.TrimSpace(req.ThumbURL), req.DiscogsReleaseID, req.DiscogsMasterID, strings.TrimSpace(req.DiscogsURL),
+		strings.TrimSpace(req.CoverURL), strings.TrimSpace(req.ThumbURL), req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
 		req.TargetPrice, req.EstimatedValue, req.ValueCurrency, req.Priority, foldersJSON, strings.TrimSpace(req.Notes),
 	)
 	created, err := scanWantRow(row)

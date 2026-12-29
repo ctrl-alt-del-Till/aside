@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,71 +17,24 @@ import (
 	"time"
 )
 
-type RefreshJobStatus struct {
-	Running   bool   `json:"running"`
-	Total     int    `json:"total"`
-	Processed int    `json:"processed"`
-	Updated   int    `json:"updated"`
-	Failed    int    `json:"failed"`
-	LastItem  string `json:"last_item,omitempty"`
-	Error     string `json:"error,omitempty"`
-}
-
-type PushJobStatus struct {
-	Running          bool   `json:"running"`
-	Total            int    `json:"total"`
-	Processed        int    `json:"processed"`
-	Pushed           int    `json:"pushed"`
-	AlreadyOnDiscogs int    `json:"already_on_discogs"`
-	SkippedNoID      int    `json:"skipped_no_id"`
-	Failed           int    `json:"failed"`
-	LastItem         string `json:"last_item,omitempty"`
-}
-
-var (
-	refreshMu   sync.Mutex
-	refreshJobs = map[string]*RefreshJobStatus{}
-	pushMu      sync.Mutex
-	pushJobs    = map[string]*PushJobStatus{}
-)
-
 type discogsAuth struct {
-	Mode          string // "oauth", "user_token", "app_token", "app_key", "none"
-	OAuthToken    string
-	OAuthSecret   string
+	Mode          string // "user_token", "app_token" oder "none"
 	PersonalToken string
 	DiscogsUser   string
 	UserCurrency  string
 }
 
-func randomNonce() string {
-	b := make([]byte, 12)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 func (a *App) getDiscogsAuth(ctx context.Context, userID string) discogsAuth {
 	res := discogsAuth{Mode: "none", UserCurrency: "GBP"}
 	if userID != "" {
-		var oauthTokEnc, oauthSecEnc, personalTokEnc, dUser, cur string
+		var personalTokEnc, dUser, cur string
 		err := a.db.QueryRow(ctx, `
-			SELECT COALESCE(discogs_oauth_token_enc,''), COALESCE(discogs_oauth_secret_enc,''),
-			       COALESCE(discogs_personal_token_enc,''), COALESCE(discogs_username,''), COALESCE(currency,'GBP')
+			SELECT COALESCE(discogs_personal_token_enc,''), COALESCE(discogs_username,''), COALESCE(currency,'GBP')
 			FROM users WHERE id = $1
-		`, userID).Scan(&oauthTokEnc, &oauthSecEnc, &personalTokEnc, &dUser, &cur)
+		`, userID).Scan(&personalTokEnc, &dUser, &cur)
 		if err == nil {
 			res.DiscogsUser = dUser
 			res.UserCurrency = normalizeCurrency(cur)
-			if oauthTokEnc != "" && oauthSecEnc != "" && a.cfg.DiscogsConsumerKey != "" && a.cfg.DiscogsConsumerSecret != "" {
-				tok, err1 := a.cfg.DecryptString(oauthTokEnc)
-				sec, err2 := a.cfg.DecryptString(oauthSecEnc)
-				if err1 == nil && err2 == nil && tok != "" && sec != "" {
-					res.Mode = "oauth"
-					res.OAuthToken = tok
-					res.OAuthSecret = sec
-					return res
-				}
-			}
 			if personalTokEnc != "" {
 				tok, err1 := a.cfg.DecryptString(personalTokEnc)
 				if err1 == nil && tok != "" {
@@ -99,26 +50,13 @@ func (a *App) getDiscogsAuth(ctx context.Context, userID string) discogsAuth {
 		res.PersonalToken = a.cfg.DiscogsPersonalToken
 		return res
 	}
-	if a.cfg.DiscogsConsumerKey != "" && a.cfg.DiscogsConsumerSecret != "" {
-		res.Mode = "app_key"
-		return res
-	}
 	return res
 }
 
 func (a *App) buildDiscogsAuthHeader(da discogsAuth) string {
 	switch da.Mode {
-	case "oauth":
-		ts := strconv.FormatInt(time.Now().Unix(), 10)
-		sig := url.QueryEscape(a.cfg.DiscogsConsumerSecret) + "&" + url.QueryEscape(da.OAuthSecret)
-		return fmt.Sprintf(
-			`OAuth oauth_consumer_key="%s", oauth_nonce="%s", oauth_token="%s", oauth_signature="%s", oauth_signature_method="PLAINTEXT", oauth_timestamp="%s"`,
-			a.cfg.DiscogsConsumerKey, randomNonce(), da.OAuthToken, sig, ts,
-		)
 	case "user_token", "app_token":
 		return "Discogs token=" + da.PersonalToken
-	case "app_key":
-		return fmt.Sprintf("Discogs key=%s, secret=%s", a.cfg.DiscogsConsumerKey, a.cfg.DiscogsConsumerSecret)
 	default:
 		return ""
 	}
@@ -143,154 +81,6 @@ func (a *App) verifyDiscogsPersonalToken(ctx context.Context, token string) (str
 }
 
 // --- OAuth 1.0a Flow ---
-
-func (a *App) handleDiscogsConnect(w http.ResponseWriter, r *http.Request) {
-	if a.cfg.DiscogsConsumerKey == "" || a.cfg.DiscogsConsumerSecret == "" {
-		writeError(w, http.StatusServiceUnavailable, "oauth_not_configured", "Auf dem Server sind keine Discogs-OAuth-Schlüssel eingerichtet (DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET). Alternativ ein persönliches Token verwenden.")
-		return
-	}
-	uid := getUserID(r)
-	callbackURL := a.cfg.AppBaseURL + "/api/discogs/callback"
-	ts := strconv.FormatInt(time.Now().Unix(), 10)
-	sig := url.QueryEscape(a.cfg.DiscogsConsumerSecret) + "&"
-
-	authHeader := fmt.Sprintf(
-		`OAuth oauth_consumer_key="%s", oauth_nonce="%s", oauth_signature="%s", oauth_signature_method="PLAINTEXT", oauth_timestamp="%s", oauth_callback="%s"`,
-		a.cfg.DiscogsConsumerKey, randomNonce(), sig, ts, url.QueryEscape(callbackURL),
-	)
-
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://api.discogs.com/oauth/request_token", nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "oauth_failed", "Failed to build OAuth request")
-		return
-	}
-	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
-	req.Header.Set("Authorization", authHeader)
-
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		writeErrorErr(w, http.StatusBadGateway, "discogs_error", err)
-		return
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("Discogs request_token: HTTP %d", resp.StatusCode)
-		writeErrorMsg(w, http.StatusBadGateway, newMsg("discogs_http", fmt.Sprintf("Discogs antwortet mit HTTP %d", resp.StatusCode), "status", resp.StatusCode))
-		return
-	}
-
-	vals, err := url.ParseQuery(string(body))
-	if err != nil || vals.Get("oauth_token") == "" || vals.Get("oauth_token_secret") == "" {
-		writeError(w, http.StatusBadGateway, "oauth_failed", "Invalid OAuth response from Discogs")
-		return
-	}
-
-	reqToken := vals.Get("oauth_token")
-	reqSecretEnc, err := a.cfg.EncryptString(vals.Get("oauth_token_secret"))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "token_encrypt_failed", "Encryption error")
-		return
-	}
-
-	// Prune old states & store new state
-	_, _ = a.db.Exec(r.Context(), `DELETE FROM discogs_oauth_states WHERE created_at < NOW() - INTERVAL '30 minutes'`)
-	_, err = a.db.Exec(r.Context(), `
-		INSERT INTO discogs_oauth_states (request_token, request_secret_enc, user_id)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (request_token) DO UPDATE SET request_secret_enc = EXCLUDED.request_secret_enc, user_id = EXCLUDED.user_id, created_at = NOW()
-	`, reqToken, reqSecretEnc, uid)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "oauth_failed", "Failed to save OAuth state")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"authorize_url": "https://www.discogs.com/oauth/authorize?oauth_token=" + url.QueryEscape(reqToken),
-	})
-}
-
-func (a *App) handleDiscogsCallback(w http.ResponseWriter, r *http.Request) {
-	reqToken := r.URL.Query().Get("oauth_token")
-	verifier := r.URL.Query().Get("oauth_verifier")
-	if reqToken == "" || verifier == "" {
-		http.Redirect(w, r, "/?discogs=cancelled", http.StatusFound)
-		return
-	}
-
-	var reqSecretEnc, uid string
-	err := a.db.QueryRow(r.Context(), `SELECT request_secret_enc, user_id FROM discogs_oauth_states WHERE request_token = $1`, reqToken).Scan(&reqSecretEnc, &uid)
-	if err != nil {
-		http.Redirect(w, r, "/?discogs=expired", http.StatusFound)
-		return
-	}
-	_, _ = a.db.Exec(r.Context(), `DELETE FROM discogs_oauth_states WHERE request_token = $1`, reqToken)
-
-	reqSecret, err := a.cfg.DecryptString(reqSecretEnc)
-	if err != nil {
-		http.Redirect(w, r, "/?discogs=error", http.StatusFound)
-		return
-	}
-
-	ts := strconv.FormatInt(time.Now().Unix(), 10)
-	sig := url.QueryEscape(a.cfg.DiscogsConsumerSecret) + "&" + url.QueryEscape(reqSecret)
-	authHeader := fmt.Sprintf(
-		`OAuth oauth_consumer_key="%s", oauth_nonce="%s", oauth_token="%s", oauth_signature="%s", oauth_signature_method="PLAINTEXT", oauth_timestamp="%s", oauth_verifier="%s"`,
-		a.cfg.DiscogsConsumerKey, randomNonce(), reqToken, sig, ts, url.QueryEscape(verifier),
-	)
-
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "https://api.discogs.com/oauth/access_token", nil)
-	if err != nil {
-		http.Redirect(w, r, "/?discogs=error", http.StatusFound)
-		return
-	}
-	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
-	req.Header.Set("Authorization", authHeader)
-
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		http.Redirect(w, r, "/?discogs=error", http.StatusFound)
-		return
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		http.Redirect(w, r, "/?discogs=error", http.StatusFound)
-		return
-	}
-
-	vals, err := url.ParseQuery(string(body))
-	accessToken := vals.Get("oauth_token")
-	accessSecret := vals.Get("oauth_token_secret")
-	if err != nil || accessToken == "" || accessSecret == "" {
-		http.Redirect(w, r, "/?discogs=error", http.StatusFound)
-		return
-	}
-
-	// Fetch Discogs identity
-	da := discogsAuth{Mode: "oauth", OAuthToken: accessToken, OAuthSecret: accessSecret}
-	idBody, code, _ := a.discogsRequest(r.Context(), http.MethodGet, "https://api.discogs.com/oauth/identity", da)
-	discogsUsername := ""
-	if code == http.StatusOK {
-		var ident struct {
-			Username string `json:"username"`
-		}
-		if json.Unmarshal(idBody, &ident) == nil {
-			discogsUsername = ident.Username
-		}
-	}
-
-	tokEnc, _ := a.cfg.EncryptString(accessToken)
-	secEnc, _ := a.cfg.EncryptString(accessSecret)
-	_, _ = a.db.Exec(r.Context(), `
-		UPDATE users
-		SET discogs_oauth_token_enc = $1, discogs_oauth_secret_enc = $2,
-		    discogs_username = $3, discogs_connected_at = NOW(), updated_at = NOW()
-		WHERE id = $4
-	`, tokEnc, secEnc, discogsUsername, uid)
-
-	http.Redirect(w, r, "/?discogs=connected", http.StatusFound)
-}
 
 func (a *App) handleDiscogsDisconnect(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
@@ -1073,7 +863,7 @@ func (a *App) fetchDiscogsReleaseDetail(ctx context.Context, releaseID int64, da
 	}
 
 	// Fetch condition-based price suggestions if user has OAuth or Personal Token
-	if da.Mode == "oauth" || da.Mode == "user_token" || da.Mode == "app_token" {
+	if da.Mode == "user_token" || da.Mode == "app_token" {
 		psURL := fmt.Sprintf("https://api.discogs.com/marketplace/price_suggestions/%d", releaseID)
 		if psBody, psCode, psErr := a.discogsRequest(ctx, http.MethodGet, psURL, da); psErr == nil && psCode == http.StatusOK {
 			var raw map[string]struct {
@@ -1094,7 +884,7 @@ func (a *App) fetchDiscogsReleaseDetail(ctx context.Context, releaseID int64, da
 				}
 			}
 		} else {
-			log.Printf("Discogs price_suggestions(%d) mode=%s status=%d err=%v body=%s", releaseID, da.Mode, psCode, psErr, string(psBody))
+			log.Printf("Discogs price_suggestions(%d): HTTP %d, %v", releaseID, psCode, psErr)
 		}
 	}
 
@@ -1506,57 +1296,6 @@ func (a *App) handleRelinkItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (a *App) fetchDiscogsCollectionIDs(ctx context.Context, da discogsAuth) (releaseIDs map[int64]bool, masterIDs map[int64]bool, err error) {
-	releaseIDs = make(map[int64]bool)
-	masterIDs = make(map[int64]bool)
-	for page := 1; page <= 20; page++ {
-		if page > 1 {
-			time.Sleep(600 * time.Millisecond)
-		}
-		endpoint := fmt.Sprintf("https://api.discogs.com/users/%s/collection/folders/0/releases?per_page=100&page=%d", url.PathEscape(da.DiscogsUser), page)
-		body, code, reqErr := a.discogsRequest(ctx, http.MethodGet, endpoint, da)
-		if reqErr != nil || code != http.StatusOK {
-			if page == 1 {
-				return nil, nil, fmt.Errorf("Discogs returned HTTP %d", code)
-			}
-			break
-		}
-		var resp struct {
-			Pagination struct {
-				Pages int `json:"pages"`
-			} `json:"pagination"`
-			Releases []struct {
-				ID               int64 `json:"id"`
-				BasicInformation struct {
-					ID       int64 `json:"id"`
-					MasterID int64 `json:"master_id"`
-				} `json:"basic_information"`
-			} `json:"releases"`
-		}
-		if jsonErr := json.Unmarshal(body, &resp); jsonErr != nil {
-			if page == 1 {
-				return nil, nil, jsonErr
-			}
-			break
-		}
-		for _, rel := range resp.Releases {
-			if rel.ID > 0 {
-				releaseIDs[rel.ID] = true
-			}
-			if rel.BasicInformation.ID > 0 {
-				releaseIDs[rel.BasicInformation.ID] = true
-			}
-			if rel.BasicInformation.MasterID > 0 {
-				masterIDs[rel.BasicInformation.MasterID] = true
-			}
-		}
-		if resp.Pagination.Pages <= page || len(resp.Releases) == 0 {
-			break
-		}
-	}
-	return releaseIDs, masterIDs, nil
-}
-
 type PushCandidate struct {
 	ReleaseID              int64  `json:"release_id"`
 	Artist                 string `json:"artist"`
@@ -1564,112 +1303,6 @@ type PushCandidate struct {
 	Year                   *int   `json:"year,omitempty"`
 	FormatDetails          string `json:"format_details"`
 	OtherPressingOnDiscogs bool   `json:"other_pressing_on_discogs"`
-}
-
-func (a *App) handleDiscogsPushPreview(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	da := a.getDiscogsAuth(r.Context(), uid)
-	if (da.Mode != "oauth" && da.Mode != "user_token") || da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Connect your Discogs account first")
-		return
-	}
-
-	existingReleases, existingMasters, err := a.fetchDiscogsCollectionIDs(r.Context(), da)
-	if err != nil {
-		writeErrorErr(w, http.StatusBadGateway, "discogs_collection_read_failed", err)
-		return
-	}
-
-	rows, err := a.db.Query(r.Context(), `
-		SELECT discogs_release_id, discogs_master_id, artist, title, release_year, COALESCE(format_details,'')
-		FROM collection_items
-		WHERE user_id = $1
-		ORDER BY created_at DESC
-	`, uid)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "collection_query_failed", "Failed to query vault")
-		return
-	}
-	defer rows.Close()
-
-	candidates := make([]PushCandidate, 0)
-	seenLocal := map[int64]bool{}
-	alreadyOnDiscogs, skippedNoID := 0, 0
-
-	for rows.Next() {
-		var rid, mid *int64
-		var artist, title, fmtDetails string
-		var yr *int
-		if rows.Scan(&rid, &mid, &artist, &title, &yr, &fmtDetails) != nil {
-			continue
-		}
-		if rid == nil || *rid <= 0 {
-			skippedNoID++
-			continue
-		}
-		if existingReleases[*rid] {
-			alreadyOnDiscogs++
-			continue
-		}
-		if seenLocal[*rid] {
-			continue
-		}
-		seenLocal[*rid] = true
-		otherPressing := mid != nil && *mid > 0 && existingMasters[*mid]
-		candidates = append(candidates, PushCandidate{
-			ReleaseID:              *rid,
-			Artist:                 artist,
-			Title:                  title,
-			Year:                   yr,
-			FormatDetails:          fmtDetails,
-			OtherPressingOnDiscogs: otherPressing,
-		})
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"already_on_discogs": alreadyOnDiscogs,
-		"skipped_no_id":      skippedNoID,
-		"candidates":         candidates,
-	})
-}
-
-func (a *App) handleDiscogsPushStatus(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	pushMu.Lock()
-	job, ok := pushJobs[uid]
-	var snap PushJobStatus
-	if ok {
-		snap = *job
-	}
-	pushMu.Unlock()
-	writeJSON(w, http.StatusOK, snap)
-}
-
-type CondSyncJobStatus struct {
-	Running   bool   `json:"running"`
-	Total     int    `json:"total"`
-	Processed int    `json:"processed"`
-	Updated   int    `json:"updated"`
-	Pulled    int    `json:"pulled"`
-	Failed    int    `json:"failed"`
-	LastItem  string `json:"last_item,omitempty"`
-}
-
-var (
-	condSyncMu   sync.Mutex
-	condSyncJobs = map[string]*CondSyncJobStatus{}
-)
-
-func (a *App) handleDiscogsSyncConditionsStatus(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	condSyncMu.Lock()
-	job, ok := condSyncJobs[uid]
-	var snap CondSyncJobStatus
-	if ok {
-		snap = *job
-	}
-	condSyncMu.Unlock()
-	writeJSON(w, http.StatusOK, snap)
 }
 
 func (a *App) fetchConditionPrices(ctx context.Context, releaseID int64, mediaCondition string, da discogsAuth) (est, low, med, high *float64, currency, source string, err error) {
@@ -1736,226 +1369,6 @@ func (a *App) fetchConditionPrices(ctx context.Context, releaseID int64, mediaCo
 		est = &m
 	}
 	return est, low, med, high, normalizeCurrency(cur), "discogs_suggestion", nil
-}
-
-func (a *App) handleDiscogsRefreshStatus(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	refreshMu.Lock()
-	job, ok := refreshJobs[uid]
-	var snap RefreshJobStatus
-	if ok {
-		snap = *job
-	}
-	refreshMu.Unlock()
-	writeJSON(w, http.StatusOK, snap)
-}
-
-func (a *App) handleDiscogsCollectionValue(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	da := a.getDiscogsAuth(r.Context(), uid)
-	if (da.Mode != "oauth" && da.Mode != "user_token") || da.DiscogsUser == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"available": false})
-		return
-	}
-	endpoint := fmt.Sprintf("https://api.discogs.com/users/%s/collection/value", url.PathEscape(da.DiscogsUser))
-	body, code, err := a.discogsRequest(r.Context(), http.MethodGet, endpoint, da)
-	if err != nil || code != http.StatusOK {
-		writeJSON(w, http.StatusOK, map[string]any{"available": false})
-		return
-	}
-	var val struct {
-		Minimum string `json:"minimum"`
-		Median  string `json:"median"`
-		Maximum string `json:"maximum"`
-	}
-	if err := json.Unmarshal(body, &val); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"available": false})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"available": true,
-		"minimum":   val.Minimum,
-		"median":    val.Median,
-		"maximum":   val.Maximum,
-	})
-}
-
-func (a *App) handleDiscogsAudit(w http.ResponseWriter, r *http.Request) {
-	uid := getUserID(r)
-	da := a.getDiscogsAuth(r.Context(), uid)
-	if (da.Mode != "oauth" && da.Mode != "user_token") || da.DiscogsUser == "" {
-		writeError(w, http.StatusBadRequest, "discogs_connect_first", "Connect your Discogs account first")
-		return
-	}
-
-	type relInfo struct {
-		ReleaseID int64  `json:"release_id"`
-		MasterID  int64  `json:"master_id"`
-		Artist    string `json:"artist"`
-		Title     string `json:"title"`
-		Year      int    `json:"year"`
-		Count     int    `json:"count"`
-		URL       string `json:"url"`
-	}
-
-	relCounts := map[int64]*relInfo{}
-	totalDiscogs := 0
-
-	for page := 1; page <= 20; page++ {
-		if page > 1 {
-			time.Sleep(550 * time.Millisecond)
-		}
-		endpoint := fmt.Sprintf("https://api.discogs.com/users/%s/collection/folders/0/releases?per_page=100&page=%d", url.PathEscape(da.DiscogsUser), page)
-		body, code, err := a.discogsRequest(r.Context(), http.MethodGet, endpoint, da)
-		if err != nil || code != http.StatusOK {
-			if page == 1 {
-				writeErrorMsg(w, http.StatusBadGateway, newMsg("discogs_http", fmt.Sprintf("Discogs antwortet mit HTTP %d", code), "status", code))
-				return
-			}
-			break
-		}
-		var resp struct {
-			Pagination struct {
-				Pages int `json:"pages"`
-			} `json:"pagination"`
-			Releases []struct {
-				ID               int64 `json:"id"`
-				BasicInformation struct {
-					ID       int64  `json:"id"`
-					MasterID int64  `json:"master_id"`
-					Title    string `json:"title"`
-					Year     int    `json:"year"`
-					Artists  []struct {
-						Name string `json:"name"`
-					} `json:"artists"`
-				} `json:"basic_information"`
-			} `json:"releases"`
-		}
-		if err := json.Unmarshal(body, &resp); err != nil {
-			if page == 1 {
-				writeError(w, http.StatusBadGateway, "discogs_collection_read_failed", "Failed to parse Discogs response")
-				return
-			}
-			break
-		}
-		for _, rel := range resp.Releases {
-			totalDiscogs++
-			bi := rel.BasicInformation
-			rid := bi.ID
-			if rid <= 0 {
-				rid = rel.ID
-			}
-			if existing, ok := relCounts[rid]; ok {
-				existing.Count++
-			} else {
-				var names []string
-				for _, ar := range bi.Artists {
-					if n := cleanDiscogsArtist(ar.Name); n != "" {
-						names = append(names, n)
-					}
-				}
-				relCounts[rid] = &relInfo{
-					ReleaseID: rid,
-					MasterID:  bi.MasterID,
-					Artist:    strings.Join(names, ", "),
-					Title:     bi.Title,
-					Year:      bi.Year,
-					Count:     1,
-					URL:       fmt.Sprintf("https://www.discogs.com/release/%d", rid),
-				}
-			}
-		}
-		if resp.Pagination.Pages <= page || len(resp.Releases) == 0 {
-			break
-		}
-	}
-
-	type localRow struct {
-		ReleaseID int64
-		Artist    string
-		Title     string
-		Year      int
-		Count     int
-	}
-	localMap := map[int64]*localRow{}
-	localTotal := 0
-	if lRows, lErr := a.db.Query(r.Context(), `SELECT discogs_release_id, artist, title, COALESCE(release_year, 0) FROM collection_items WHERE user_id = $1`, uid); lErr == nil {
-		for lRows.Next() {
-			localTotal++
-			var rid *int64
-			var artist, title string
-			var yr int
-			if lRows.Scan(&rid, &artist, &title, &yr) == nil && rid != nil && *rid > 0 {
-				if ex, ok := localMap[*rid]; ok {
-					ex.Count++
-				} else {
-					localMap[*rid] = &localRow{ReleaseID: *rid, Artist: artist, Title: title, Year: yr, Count: 1}
-				}
-			}
-		}
-		lRows.Close()
-	}
-
-	type diffItem struct {
-		ReleaseID    int64  `json:"release_id"`
-		Artist       string `json:"artist"`
-		Title        string `json:"title"`
-		Year         int    `json:"year"`
-		DiscogsCount int    `json:"discogs_count"`
-		LocalCount   int    `json:"local_count"`
-		URL          string `json:"url"`
-	}
-
-	onlyOnDiscogs := make([]diffItem, 0)
-	onlyInVault := make([]diffItem, 0)
-	countMismatches := make([]diffItem, 0)
-
-	for rid, dInfo := range relCounts {
-		lInfo, ok := localMap[rid]
-		if !ok {
-			onlyOnDiscogs = append(onlyOnDiscogs, diffItem{
-				ReleaseID:    rid,
-				Artist:       dInfo.Artist,
-				Title:        dInfo.Title,
-				Year:         dInfo.Year,
-				DiscogsCount: dInfo.Count,
-				LocalCount:   0,
-				URL:          dInfo.URL,
-			})
-		} else if dInfo.Count != lInfo.Count {
-			countMismatches = append(countMismatches, diffItem{
-				ReleaseID:    rid,
-				Artist:       dInfo.Artist,
-				Title:        dInfo.Title,
-				Year:         dInfo.Year,
-				DiscogsCount: dInfo.Count,
-				LocalCount:   lInfo.Count,
-				URL:          dInfo.URL,
-			})
-		}
-	}
-
-	for rid, lInfo := range localMap {
-		if _, ok := relCounts[rid]; !ok {
-			onlyInVault = append(onlyInVault, diffItem{
-				ReleaseID:    rid,
-				Artist:       lInfo.Artist,
-				Title:        lInfo.Title,
-				Year:         lInfo.Year,
-				DiscogsCount: 0,
-				LocalCount:   lInfo.Count,
-				URL:          fmt.Sprintf("https://www.discogs.com/release/%d", rid),
-			})
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"discogs_total":    totalDiscogs,
-		"local_total":      localTotal,
-		"only_on_discogs":  onlyOnDiscogs,
-		"only_in_vault":    onlyInVault,
-		"count_mismatches": countMismatches,
-	})
 }
 
 type ArtistSummary struct {

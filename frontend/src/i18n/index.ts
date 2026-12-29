@@ -106,8 +106,13 @@ export function tm(m: ServerMsg | string | null | undefined): string {
   for (const [k, v] of Object.entries(m.params ?? {})) {
     if (isServerMsg(v)) vars[k] = tm(v)
     else if (typeof v === 'number') vars[k] = fmtNumber(v)
-    else if (typeof v === 'string') vars[k] = hasKey(`field.${v}`) && k === 'field' ? t(`field.${v}` as MessageKey) : v
+    else if (typeof v === 'string') vars[k] = v
     else if (v != null) vars[k] = String(v)
+  }
+  // Ohne Ursache (der Server schickt interne Fehlertexte nicht mit) entfällt
+  // der Platzhalter samt Doppelpunkt davor.
+  if (!('detail' in vars)) {
+    return t(key, { ...vars, detail: '\u0000' }).replace(/[:：]?\s*\u0000/g, '')
   }
   return t(key, vars)
 }

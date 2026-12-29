@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -262,19 +263,24 @@ func (a *App) handleDeletePhoto(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
+// allowedImageHost: Bild-Proxy nur für Cover von Discogs und dem Cover Art Archive.
+func allowedImageHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "i.discogs.com" || host == "st.discogs.com" ||
+		host == "coverartarchive.org" || strings.HasSuffix(host, ".archive.org")
+}
+
+// proxyImageTypes: erlaubte Bildformate (kein SVG, kein HTML).
+var proxyImageTypes = map[string]bool{"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true}
+
 func (a *App) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	parsed, err := url.Parse(rawURL)
-	if err != nil || parsed.Scheme != "https" {
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil {
 		writeError(w, http.StatusBadRequest, "image_url_invalid", "Invalid image URL")
 		return
 	}
-	host := strings.ToLower(parsed.Hostname())
-	allowed := host == "i.discogs.com" ||
-		host == "st.discogs.com" ||
-		host == "coverartarchive.org" ||
-		strings.HasSuffix(host, ".archive.org")
-	if !allowed {
+	if !allowedImageHost(parsed.Hostname()) || (parsed.Port() != "" && parsed.Port() != "443") {
 		writeError(w, http.StatusForbidden, "image_host_forbidden", "Image host not allowed")
 		return
 	}
@@ -285,22 +291,38 @@ func (a *App) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Header.Set("User-Agent", a.cfg.DiscogsUserAgent)
-	resp, err := a.httpClient.Do(req)
+	// Weiterleitungen nur zu erlaubten Hosts über https, höchstens drei.
+	client := *a.httpClient
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 3 || next.URL.Scheme != "https" || !allowedImageHost(next.URL.Hostname()) ||
+			(next.URL.Port() != "" && next.URL.Port() != "443") {
+			return errors.New("Weiterleitung zu nicht erlaubter Adresse")
+		}
+		return nil
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "image_fetch_failed", "Could not fetch image")
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		w.WriteHeader(resp.StatusCode)
+		writeError(w, http.StatusBadGateway, "image_fetch_failed", "Could not fetch image")
 		return
 	}
-	ct := resp.Header.Get("Content-Type")
-	if !strings.HasPrefix(strings.ToLower(ct), "image/") {
+	declared, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(resp.Body, head)
+	head = head[:n]
+	sniffed := http.DetectContentType(head)
+	if !proxyImageTypes[declared] || !proxyImageTypes[sniffed] {
 		writeError(w, http.StatusBadGateway, "image_fetch_failed", "Upstream did not return an image")
 		return
 	}
-	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Type", sniffed)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", mediaCSP)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
+	_, _ = w.Write(head)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 8<<20))
 }

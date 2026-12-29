@@ -8,3 +8,9 @@ frontend/android
 backups
 aside-*.json
 aside-*.csv
+uploads
+*.sql
+*.sql.gz
+*.dump
+.env.*
+!.env.example

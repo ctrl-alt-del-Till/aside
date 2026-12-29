@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -105,17 +106,13 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("DELETE /api/wantlist/{id}", a.handleDeleteWantlistItem)
 	rt.auth("POST /api/wantlist/{id}/refresh-value", a.handleRefreshWantlistValue)
 	rt.auth("POST /api/wantlist/{id}/move-to-vault", a.handleMoveWantToVault)
-	rt.auth("POST /api/discogs/import-wantlist", a.handleDiscogsImportRemoved)
 	rt.auth("GET /api/playlists", a.handleListPlaylists)
 	rt.auth("POST /api/playlists", a.handleCreatePlaylist)
 	rt.auth("PUT /api/playlists/{id}", a.handleUpdatePlaylist)
 	rt.auth("DELETE /api/playlists/{id}", a.handleDeletePlaylist)
 	rt.auth("POST /api/playlists/{id}/items/{itemId}", a.handleAddPlaylistItem)
 	rt.auth("DELETE /api/playlists/{id}/items/{itemId}", a.handleRemovePlaylistItem)
-	rt.auth("GET /api/discogs/connect", a.handleDiscogsConnect)
-	rt.public("GET /api/discogs/callback", a.handleDiscogsCallback)
 	rt.auth("POST /api/discogs/disconnect", a.handleDiscogsDisconnect)
-	rt.auth("POST /api/discogs/import", a.handleDiscogsImportRemoved)
 	rt.auth("GET /api/discogs/sync/status", a.handleSyncStatus)
 	rt.auth("GET /api/discogs/sync/plan", a.handleSyncPlan)
 	rt.auth("POST /api/discogs/sync/preview", a.handleSyncPreview)
@@ -126,18 +123,9 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("GET /api/trash", a.handleListTrash)
 	rt.auth("GET /api/discogs/releases/{id}", a.handleReleaseDetails)
 	rt.auth("GET /api/discogs/details/status", a.handleReleaseDetailStatus)
-	rt.auth("PUT /api/discogs/details/pause", a.handleReleaseDetailPause)
+	rt.admin("PUT /api/discogs/details/pause", a.handleReleaseDetailPause)
 	rt.auth("PUT /api/collection/{id}/discogs-status", a.handleSetDiscogsStatus)
 	rt.auth("POST /api/trash/{id}/restore", a.handleRestoreTrash)
-	rt.auth("GET /api/discogs/push-preview", a.handleDiscogsPushPreview)
-	rt.auth("POST /api/discogs/push", a.handleDiscogsImportRemoved)
-	rt.auth("GET /api/discogs/push-status", a.handleDiscogsPushStatus)
-	rt.auth("POST /api/discogs/sync-conditions", a.handleDiscogsImportRemoved)
-	rt.auth("GET /api/discogs/sync-conditions-status", a.handleDiscogsSyncConditionsStatus)
-	rt.auth("POST /api/discogs/refresh-all", a.handleDiscogsImportRemoved)
-	rt.auth("GET /api/discogs/refresh-status", a.handleDiscogsRefreshStatus)
-	rt.auth("GET /api/discogs/collection-value", a.handleDiscogsCollectionValue)
-	rt.auth("GET /api/discogs/audit", a.handleDiscogsAudit)
 	rt.auth("GET /api/lookup/search", a.handleLookupSearch)
 	rt.auth("GET /api/lookup/discogs/{id}", a.handleLookupDiscogsRelease)
 	rt.auth("GET /api/lookup/musicbrainz/{mbid}", a.handleLookupMusicBrainzRelease)
@@ -150,5 +138,25 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	if a.cfg.StaticDir != "" {
 		rt.mux.Handle("/", a.spaHandler(a.cfg.StaticDir))
 	}
-	return a.policy().middleware(gzipMiddleware(rt.mux)), rt.routes
+	return a.policy().middleware(securityHeaders(limitBody(gzipMiddleware(rt.mux)))), rt.routes
+}
+
+// maxJSONBody: Obergrenze für Anfragen. Fotos (10 MB) und Sicherungen
+// (25 MB) haben eigene Grenzen in ihren Handlern.
+const maxJSONBody = 1 << 20
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Eigene Grenzen: Sicherung einspielen und Foto hochladen
+		own := strings.HasPrefix(r.URL.Path, "/api/backup/restore") ||
+			(r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/collection/") && strings.HasSuffix(r.URL.Path, "/photos"))
+		if r.Body != nil && !own {
+			if r.ContentLength > maxJSONBody {
+				writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request too large")
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+		}
+		next.ServeHTTP(w, r)
+	})
 }

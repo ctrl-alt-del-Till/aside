@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -41,7 +39,7 @@ func (a *App) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.Query(r.Context(), `
 		SELECT u.id, u.email, u.username, u.currency, COALESCE(u.is_admin, FALSE),
 		       COALESCE(u.discogs_username, ''),
-		       (COALESCE(u.discogs_oauth_token_enc, '') <> '' OR COALESCE(u.discogs_personal_token_enc, '') <> '') AS discogs_connected,
+		       (COALESCE(u.discogs_personal_token_enc, '') <> '') AS discogs_connected,
 		       (SELECT COUNT(*) FROM collection_items c WHERE c.user_id = u.id) AS item_count,
 		       (SELECT COUNT(*) FROM item_photos p WHERE p.user_id = u.id) AS photo_count,
 		       u.created_at, u.updated_at
@@ -160,7 +158,6 @@ func (a *App) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
-	// Clean up user's uploaded photos on disk
-	_ = os.RemoveAll(filepath.Join(a.cfg.UploadsDir, filepath.Clean(targetID)))
+	a.removeUserFiles(targetID)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
