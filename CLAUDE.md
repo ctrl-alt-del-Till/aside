@@ -71,6 +71,9 @@ Vor dem Merge, nachdem die Tests grün sind.
 - Exemplare lesen: `GET /users/{u}/collection/folders/0/releases`, 100 pro Seite
 - Hinzufügen: `POST /users/{u}/collection/folders/{f}/releases/{r}`, liefert `instance_id`. Ordner 0 ist nicht erlaubt.
 - Bewertung oder Ordner ändern: `POST .../folders/{f}/releases/{r}/instances/{i}` mit `rating` oder `folder_id`
+- Bewertung entfernen: `DELETE /releases/{r}/rating/{u}`. Gilt je Release und Nutzer, also für alle
+  Exemplare des Release. `POST … {"rating":0}` nimmt Discogs mit 2xx an, setzt es aber nicht um
+  (am echten Konto festgestellt 30.12.2026).
 - Exemplar löschen: `DELETE .../folders/{f}/releases/{r}/instances/{i}`
 - Felder auflisten: `GET /users/{u}/collection/fields`
 - Feld schreiben: `POST .../instances/{i}/fields/{field_id}` mit `value`. Bei Auswahlfeldern muss der Wert exakt einer Option entsprechen.
@@ -216,7 +219,8 @@ In kleinen Pull Requests, in dieser Reihenfolge:
   Probelauf-Ansicht, Konfliktliste, Schreib-Endpunkte und Fehler im nachgebauten Discogs-Server.
   Eingabefelder auf dem Handy mit mindestens 16 px Schrift.
 - 3b: Zustand (Platte, Hülle) und Notizen über die Feldzuordnung. Auswahlwerte müssen exakt einer
-  Option von Discogs entsprechen, sonst Fehler vor dem Senden.
+  Option von Discogs entsprechen, sonst Fehler vor dem Senden. Leere Notizen nimmt Discogs laut Forum
+  womöglich ebenfalls an, ohne sie umzusetzen; das Nachlesen muss das erkennen.
 - 3c: Hinzufügen.
 - 3d: Entfernen.
 - 3e: Wantlist, als letzter PR.
@@ -247,6 +251,16 @@ Warteschlange:
 - Direkt vor dem Senden `epoch`, Modus und Status nochmals prüfen.
 - `discogsDo` wiederholt keine Schreibanfrage. Ein unklarer Ausgang führt nie zu einem zweiten
   Hinzufügen.
+- Nach jedem angenommenen Schreiben nachlesen (alle Arten). Erledigt erst, wenn der Wert bei Discogs
+  stimmt; sonst „wird geprüft“ und etwa 1 und 5 Minuten nach dem Senden erneut lesen, ohne erneut zu
+  senden. Stimmt er dann nicht: Fehler „Discogs hat die Änderung angenommen, aber nicht übernommen“,
+  mit Erneut versuchen und Verwerfen. Während der Prüfung überschreibt der Abgleich das Feld nicht, ein
+  neuer Wert für dasselbe Feld wartet, andere Einträge laufen weiter; die Prüfung übersteht einen
+  Neustart, „Alles verwerfen“ bricht sie ab.
+- Bewertung je Release: Nach dem Schreiben alle Exemplare desselben Release an den gelesenen Stand
+  angleichen, außer solche mit eigenem offenen Eintrag. Eigene Einträge anderer Exemplare desselben
+  Release gelten nicht als Konflikt.
+- Scheitert ein überholter Eintrag, übernimmt der nächste Eintrag desselben Felds dessen Ausgangswert.
 - Einträge entstehen nur durch Aktionen in der App. Abgleich, Neu einlesen, Verwerfen, Wiederherstellung,
   Papierkorb und Migrationen erzeugen nie welche. Warteschlange und Konflikte stehen nicht in der
   Sicherung.
@@ -282,6 +296,8 @@ Entfernen (3d):
 Wantlist (3e):
 - Vorher klären, ob `notes` und `rating` in den Body oder in die Adresse gehören. Die Dokumentation
   sagt es nicht.
+- Leere Notizen und Bewertung 0 nimmt Discogs laut Forum womöglich an, ohne sie umzusetzen. Das
+  Nachlesen nach dem Schreiben muss das erkennen.
 
 ### Neuaufbau vor dem ersten echten Schreiben
 Vor dem ersten echten Schreiben zu Discogs wird die Sammlung einmal per „Alles verwerfen“ neu
