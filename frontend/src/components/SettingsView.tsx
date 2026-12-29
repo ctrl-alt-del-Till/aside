@@ -19,6 +19,10 @@ interface Props {
   notify: (msg: string) => void
 }
 
+// Sprachwahl: Speicheranfragen in Reihenfolge (siehe LanguageSwitch unten).
+let localeSave: Promise<void> = Promise.resolve()
+let localeSeq = 0
+
 export function SettingsView({
   user,
   onUserUpdated,
@@ -309,9 +313,13 @@ export function SettingsView({
         <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('lang.label')}</h3>
         <LanguageSwitch
           onChange={(l) => {
-            api
-              .updateProfile({ locale: l })
-              .then((res) => onUserUpdated(res.user))
+            // Nacheinander speichern, damit bei schnellem Wechsel die letzte Wahl gilt.
+            const n = ++localeSeq
+            localeSave = localeSave
+              .then(() => api.updateProfile({ locale: l }))
+              .then((res) => {
+                if (n === localeSeq) onUserUpdated(res.user)
+              })
               .catch((err) => notify(err instanceof Error ? err.message : t('srv.locale_save_failed')))
           }}
         />

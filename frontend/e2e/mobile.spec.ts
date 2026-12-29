@@ -150,8 +150,12 @@ test('Sprachwechsel ohne Neuladen', async ({ page }) => {
   await expectNoHorizontalScroll(page)
   await shot(page, 'sprachwechsel')
   // Zurück, damit die übrigen Tests die Sprache des Kontos vorfinden
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/auth/profile') && r.request().method() === 'PUT' && (r.request().postData() || '').includes(`"locale":"${lang()}"`),
+  )
   await page.getByRole('button', { name: tx(lang() === 'de' ? 'lang.de' : 'lang.en') }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', lang())
+  await saved
   // Die Wahl ist im Konto gespeichert: nach dem Neuladen bleibt sie
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', lang())
