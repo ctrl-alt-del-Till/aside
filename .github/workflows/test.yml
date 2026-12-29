@@ -80,6 +80,8 @@ jobs:
         working-directory: frontend
     env:
       E2E_DATABASE_URL: postgres://aside:aside@localhost:5432/aside_e2e_test?sslmode=disable
+      # Zweiter Server im Probelauf (DISCOGS_WRITE_MODE=dry-run)
+      E2E_DRY_DATABASE_URL: postgres://aside:aside@localhost:5432/aside_e2e_dry_test?sslmode=disable
       CI: "1"
     steps:
       - uses: actions/checkout@v4
@@ -98,6 +100,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - run: psql "$E2E_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE aside_e2e_dry_test"
       - run: E2E_TMP="$RUNNER_TEMP/aside-e2e" npx playwright test
       - name: Screenshots 390 px (Deutsch und Englisch) hochladen
         if: always()

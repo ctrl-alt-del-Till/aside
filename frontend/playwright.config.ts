@@ -5,6 +5,28 @@ import { defineConfig } from '@playwright/test'
 // Datenbank: E2E_DATABASE_URL, der Name muss auf _test enden.
 const db = process.env.E2E_DATABASE_URL || 'postgres://aside@localhost:55432/aside_e2e_test?sslmode=disable'
 const tmp = process.env.E2E_TMP || '/tmp/aside-e2e'
+// Zweiter Server im Probelauf (DISCOGS_WRITE_MODE=dry-run) mit eigener Datenbank.
+const dbDry = process.env.E2E_DRY_DATABASE_URL || 'postgres://aside@localhost:55432/aside_e2e_dry_test?sslmode=disable'
+// Testschlüssel (64 Hex-Zeichen), nur für die Browsertests.
+const testKey = Array.from({ length: 64 }, (_, i) => (i % 16).toString(16)).join('')
+const appEnv = (port: string, database: string, mode: string, dir: string) => ({
+  PORT: port,
+  DATABASE_URL: database,
+  JWT_SECRET: 'e'.repeat(40),
+  ENCRYPTION_KEY: testKey,
+  STATIC_DIR: '../frontend/dist',
+  UPLOADS_DIR: `${dir}/uploads`,
+  BACKUP_DIR: `${dir}/backups`,
+  DISCOGS_API_BASE: 'http://127.0.0.1:18093',
+  DISCOGS_WRITE_MODE: mode,
+  DISCOGS_PERSONAL_TOKEN: '',
+  DISCOGS_CONSUMER_KEY: '',
+  DISCOGS_CONSUMER_SECRET: '',
+  SMTP_HOST: '',
+  APP_BASE_URL: `http://127.0.0.1:${port}`,
+  ALLOWED_ORIGINS: '',
+  TRUSTED_PROXIES: '',
+})
 
 export default defineConfig({
   testDir: './e2e',
@@ -21,16 +43,26 @@ export default defineConfig({
     launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
   },
   // Je Breite beide Sprachen: eigenes Konto mit Sprache im Konto, passende Browsersprache.
-  projects: (['de', 'en'] as const).flatMap((lang) => [
+  projects: [
+    ...(['de', 'en'] as const).flatMap((lang) => [
     {
       name: `iphone-375-${lang}`,
+      testIgnore: /outbox\.spec\.ts/,
       use: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: lang === 'de' ? 'de-DE' : 'en-GB', storageState: `./e2e/.auth-${lang}.json` },
     },
     {
       name: `iphone-390-${lang}`,
+      testIgnore: /outbox\.spec\.ts/,
       use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: lang === 'de' ? 'de-DE' : 'en-GB', storageState: `./e2e/.auth-${lang}.json` },
     },
-  ]),
+    ]),
+    // Probelauf: Warteschlange zu Discogs, eigenes Konto auf dem zweiten Server.
+    ...(['de', 'en'] as const).map((lang) => ({
+      name: `dryrun-390-${lang}`,
+      testMatch: /outbox\.spec\.ts/,
+      use: { baseURL: 'http://127.0.0.1:18094', viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: lang === 'de' ? 'de-DE' : 'en-GB', storageState: `./e2e/.auth-dry-${lang}.json` },
+    })),
+  ],
   webServer: [
     {
       command: 'go run ./cmd/fakediscogs -addr 127.0.0.1:18093',
@@ -45,24 +77,15 @@ export default defineConfig({
       url: 'http://127.0.0.1:18092/api/health',
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
-      env: {
-        PORT: '18092',
-        DATABASE_URL: db,
-        JWT_SECRET: 'e'.repeat(40),
-        ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-        STATIC_DIR: '../frontend/dist',
-        UPLOADS_DIR: `${tmp}/uploads`,
-        BACKUP_DIR: `${tmp}/backups`,
-        DISCOGS_API_BASE: 'http://127.0.0.1:18093',
-        DISCOGS_WRITE_MODE: 'off',
-        DISCOGS_PERSONAL_TOKEN: '',
-        DISCOGS_CONSUMER_KEY: '',
-        DISCOGS_CONSUMER_SECRET: '',
-        SMTP_HOST: '',
-        APP_BASE_URL: 'http://127.0.0.1:18092',
-        ALLOWED_ORIGINS: '',
-        TRUSTED_PROXIES: '',
-      },
+      env: appEnv('18092', db, 'off', tmp),
+    },
+    {
+      command: 'go run .',
+      cwd: '../backend',
+      url: 'http://127.0.0.1:18094/api/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+      env: appEnv('18094', dbDry, 'dry-run', `${tmp}-dry`),
     },
   ],
 })
