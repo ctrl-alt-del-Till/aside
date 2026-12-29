@@ -229,6 +229,15 @@ func (a *App) applyDiscogsSnapshot(ctx context.Context, uid string, snap *discog
 		if _, err := tx.Exec(ctx, `DELETE FROM playlists WHERE user_id = $1`, uid); err != nil {
 			return nil, err
 		}
+		// Liste und Reihenfolge der Standorte bleiben; Orte, die bisher nur in
+		// Exemplaren stehen, vorher in die Liste aufnehmen.
+		locs, err := loadLocState(ctx, tx, uid, false)
+		if err != nil {
+			return nil, err
+		}
+		if err := persistLocOrder(ctx, tx, uid, locs); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM collection_items WHERE user_id = $1`, uid); err != nil {
 			return nil, err
 		}

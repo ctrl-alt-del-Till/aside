@@ -4,10 +4,10 @@ import { api } from '../api'
 import type { CollectionItem, Playlist } from '../types'
 import { t, tp } from '../i18n'
 import { tn } from '../i18n/rich'
+import { LocationPicker } from './LocationPicker'
 
 interface Props {
   items: CollectionItem[]
-  knownLocations: string[]
   customFolders: string[]
   playlists: Playlist[]
   onApplied: (updatedPlaylists?: Playlist[]) => void
@@ -17,7 +17,6 @@ interface Props {
 
 export function BulkEditModal({
   items,
-  knownLocations,
   customFolders,
   playlists,
   onApplied,
@@ -231,22 +230,9 @@ export function BulkEditModal({
                 <option value="clear">{t('bulk.clearLocation')}</option>
               </select>
               {locAction === 'set' && (
-                <>
-                  <input
-                    className="input"
-                    list="vv-bulk-locations"
-                    placeholder={t('record.locationPlaceholder')}
-                    value={locValue}
-                    onChange={(e) => setLocValue(e.target.value)}
-                    style={{ flex: '1 1 200px' }}
-                    required
-                  />
-                  <datalist id="vv-bulk-locations">
-                    {knownLocations.map((loc) => (
-                      <option key={loc} value={loc} />
-                    ))}
-                  </datalist>
-                </>
+                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  <LocationPicker value={locValue} onChange={setLocValue} allowNone={false} />
+                </div>
               )}
             </div>
           </div>

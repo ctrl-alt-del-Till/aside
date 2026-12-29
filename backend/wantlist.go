@@ -172,7 +172,7 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 		RETURNING `+selectWantCols,
 		uid, req.MediaType, req.Artist, req.Title, req.ReleaseYear,
 		strings.TrimSpace(req.Label), strings.TrimSpace(req.CatalogNumber), strings.TrimSpace(req.Country), strings.TrimSpace(req.FormatDetails),
-		strings.TrimSpace(req.CoverURL), strings.TrimSpace(req.ThumbURL), req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
+		safeImageURL(req.CoverURL), safeImageURL(req.ThumbURL), req.DiscogsReleaseID, req.DiscogsMasterID, safeDiscogsURL(req.DiscogsURL),
 		req.TargetPrice, req.EstimatedValue, req.ValueCurrency, req.Priority, foldersJSON, strings.TrimSpace(req.Notes),
 	)
 	created, err := scanWantRow(row)

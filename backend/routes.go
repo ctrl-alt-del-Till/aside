@@ -35,10 +35,43 @@ func (rt *router) add(pattern string, access routeAccess, h http.HandlerFunc) {
 
 func (rt *router) public(pattern string, h http.HandlerFunc) { rt.add(pattern, accessPublic, h) }
 func (rt *router) auth(pattern string, h http.HandlerFunc) {
-	rt.add(pattern, accessAuth, rt.a.requireAuth(h))
+	rt.add(pattern, accessAuth, rt.a.requireAuth(requireUUIDs(pattern, h)))
 }
 func (rt *router) admin(pattern string, h http.HandlerFunc) {
-	rt.add(pattern, accessAdmin, rt.a.requireAdmin(h))
+	rt.add(pattern, accessAdmin, rt.a.requireAdmin(requireUUIDs(pattern, h)))
+}
+
+// uuidParams: Pfadwerte, die eine UUID sein müssen. Release-IDs von Discogs
+// und Dateinamen von Sicherungen prüfen ihre Handler selbst.
+func uuidParams(pattern string) []string {
+	var out []string
+	for _, p := range []string{"id", "itemId", "photoId", "mbid"} {
+		if !strings.Contains(pattern, "{"+p+"}") {
+			continue
+		}
+		if p == "id" && (strings.Contains(pattern, "/discogs/releases/") || strings.Contains(pattern, "/lookup/discogs/")) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// requireUUIDs: ungültige IDs ergeben 404 statt eines Datenbankfehlers.
+func requireUUIDs(pattern string, h http.HandlerFunc) http.HandlerFunc {
+	params := uuidParams(pattern)
+	if len(params) == 0 {
+		return h
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		for _, p := range params {
+			if !uuidRe.MatchString(strings.ToLower(r.PathValue(p))) {
+				writeError(w, http.StatusNotFound, "not_found", "Not found")
+				return
+			}
+		}
+		h(w, r)
+	}
 }
 
 // routes baut den vollständigen Handler der App und liefert die Liste aller
@@ -77,6 +110,8 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("GET /api/collection/locations", a.handleListLocations)
 	rt.auth("POST /api/collection/locations", a.handleAddLocation)
 	rt.auth("PUT /api/collection/locations/rename", a.handleRenameLocation)
+	rt.auth("PUT /api/collection/locations/order", a.handleOrderLocations)
+	rt.auth("DELETE /api/collection/locations", a.handleDeleteLocation)
 	rt.auth("POST /api/collection/bulk-update", a.handleBulkUpdateItems)
 	rt.auth("POST /api/collection/auto-detect-surnames", a.handleAutoDetectSurnames)
 	rt.auth("GET /api/collection/auto-detect-surnames-status", a.handleAutoDetectSurnamesStatus)

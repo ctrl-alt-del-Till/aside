@@ -12,6 +12,7 @@ import type {
   TrashItem,
   CollectionItem,
   ItemPhoto,
+  LocationList,
   LookupResult,
   Playlist,
   PortfolioStats,
@@ -27,16 +28,18 @@ import { getLocale, t, tm } from './i18n'
 export class ApiError extends Error {
   code?: string
   status: number
-  constructor(message: string, status: number, code?: string) {
+  params?: Record<string, unknown>
+  constructor(message: string, status: number, code?: string, params?: Record<string, unknown>) {
     super(message)
     this.status = status
     this.code = code
+    this.params = params
   }
 }
 
 function apiError(data: { error?: string; code?: string; params?: Record<string, unknown> }, status: number): ApiError {
   const text = tm({ code: data.code, params: data.params, text: data.error })
-  return new ApiError(text || t('common.requestFailed', { status }), status, data.code)
+  return new ApiError(text || t('common.requestFailed', { status }), status, data.code, data.params)
 }
 
 // Die Anmeldung läuft nur noch über ein HttpOnly-Cookie. Ein früher im
@@ -206,20 +209,32 @@ export const api = {
     })
   },
   listLocations() {
-    return request<{
-      locations: Array<{ path: string; depth: number; direct_count: number; total_count: number }>
-    }>('/api/collection/locations')
+    return request<LocationList>('/api/collection/locations')
   },
   addLocation(path: string) {
-    return request<{ path: string; custom_locations: string[] }>('/api/collection/locations', {
+    return request<LocationList & { path: string }>('/api/collection/locations', {
       method: 'POST',
       body: JSON.stringify({ path }),
     })
   },
-  renameLocation(from: string, to: string) {
-    return request<{ updated: number; custom_locations?: string[] }>('/api/collection/locations/rename', {
+  // Umbenennen oder Verschieben; ein vorhandenes Ziel verlangt merge (sonst 409 location_exists).
+  renameLocation(from: string, to: string, merge = false) {
+    return request<LocationList & { updated: number }>('/api/collection/locations/rename', {
       method: 'PUT',
-      body: JSON.stringify({ from, to }),
+      body: JSON.stringify({ from, to, merge }),
+    })
+  },
+  // Löschen samt Unterfächern; Exemplare kommen nach moveTo oder bleiben ohne Standort ('').
+  deleteLocation(path: string, moveTo: string) {
+    return request<LocationList & { updated: number }>('/api/collection/locations', {
+      method: 'DELETE',
+      body: JSON.stringify({ path, move_to: moveTo }),
+    })
+  },
+  orderLocations(order: { paths: string[] } | { alphabetical: true }) {
+    return request<LocationList>('/api/collection/locations/order', {
+      method: 'PUT',
+      body: JSON.stringify(order),
     })
   },
   bulkUpdateItems(payload: {

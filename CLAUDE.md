@@ -176,6 +176,29 @@ Kommt vor Phase 3.
 Fertig, wenn beide Sprachen vollständig sind, die Browsertests in beiden Sprachen ohne waagerechtes
 Scrollen bestehen und keine fest eingebauten Texte dazukommen.
 
+## Standort als Auswahlliste
+Kommt vor Phase 3.
+
+- Standort überall als Auswahl statt Freitext (Detailansicht, Mehrfachbearbeitung, Hinzufügen), mit
+  Suchfeld und den 5 zuletzt genutzten Orten oben (je Gerät).
+- „Neuen Ort anlegen …“ direkt in der Auswahl.
+- Orte sind verschachtelt (Regal / Fach). Vergleiche segmentweise ohne Groß-/Kleinschreibung. Weicht ein
+  gespeicherter Ort nur in Groß-/Kleinschreibung von einem vorhandenen ab, gilt die vorhandene
+  Schreibweise.
+- In den Einstellungen: anlegen, umbenennen, verschieben, sortieren (von Hand und „Alphabetisch
+  sortieren“), zusammenführen, löschen (Exemplare wahlweise in einen anderen Ort oder ohne Standort).
+- Umbenennen, Zusammenführen, Löschen und Sortieren jeweils in einer Transaktion mit Sperre auf die
+  users-Zeile; bei einem Fehler wird alles zurückgerollt. Reine Änderung der Groß-/Kleinschreibung ist
+  Umbenennen. Zusammenführen vereint gleichnamige Unterfächer. Nichts in den Ort selbst oder eines seiner
+  Unterfächer verschieben.
+- Ähnliche Schreibweisen (Leerzeichen, Bindestriche, „Regal1“ und „Regal 1“) nur als Zusammenführung
+  vorschlagen, nie automatisch ändern. „Regal 1“ und „Regal 2“ gelten nie als ähnlich.
+- Datenmodell: Text in `collection_items.shelf_location`, Liste und Reihenfolge in
+  `users.custom_locations`. Orte, die nur in Exemplaren stehen, stehen am Ende ihrer Ebene. Alte
+  Sicherungen mit Standort als Text bleiben einspielbar; Liste und Reihenfolge überstehen Sicherung und
+  Wiederherstellung.
+- „Alles verwerfen“ löscht nur die Zuordnung der Exemplare. Liste und Reihenfolge der Orte bleiben.
+
 ## Phase 3: Zu Discogs schreiben
 - Jede Änderung sofort lokal speichern und in derselben Transaktion in eine Warteschlangen-Tabelle schreiben.
 - Ein Hintergrundprozess arbeitet sie in Reihenfolge ab, mit Wiederholung bei Fehlern.

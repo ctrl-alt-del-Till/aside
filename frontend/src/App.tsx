@@ -1970,14 +1970,6 @@ function AuthenticatedApp() {
       {bulkEditOpen && (
         <BulkEditModal
           items={visibleItems}
-          knownLocations={Array.from(
-            new Set([
-              ...(user.custom_locations || []),
-              ...(allItems.length > 0 ? allItems : items)
-                .map((x) => (x.shelf_location || '').trim())
-                .filter(Boolean),
-            ])
-          ).sort()}
           customFolders={user.custom_folders || []}
           playlists={playlists}
           onApplied={(updatedPlaylists) => {
@@ -2024,14 +2016,6 @@ function AuthenticatedApp() {
           onPlaylistUpdated={(updatedPl) => {
             setPlaylists((prev) => prev.map((p) => (p.id === updatedPl.id ? updatedPl : p)))
           }}
-          knownLocations={Array.from(
-            new Set([
-              ...(user.custom_locations || []),
-              ...(allItems.length > 0 ? allItems : items)
-                .map((x) => (x.shelf_location || '').trim())
-                .filter(Boolean),
-            ])
-          ).sort()}
           initialEditing={openSelectedInEdit}
           onClose={() => {
             setSelectedItem(null)
