@@ -186,7 +186,26 @@ Scrollen bestehen und keine fest eingebauten Texte dazukommen.
 - Löschen bei Discogs immer mit Rückfrage in der App.
 - Die alten Knöpfe für Push und Zustandsabgleich danach entfernen.
 
-Fertig, wenn Tests für Netzausfall, 429, Neustart mitten im Lauf und Konflikte grün sind.
+### Neuaufbau vor dem ersten echten Schreiben
+Vor dem ersten echten Schreiben zu Discogs wird die Sammlung einmal per „Alles verwerfen“ neu
+aufgebaut. Reihenfolge:
+1. Phase 3 mit `DISCOGS_WRITE_MODE=off` einspielen.
+2. `pg_dump` der Datenbank.
+3. „Alles verwerfen“.
+4. Abgleich: die Vorschau zeigt keine Unterschiede.
+5. `DISCOGS_WRITE_MODE=dry-run` und prüfen, was gesendet würde.
+6. Erst danach `DISCOGS_WRITE_MODE=on`.
+
+- „Alles verwerfen“ leert auch die Warteschlange und alle wartenden Änderungen und sendet selbst nie
+  etwas zu Discogs, in keinem Schreibmodus.
+- Änderungen von vor dem Neuaufbau dürfen nie gesendet werden, auch nicht nach einem Neustart oder aus
+  einer später eingespielten Sicherung.
+- Tests: „Alles verwerfen“ leert Warteschlange und wartende Änderungen; währenddessen und danach geht
+  keine Schreibanfrage an den nachgebauten Discogs-Server, auch mit `on`; Einträge von vor dem
+  Neuaufbau werden nach Neustart und nach Wiederherstellung einer älteren Sicherung nicht gesendet.
+
+Fertig, wenn Tests für Netzausfall, 429, Neustart mitten im Lauf, Konflikte und den Neuaufbau grün
+sind.
 
 ## Phase 4: Eigene Felder (nur lokal)
 - In den Einstellungen anlegen, umbenennen, sortieren und löschen.
