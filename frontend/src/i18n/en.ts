@@ -1203,5 +1203,8 @@ export const en: Record<MessageKey, string> = {
   'qv.add': "Add to your collection",
   'photo.signedSleeve': "Signed sleeve",
   'photo.signedBy': "Signed – {v}",
+  'srv.photo_name_invalid': "Invalid photo file name: {file}",
+  'srv.photo_row_invalid': "Invalid photo entry.",
+  'srv.backup_foreign_item': "The backup refers to records of another account.",
   // @@ENDE
 }

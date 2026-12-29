@@ -366,9 +366,7 @@ func TestSyncInitialMatchingDuplicatesAndLocalData(t *testing.T) {
 	E := e.addLocal(localOpts{release: 500, title: "E", shelf: "Regal E"})
 	G := e.addLocal(localOpts{title: "Ohne Release"})
 	// Foto und Playlist für A
-	if _, err := e.pool.Exec(ctx, `INSERT INTO item_photos (item_id, user_id, filename) VALUES ($1, $2, $3)`, A, e.uid, e.uid+"/a.jpg"); err != nil {
-		t.Fatal(err)
-	}
+	insertPhoto(t, e.pool, e.uid, A)
 	ids, _ := json.Marshal([]string{A})
 	if _, err := e.pool.Exec(ctx, `INSERT INTO playlists (user_id, name, item_ids) VALUES ($1, 'Lieblinge', $2::jsonb)`, e.uid, string(ids)); err != nil {
 		t.Fatal(err)
@@ -547,7 +545,7 @@ func TestSyncDeleteRulesAndTrash(t *testing.T) {
 	}
 	first := e.str(`SELECT id::text FROM collection_items WHERE discogs_instance_id = 1`)
 	_, _ = e.pool.Exec(ctx, `UPDATE collection_items SET shelf_location = 'Kiste' WHERE id = $1`, first)
-	_, _ = e.pool.Exec(ctx, `INSERT INTO item_photos (item_id, user_id, filename) VALUES ($1, $2, 'x.jpg')`, first, e.uid)
+	insertPhoto(t, e.pool, e.uid, first)
 
 	// Ein Exemplar verschwindet: wird gelöscht und landet im Papierkorb
 	e.fake.set(func(f *fakeDiscogs) { f.instances = f.instances[1:] })
@@ -685,7 +683,7 @@ func TestDiscardAll(t *testing.T) {
 	photo := filepath.Join(e.app.cfg.UploadsDir, e.uid, "a.jpg")
 	_ = os.MkdirAll(filepath.Dir(photo), 0o700)
 	_ = os.WriteFile(photo, []byte("jpg"), 0o600)
-	_, _ = e.pool.Exec(ctx, `INSERT INTO item_photos (item_id, user_id, filename) VALUES ($1, $2, $3)`, A, e.uid, e.uid+"/a.jpg")
+	insertPhoto(t, e.pool, e.uid, A)
 	_, _ = e.pool.Exec(ctx, `INSERT INTO playlists (user_id, name) VALUES ($1, 'P')`, e.uid)
 	_, _ = e.pool.Exec(ctx, `INSERT INTO wantlist_items (user_id, artist, title) VALUES ($1, 'W', 'Wunsch')`, e.uid)
 	e.fake.set(func(f *fakeDiscogs) {
@@ -1108,7 +1106,7 @@ func TestManualDeleteGoesToTrash(t *testing.T) {
 	e := setupSync(t)
 	ctx := context.Background()
 	id := e.addLocal(localOpts{title: "Handarbeit", shelf: "Kiste"})
-	_, _ = e.pool.Exec(ctx, `INSERT INTO item_photos (item_id, user_id, filename) VALUES ($1, $2, 'f.jpg')`, id, e.uid)
+	insertPhoto(t, e.pool, e.uid, id)
 	req := authed(httptest.NewRequest("DELETE", "/", nil), e.uid)
 	req.SetPathValue("id", id)
 	rec := httptest.NewRecorder()

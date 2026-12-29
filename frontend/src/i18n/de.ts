@@ -1203,6 +1203,9 @@ export const de = {
   'qv.add': "Zur Sammlung hinzufügen",
   'photo.signedSleeve': "Signierte Hülle",
   'photo.signedBy': "Signiert – {v}",
+  'srv.photo_name_invalid': "Ungültiger Foto-Dateiname: {file}",
+  'srv.photo_row_invalid': "Ungültige Foto-Zeile.",
+  'srv.backup_foreign_item': "Die Sicherung verweist auf Exemplare eines anderen Kontos.",
   // @@ENDE
 }
 

@@ -330,6 +330,10 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 	}
 	defer tx.Rollback(ctx)
 
+	if err := sanitizePhotoRows(uid, "", pb.rows["item_photos"]); err != nil {
+		return nil, err
+	}
+
 	for i := len(backupTables) - 1; i >= 0; i-- {
 		t := backupTables[i]
 		if _, ok := pb.rows[t]; !ok {
@@ -378,6 +382,20 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 		if int(tag.RowsAffected()) != len(rows) {
 			return nil, fmt.Errorf("Tabelle %s: %d von %d Zeilen eingespielt.", t, tag.RowsAffected(), len(rows))
 		}
+	}
+
+	// Foto-Zeilen dürfen nur auf eigene Exemplare zeigen, Playlists keine
+	// fremden Exemplare enthalten.
+	var foreign int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM item_photos p JOIN collection_items c ON c.id = p.item_id
+		WHERE p.user_id = $1 AND c.user_id <> $1`, uid).Scan(&foreign); err != nil {
+		return nil, err
+	}
+	if foreign > 0 {
+		return nil, errCode("backup_foreign_item", "Die Sicherung verweist auf Exemplare eines anderen Kontos.")
+	}
+	if err := stripForeignPlaylistItems(ctx, tx, uid); err != nil {
+		return nil, err
 	}
 
 	if len(pb.settings) > 0 {

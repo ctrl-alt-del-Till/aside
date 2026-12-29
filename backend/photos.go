@@ -182,8 +182,8 @@ func (a *App) handleServePhoto(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	photoID := r.PathValue("photoId")
 
-	var relName string
-	err := a.db.QueryRow(r.Context(), `SELECT filename FROM item_photos WHERE id = $1 AND user_id = $2`, photoID, uid).Scan(&relName)
+	var dbID, relName string
+	err := a.db.QueryRow(r.Context(), `SELECT id::text, filename FROM item_photos WHERE id = $1 AND user_id = $2`, photoID, uid).Scan(&dbID, &relName)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.NotFound(w, r)
@@ -192,9 +192,7 @@ func (a *App) handleServePhoto(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "photo_load_failed", "Failed to load photo")
 		return
 	}
-	fullPath := filepath.Join(a.cfg.UploadsDir, filepath.Clean(relName))
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	http.ServeFile(w, r, fullPath)
+	a.servePhotoFile(w, r, uid, dbID, relName)
 }
 
 func (a *App) handleUpdatePhoto(w http.ResponseWriter, r *http.Request) {
@@ -242,8 +240,8 @@ func (a *App) handleDeletePhoto(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	photoID := r.PathValue("photoId")
 
-	var relName string
-	err := a.db.QueryRow(r.Context(), `DELETE FROM item_photos WHERE id = $1 AND user_id = $2 RETURNING filename`, photoID, uid).Scan(&relName)
+	var dbID, relName string
+	err := a.db.QueryRow(r.Context(), `DELETE FROM item_photos WHERE id = $1 AND user_id = $2 RETURNING id::text, filename`, photoID, uid).Scan(&dbID, &relName)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "photo_not_found", "Photo not found")
@@ -253,7 +251,7 @@ func (a *App) handleDeletePhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if relName != "" {
-		_ = os.Remove(filepath.Join(a.cfg.UploadsDir, filepath.Clean(relName)))
+		_ = a.removePhotoFile(uid, dbID, relName)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }

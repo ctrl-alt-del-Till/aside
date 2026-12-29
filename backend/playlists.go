@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -63,7 +64,11 @@ func (a *App) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 	if req.Kind == "smart" {
 		kind = "smart"
 	}
-	itemIDs := dedupeStrings(req.ItemIDs)
+	itemIDs, err := dropForeignItemIDs(r.Context(), a.db, uid, dedupeStrings(req.ItemIDs))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "playlist_save_failed", "Failed to create playlist")
+		return
+	}
 	itemsBytes, _ := json.Marshal(itemIDs)
 	filterStr := "{}"
 	if kind == "smart" && len(req.Filter) > 0 && json.Valid(req.Filter) {
@@ -72,7 +77,7 @@ func (a *App) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 
 	var p Playlist
 	var itemsRaw, filterRaw []byte
-	err := a.db.QueryRow(r.Context(), `
+	err = a.db.QueryRow(r.Context(), `
 		INSERT INTO playlists (user_id, name, description, kind, item_ids, filter_json)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
 		RETURNING id, name, description, kind, item_ids, filter_json, created_at, updated_at
@@ -142,7 +147,12 @@ func (a *App) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.ItemIDs != nil {
-		p.ItemIDs = dedupeStrings(*req.ItemIDs)
+		ids, err := dropForeignItemIDs(r.Context(), a.db, uid, dedupeStrings(*req.ItemIDs))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "playlist_save_failed", "Failed to update playlist")
+			return
+		}
+		p.ItemIDs = ids
 	}
 	filterStr := string(filterRaw)
 	if filterStr == "" {
@@ -224,6 +234,14 @@ func (a *App) mutatePlaylistItem(w http.ResponseWriter, r *http.Request, uid, id
 	if p.ItemIDs == nil {
 		p.ItemIDs = []string{}
 	}
+	if add {
+		var own bool
+		_ = a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM collection_items WHERE id::text = $1 AND user_id = $2)`, itemID, uid).Scan(&own)
+		if !own {
+			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
+			return
+		}
+	}
 
 	next := make([]string, 0, len(p.ItemIDs)+1)
 	found := false
@@ -270,4 +288,35 @@ func dedupeStrings(in []string) []string {
 		out = append(out, trimmed)
 	}
 	return out
+}
+
+// dropForeignItemIDs entfernt Exemplar-IDs, die einem anderen Konto gehören.
+// IDs gelöschter Exemplare bleiben erhalten.
+func dropForeignItemIDs(ctx context.Context, db dbConn, uid string, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return ids, nil
+	}
+	rows, err := db.Query(ctx, `SELECT id::text FROM collection_items WHERE id::text = ANY($1) AND user_id <> $2`, ids, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	foreign := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		foreign[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !foreign[strings.ToLower(id)] {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }

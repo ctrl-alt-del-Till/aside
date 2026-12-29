@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -387,6 +388,25 @@ CREATE TABLE IF NOT EXISTS discogs_match_decisions (
 );
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
+		return err
+	}
+	// Foto-Dateinamen: nur <user_id>/<id>.<jpg|png|webp> oder leer (siehe photo_files.go).
+	// Neue Zeilen prüft die Datenbank sofort. Bestehende Zeilen werden geprüft,
+	// wo möglich; ungültige alte Zeilen liefert der Server ohnehin nicht aus.
+	if _, err := pool.Exec(ctx, `DO $$ BEGIN
+		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'item_photos_filename_check') THEN
+			ALTER TABLE item_photos ADD CONSTRAINT item_photos_filename_check CHECK (
+				filename = '' OR filename ~ ('^' || user_id::text || '/' || id::text || '\.(jpg|png|webp)$')) NOT VALID;
+		END IF;
+	END $$`); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE item_photos VALIDATE CONSTRAINT item_photos_filename_check`); err != nil {
+		log.Printf("WARNUNG: Es gibt Foto-Zeilen mit ungültigem Dateinamen; sie werden nicht ausgeliefert: %v", err)
+	}
+	// Öffentliche Seiten und Verkauf gibt es nicht mehr: Freigaben abschalten.
+	if _, err := pool.Exec(ctx, `UPDATE users SET public_share_enabled = FALSE, public_for_sale_enabled = FALSE
+		WHERE public_share_enabled OR public_for_sale_enabled`); err != nil {
 		return err
 	}
 	if adminEmail := strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))); adminEmail != "" {

@@ -163,8 +163,9 @@ func seedRow(t *testing.T, db dbConn, table string, n int, overrides map[string]
 }
 
 type seeded struct {
-	uid     string
-	itemIDs []string
+	uid        string
+	itemIDs    []string
+	photoNames []string
 }
 
 // seedUser legt ein Konto mit vollständig befüllten Daten in allen gesicherten Tabellen an.
@@ -196,9 +197,11 @@ func seedUser(t *testing.T, db dbConn, n int, uploadsDir string) seeded {
 			"shelf_location": "Regal links / Fach 2",
 			"purchase_price": "-1.50",
 		})
-		photoName := filepath.Join(uid, id+".jpg")
+		photoID := newUUID()
+		photoName := filepath.Join(uid, photoID+".jpg")
+		s.photoNames = append(s.photoNames, photoName)
 		seedRow(t, db, "item_photos", n*10+i, map[string]string{
-			"id": newUUID(), "item_id": id, "user_id": uid, "filename": photoName,
+			"id": photoID, "item_id": id, "user_id": uid, "filename": photoName,
 		})
 		if i == 0 && uploadsDir != "" {
 			_ = os.MkdirAll(filepath.Join(uploadsDir, uid), 0o700)
@@ -279,6 +282,17 @@ func compareSnapshots(t *testing.T, label string, before, after map[string]strin
 			t.Errorf("%s: Tabelle %s weicht ab\nvorher:  %s\nnachher: %s", label, k, v, after[k])
 		}
 	}
+}
+
+// insertPhoto legt eine Foto-Zeile mit gültigem Dateinamen an.
+func insertPhoto(t *testing.T, db dbConn, uid, itemID string) string {
+	t.Helper()
+	id := newUUID()
+	if _, err := db.Exec(context.Background(), `INSERT INTO item_photos (id, item_id, user_id, filename) VALUES ($1, $2, $3, $4)`,
+		id, itemID, uid, uid+"/"+id+".jpg"); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func authed(r *http.Request, uid string) *http.Request {
@@ -513,7 +527,7 @@ func TestRestoreReplacesAndIsolatesUsers(t *testing.T) {
 		t.Errorf("Vorschau Exemplare: %+v", ci)
 	}
 
-	photoFile := filepath.Join(app.cfg.UploadsDir, a.uid, a.itemIDs[0]+".jpg")
+	photoFile := filepath.Join(app.cfg.UploadsDir, a.photoNames[0])
 	if _, err := app.restoreBackup(ctx, a.uid, pb); err != nil {
 		t.Fatal(err)
 	}
