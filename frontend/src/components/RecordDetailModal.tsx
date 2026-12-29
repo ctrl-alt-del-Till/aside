@@ -27,6 +27,7 @@ import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
 import type { ReleaseDetails } from '../types'
 import { safeHref } from '../links'
 import { LocationPicker } from './LocationPicker'
+import { DiscogsValues } from './DiscogsValues'
 
 interface Props {
   item: CollectionItem
@@ -1466,16 +1467,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   {linked ? (
                     <>
                       <div><strong style={{ color: 'var(--text-muted)' }}>{t('record.f.status')}</strong> {t('record.linkedInstance', { id: String(item.discogs_instance_id) })}</div>
-                      {item.discogs_folder_id != null && (
-                        <div>
-                          <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.discogsFolder')}</strong>{' '}
-                          {discogsMeta?.folders[item.discogs_folder_id] || item.discogs_folder_id}
-                        </div>
-                      )}
-                      <div>
-                        <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.rating')}</strong>{' '}
-                        {item.discogs_rating ? '★'.repeat(item.discogs_rating) + '☆'.repeat(Math.max(0, 5 - item.discogs_rating)) : t('common.none')}
-                      </div>
+                      <DiscogsValues item={item} meta={discogsMeta} onUpdated={onUpdated} notify={notify} />
                       {item.discogs_date_added && (
                         <div>
                           <strong style={{ color: 'var(--text-muted)' }}>{t('record.f.addedAtDiscogs')}</strong>{' '}
@@ -1490,7 +1482,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                           </div>
                         ))}
                       <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                        {t('record.discogsReadOnly')}
+                        {discogsMeta && discogsMeta.writeMode !== 'off' ? t('record.discogsEditable') : t('record.discogsReadOnly')}
                       </div>
                       <DiscogsDataNotice
                         href={safeHref(item.discogs_url) || (item.discogs_release_id ? `https://www.discogs.com/release/${item.discogs_release_id}` : undefined)}

@@ -9,6 +9,7 @@ import { PhotoManagerModal } from './PhotoManagerModal'
 import { BackupSection } from './BackupSection'
 import { LocationManager } from './LocationManager'
 import { DiscogsSyncSection } from './DiscogsSyncSection'
+import { OutboxSection } from './OutboxSection'
 
 interface Props {
   user: User
@@ -407,6 +408,7 @@ export function SettingsView({
 
       {/* Discogs-Abgleich (liest nur) */}
       <DiscogsSyncSection onChanged={onCollectionImported} />
+      <OutboxSection onChanged={onCollectionImported} notify={notify} />
 
       {/* Custom Categories / Circles */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

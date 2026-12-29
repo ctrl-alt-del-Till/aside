@@ -1,10 +1,12 @@
 import { FormEvent, useMemo, useState } from 'react'
-import { Check, Layers, ListMusic, MapPin, Tag, X } from 'lucide-react'
+import { Check, Disc3, Layers, ListMusic, MapPin, Tag, X } from 'lucide-react'
 import { api } from '../api'
 import type { CollectionItem, Playlist } from '../types'
 import { t, tp } from '../i18n'
 import { tn } from '../i18n/rich'
 import { LocationPicker } from './LocationPicker'
+import { useDiscogsMeta } from '../discogsMeta'
+import { refreshOutboxItems } from '../outbox'
 
 interface Props {
   items: CollectionItem[]
@@ -36,6 +38,17 @@ export function BulkEditModal({
   const [playlistAction, setPlaylistAction] = useState<'none' | 'add' | 'remove'>('none')
   const [playlistId, setPlaylistId] = useState(manualPlaylists[0]?.id || '')
 
+  // Discogs-Werte (nur verknüpfte Exemplare, nur wenn Schreiben nicht aus ist)
+  const meta = useDiscogsMeta()
+  const [dcFolder, setDcFolder] = useState('')
+  const [dcRating, setDcRating] = useState('')
+  const linkedCount = items.filter((x) => selectedIds.includes(x.id) && x.discogs_instance_id != null).length
+  const discogsEditable = !!meta && meta.writeMode !== 'off' && items.some((x) => x.discogs_instance_id != null)
+  const folderIds = Object.keys(meta?.folders || {})
+    .map(Number)
+    .filter((id) => id !== 0)
+    .sort((a, b) => a - b)
+
   const [busy, setBusy] = useState(false)
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
@@ -44,7 +57,8 @@ export function BulkEditModal({
     (locAction === 'set' && locValue.trim() !== '') ||
     locAction === 'clear' ||
     (circleAction !== 'none' && circleValue !== '') ||
-    (playlistAction !== 'none' && playlistId !== '')
+    (playlistAction !== 'none' && playlistId !== '') ||
+    (discogsEditable && (dcFolder !== '' || dcRating !== ''))
 
   function toggleOne(id: string) {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -61,7 +75,8 @@ export function BulkEditModal({
       const needsItemUpdate =
         locAction === 'clear' ||
         (locAction === 'set' && locValue.trim() !== '') ||
-        (circleAction !== 'none' && circleValue !== '')
+        (circleAction !== 'none' && circleValue !== '') ||
+        (discogsEditable && (dcFolder !== '' || dcRating !== ''))
 
       if (needsItemUpdate) {
         const res = await api.bulkUpdateItems({
@@ -69,7 +84,13 @@ export function BulkEditModal({
           shelf_location: locAction === 'set' ? locValue.trim() : locAction === 'clear' ? '' : undefined,
           add_circle: circleAction === 'add' ? circleValue : undefined,
           remove_circle: circleAction === 'remove' ? circleValue : undefined,
+          discogs_folder_id: discogsEditable && dcFolder !== '' ? Number(dcFolder) : undefined,
+          discogs_rating: discogsEditable && dcRating !== '' ? Number(dcRating) : undefined,
         })
+        if (res.discogs_queued !== undefined && (dcFolder !== '' || dcRating !== '')) {
+          summaryParts.push(t('bulk.sum.discogs', { n: res.discogs_queued, skipped: res.discogs_skipped || 0 }))
+          void refreshOutboxItems()
+        }
         if (locAction === 'set') summaryParts.push(t('bulk.sum.location', { v: locValue.trim() }))
         else if (locAction === 'clear') summaryParts.push(t('bulk.sum.locationCleared'))
         if (circleAction === 'add') summaryParts.push(t('bulk.sum.groupAdded', { v: circleValue }))
@@ -268,6 +289,45 @@ export function BulkEditModal({
                     ))}
                   </select>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Discogs-Werte */}
+          {discogsEditable && (
+            <div className="field">
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Disc3 size={14} color="#f59e0b" /> {t('bulk.discogsTitle', { n: linkedCount })}
+              </label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <select
+                  className="select"
+                  style={{ flex: '1 1 160px' }}
+                  aria-label={t('bulk.discogsFolder')}
+                  value={dcFolder}
+                  onChange={(e) => setDcFolder(e.target.value)}
+                >
+                  <option value="">{t('bulk.discogsFolderNoChange')}</option>
+                  {folderIds.map((id) => (
+                    <option key={id} value={id}>
+                      {meta?.folders[id]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="select"
+                  style={{ flex: '1 1 140px' }}
+                  aria-label={t('bulk.discogsRating')}
+                  value={dcRating}
+                  onChange={(e) => setDcRating(e.target.value)}
+                >
+                  <option value="">{t('bulk.discogsRatingNoChange')}</option>
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 0 ? t('common.none') : '★'.repeat(n)}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           )}
