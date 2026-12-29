@@ -133,6 +133,22 @@ func (l *discogsLimiter) waitBackground(ctx context.Context) error {
 	}
 }
 
+// busyFor: wie lange das Rate-Limit gerade keine Anfrage erlaubt (Sperre nach
+// 429 oder volles Fenster). Die Warteschlange wartet das ab, ohne userLock zu halten.
+func (l *discogsLimiter) busyFor() time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if now.Before(l.blockedUntil) {
+		return l.blockedUntil.Sub(now)
+	}
+	l.sent = pruneWindow(l.sent, now.Add(-l.window))
+	if len(l.sent) >= l.max && len(l.sent) > 0 {
+		return l.sent[0].Add(l.window).Sub(now)
+	}
+	return 0
+}
+
 func sleepCtx(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()

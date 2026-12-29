@@ -64,6 +64,7 @@ var backupUserColumnExceptions = map[string]string{
 	"email":                      "Anmeldedaten werden nicht aus einer Datei überschrieben",
 	"password_hash":              "Geheimnis, gehört nicht in eine Exportdatei",
 	"discogs_username":           "gehört zur Discogs-Verbindung, die bestehen bleibt",
+	"discogs_write_epoch":        "Schutz der Warteschlange zu Discogs; eine Wiederherstellung erhöht sie, statt sie zu übernehmen",
 	"discogs_oauth_token_enc":    "Geheimnis (Discogs-Zugang)",
 	"discogs_oauth_secret_enc":   "Geheimnis (Discogs-Zugang)",
 	"discogs_personal_token_enc": "Geheimnis (Discogs-Zugang)",
@@ -89,6 +90,8 @@ var backupTableExceptions = map[string]string{
 	"discogs_match_decisions": "kurzlebige Zuordnungsentscheidungen, werden beim nächsten Lauf verbraucht",
 	"discogs_releases":        "Release-Details von Discogs: neu ladbar und nach sechs Stunden ohnehin veraltet",
 	"discogs_detail_state":    "Laufzeitzustand des Hintergrundprozesses",
+	"discogs_outbox":          "Warteschlange zu Discogs: eine Wiederherstellung darf nie alte Änderungen senden",
+	"discogs_conflicts":       "Protokoll der Konflikte, gehört zur Warteschlange",
 }
 
 type BackupFile struct {
@@ -420,6 +423,10 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 	// automatisch, wenn eine neue Vorschau bestätigt wurde.
 	if _, err := tx.Exec(ctx, `UPDATE discogs_sync_state SET auto_enabled = FALSE, confirmed_at = NULL, updated_at = NOW() WHERE user_id = $1`, uid); err != nil {
 		return nil, fmt.Errorf("Abgleich-Status zurücksetzen: %w", err)
+	}
+	// Änderungen von vor der Wiederherstellung werden nie mehr gesendet.
+	if err := startNewWriteEpoch(ctx, tx, uid, newMsg("outbox_cancelled_restore", "verworfen durch Wiederherstellung")); err != nil {
+		return nil, fmt.Errorf("Warteschlange verwerfen: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

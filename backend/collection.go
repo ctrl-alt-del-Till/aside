@@ -898,6 +898,9 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 		ShelfLocation *string  `json:"shelf_location"`
 		AddCircle     string   `json:"add_circle"`
 		RemoveCircle  string   `json:"remove_circle"`
+		// Discogs-Werte (nur verknüpfte Exemplare, werden eingereiht)
+		DiscogsRating   *int `json:"discogs_rating"`
+		DiscogsFolderID *int `json:"discogs_folder_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
@@ -910,12 +913,64 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 	}
 	addCircle := strings.TrimSpace(req.AddCircle)
 	removeCircle := strings.TrimSpace(req.RemoveCircle)
-	if req.ShelfLocation == nil && addCircle == "" && removeCircle == "" {
+	discogsChange := req.DiscogsRating != nil || req.DiscogsFolderID != nil
+	if req.ShelfLocation == nil && addCircle == "" && removeCircle == "" && !discogsChange {
 		writeError(w, http.StatusBadRequest, "no_change_selected", "Select at least one change to apply")
 		return
 	}
+	if discogsChange {
+		if !a.writeModeAllowsQueue() {
+			writeErrorErr(w, http.StatusConflict, "discogs_write_off", errDiscogsWriteOff)
+			return
+		}
+		if err := a.validateDiscogsValues(r.Context(), uid, req.DiscogsRating, req.DiscogsFolderID); err != nil {
+			writeErrorErr(w, http.StatusBadRequest, "invalid_request", err)
+			return
+		}
+	}
 
 	updated := 0
+	discogsQueued, discogsSkipped := 0, 0
+	if discogsChange {
+		// Alle Änderungen in einer Transaktion; nicht verknüpfte Exemplare werden übersprungen.
+		tx, err := a.db.Begin(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+		defer tx.Rollback(r.Context())
+		rows, err := tx.Query(r.Context(), `SELECT id::text, discogs_instance_id IS NOT NULL FROM collection_items WHERE user_id = $1 AND id::text = ANY($2) ORDER BY id`, uid, ids)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+		var linkedIDs []string
+		for rows.Next() {
+			var id string
+			var linked bool
+			if rows.Scan(&id, &linked) == nil {
+				if linked {
+					linkedIDs = append(linkedIDs, id)
+				} else {
+					discogsSkipped++
+				}
+			}
+		}
+		rows.Close()
+		for _, id := range linkedIDs {
+			if err := enqueueItemDiscogs(r.Context(), tx, uid, id, req.DiscogsRating, req.DiscogsFolderID); err != nil {
+				writeOutboxErr(w, err)
+				return
+			}
+			discogsQueued++
+		}
+		if err := tx.Commit(r.Context()); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+		a.kickOutbox()
+		updated = discogsQueued
+	}
 	if req.ShelfLocation != nil {
 		norm := a.canonicalLocation(r.Context(), a.db, uid, *req.ShelfLocation)
 		tag, err := a.db.Exec(r.Context(), `
@@ -986,5 +1041,5 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"updated": updated})
+	writeJSON(w, http.StatusOK, map[string]any{"updated": updated, "discogs_queued": discogsQueued, "discogs_skipped": discogsSkipped})
 }

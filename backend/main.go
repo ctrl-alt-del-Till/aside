@@ -31,6 +31,10 @@ type App struct {
 	lazyOnce sync.Once
 	login    *loginThrottle
 	net      *netPolicy
+
+	// outbox: Pause und Wecken der Warteschlange zu Discogs (discogs_outbox.go)
+	outboxOnce sync.Once
+	outbox     *outboxRuntime
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -100,6 +104,7 @@ func main() {
 	app.startBackupScheduler(context.Background())
 	app.startDiscogsScheduler(context.Background())
 	app.startReleaseWorker(context.Background())
+	app.startOutboxWorker(context.Background())
 
 	handler, _ := app.routes()
 	log.Printf("Erlaubte Adressen: %s; vertrauenswürdige Proxys: %s", strings.Join(app.policy().originList(), ", "), app.policy().describeProxies())
