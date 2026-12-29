@@ -198,7 +198,11 @@ func TestDiscogsWriteModeBlocksWrites(t *testing.T) {
 // Ungültige Werte für DISCOGS_WRITE_MODE gelten als off.
 func TestWriteModeConfigDefaultsToOff(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://x/y_test")
-	t.Setenv("JWT_SECRET", "0123456789abcdef0123")
+	t.Setenv("JWT_SECRET", strings.Repeat("t", 40))
+	t.Setenv("ENCRYPTION_KEY", strings.Repeat("ab", 32))
+	t.Setenv("APP_BASE_URL", "http://localhost:8092")
+	t.Setenv("ALLOWED_ORIGINS", "")
+	t.Setenv("TRUSTED_PROXIES", "")
 	t.Setenv("UPLOADS_DIR", t.TempDir())
 	for in, want := range map[string]string{"": "off", "ON": "on", "dry-run": "dry-run", "yes": "off", "true": "off"} {
 		t.Setenv("DISCOGS_WRITE_MODE", in)

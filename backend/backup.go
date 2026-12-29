@@ -83,6 +83,7 @@ var backupTableExceptions = map[string]string{
 	"users":                   "nur Einstellungen, siehe backupUserColumns",
 	"discogs_oauth_states":    "kurzlebige OAuth-Zwischenstände mit Geheimnissen",
 	"email_tokens":            "kurzlebige Bestätigungs-Tokens",
+	"sessions":                "Anmeldungen, kein Sammlungsinhalt",
 	"discogs_sync_state":      "Laufzeitzustand; nach einer Wiederherstellung startet der Abgleich ohnehin erst nach neuer Vorschau",
 	"discogs_sync_runs":       "Protokoll der Abgleichläufe, wird neu erzeugt",
 	"discogs_match_decisions": "kurzlebige Zuordnungsentscheidungen, werden beim nächsten Lauf verbraucht",

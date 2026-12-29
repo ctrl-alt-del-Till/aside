@@ -68,6 +68,12 @@ func (a *App) handleListPhotos(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	itemID := r.PathValue("id")
 
+	var own bool
+	if err := a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM collection_items WHERE id::text = $1 AND user_id = $2)`, itemID, uid).Scan(&own); err != nil || !own {
+		writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
+		return
+	}
+
 	rows, err := a.db.Query(r.Context(), `
 		SELECT id, item_id, COALESCE(caption,''), is_signature, created_at
 		FROM item_photos

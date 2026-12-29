@@ -1,10 +1,8 @@
 package main
 
 import (
-	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -21,10 +19,12 @@ type ipRateLimiter struct {
 	rate     float64 // tokens per second
 	burst    float64
 	retrySec int
+	key      func(*http.Request) string // Absender, siehe netPolicy.clientIP
 }
 
-func newIPRateLimiter(perMinute int, burst int) *ipRateLimiter {
+func newIPRateLimiter(perMinute int, burst int, key func(*http.Request) string) *ipRateLimiter {
 	rl := &ipRateLimiter{
+		key:      key,
 		buckets:  make(map[string]*tokenBucket),
 		rate:     float64(perMinute) / 60.0,
 		burst:    float64(burst),
@@ -81,7 +81,7 @@ func (rl *ipRateLimiter) allow(ip string) bool {
 
 func (rl *ipRateLimiter) wrap(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ip := extractClientIP(r)
+		ip := rl.key(r)
 		if !rl.allow(ip) {
 			w.Header().Set("Retry-After", strconv.Itoa(rl.retrySec))
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests — please slow down and try again shortly.")
@@ -89,25 +89,4 @@ func (rl *ipRateLimiter) wrap(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
-}
-
-func extractClientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err != nil {
-		host = strings.TrimSpace(r.RemoteAddr)
-	}
-	parsed := net.ParseIP(host)
-	isLocalProxy := parsed != nil && (parsed.IsLoopback() || parsed.IsPrivate())
-	if isLocalProxy {
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			parts := strings.Split(xff, ",")
-			if first := strings.TrimSpace(parts[0]); first != "" {
-				return first
-			}
-		}
-		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			return xri
-		}
-	}
-	return host
 }

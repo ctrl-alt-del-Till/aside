@@ -6,12 +6,12 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -21,26 +21,42 @@ const ctxUserID ctxKey = "user_id"
 
 const authCookieName = "vv_token"
 
+// sessionDuration: Gültigkeit einer Anmeldung.
+const sessionDuration = 30 * 24 * time.Hour
+
+const ctxSessionID ctxKey = "session_id"
+
+// Claims: Das Token nennt Konto und Sitzung. Gültig ist es nur, solange die
+// Sitzung in der Tabelle sessions steht (Abmelden, Passwortwechsel und
+// Zurücksetzen entfernen sie).
 type Claims struct {
-	UserID string `json:"uid"`
+	UserID    string `json:"uid"`
+	SessionID string `json:"sid"`
 	jwt.RegisteredClaims
 }
 
-func (a *App) generateJWT(userID string) (string, error) {
+// createSession legt eine Sitzung an und liefert das signierte Token.
+func (a *App) createSession(ctx context.Context, userID string) (string, error) {
+	_, _ = a.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < NOW()`)
 	now := time.Now()
+	var sid string
+	if err := a.db.QueryRow(ctx, `INSERT INTO sessions (user_id, expires_at) VALUES ($1, $2) RETURNING id::text`,
+		userID, now.Add(sessionDuration)).Scan(&sid); err != nil {
+		return "", err
+	}
 	claims := Claims{
-		UserID: userID,
+		UserID:    userID,
+		SessionID: sid,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(30 * 24 * time.Hour)),
+			ExpiresAt: jwt.NewNumericDate(now.Add(sessionDuration)),
 		},
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(a.cfg.JWTSecret)
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(a.cfg.JWTSecret)
 }
 
-func (a *App) parseJWT(tokenStr string) (string, error) {
+func (a *App) parseJWT(tokenStr string) (uid, sid string, err error) {
 	token, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
@@ -48,68 +64,70 @@ func (a *App) parseJWT(tokenStr string) (string, error) {
 		return a.cfg.JWTSecret, nil
 	})
 	if err != nil || !token.Valid {
-		return "", errors.New("invalid token")
+		return "", "", errors.New("invalid token")
 	}
 	claims, ok := token.Claims.(*Claims)
-	if !ok || claims.UserID == "" {
-		return "", errors.New("invalid claims")
+	if !ok || claims.UserID == "" || claims.SessionID == "" {
+		return "", "", errors.New("invalid claims")
 	}
-	return claims.UserID, nil
+	return claims.UserID, claims.SessionID, nil
+}
+
+// sessionFromRequest prüft das Cookie und die Sitzung in der Datenbank.
+func (a *App) sessionFromRequest(r *http.Request) (uid, sid string, ok bool) {
+	c, err := r.Cookie(authCookieName)
+	if err != nil || c.Value == "" {
+		return "", "", false
+	}
+	uid, sid, err = a.parseJWT(c.Value)
+	if err != nil {
+		return "", "", false
+	}
+	var valid bool
+	err = a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.id::text = $1 AND s.user_id::text = $2 AND s.expires_at > NOW())`, sid, uid).Scan(&valid)
+	return uid, sid, err == nil && valid
 }
 
 func (a *App) setAuthCookie(w http.ResponseWriter, r *http.Request, token string) {
-	secure := strings.HasPrefix(a.cfg.AppBaseURL, "https://") || r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 	http.SetCookie(w, &http.Cookie{
 		Name:     authCookieName,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   secure,
+		Secure:   a.policy().isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   30 * 24 * 3600,
+		MaxAge:   int(sessionDuration / time.Second),
 	})
 }
 
 func (a *App) clearAuthCookie(w http.ResponseWriter, r *http.Request) {
-	secure := strings.HasPrefix(a.cfg.AppBaseURL, "https://") || r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 	http.SetCookie(w, &http.Cookie{
 		Name:     authCookieName,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   secure,
+		Secure:   a.policy().isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
 }
 
-func (a *App) extractToken(r *http.Request) string {
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-		return strings.TrimSpace(auth[7:])
-	}
-	if c, err := r.Cookie(authCookieName); err == nil && c.Value != "" {
-		return c.Value
-	}
-	if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" {
-		return q
-	}
-	return ""
-}
-
+// requireAuth: Anmeldung nur über das HttpOnly-Cookie.
 func (a *App) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := a.extractToken(r)
-		if token == "" {
+		if _, err := r.Cookie(authCookieName); err != nil {
 			writeError(w, http.StatusUnauthorized, "auth_required", "Authentication required")
 			return
 		}
-		uid, err := a.parseJWT(token)
-		if err != nil {
+		uid, sid, ok := a.sessionFromRequest(r)
+		if !ok {
+			a.clearAuthCookie(w, r)
 			writeError(w, http.StatusUnauthorized, "session_invalid", "Session expired or invalid")
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxUserID, uid)
+		ctx = context.WithValue(ctx, ctxSessionID, sid)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -162,6 +180,54 @@ func normalizeCurrency(c string) string {
 	}
 }
 
+var errRegistrationClosed = errors.New("registration closed")
+
+// registrationLockKey: Schlüssel der Datenbanksperre für die Registrierung.
+const registrationLockKey = 7246301
+
+func (a *App) createFirstUser(ctx context.Context, email, username, hash, currency, locale string) (string, error) {
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, registrationLockKey); err != nil {
+		return "", err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&exists); err != nil {
+		return "", err
+	}
+	if exists {
+		return "", errRegistrationClosed
+	}
+	var userID string
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO users (email, email_verified, username, password_hash, currency, locale, is_admin)
+		VALUES ($1, FALSE, $2, $3, $4, $5, TRUE)
+		RETURNING id
+	`, email, username, hash, currency, locale).Scan(&userID); err != nil {
+		return "", err
+	}
+	return userID, tx.Commit(ctx)
+}
+
+// registrationOpen: true, solange es noch kein Konto gibt.
+func (a *App) registrationOpen(ctx context.Context) (bool, error) {
+	var exists bool
+	err := a.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&exists)
+	return !exists, err
+}
+
+func (a *App) handleRegistrationStatus(w http.ResponseWriter, r *http.Request) {
+	open, err := a.registrationOpen(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"open": open})
+}
+
 func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email    string `json:"email"`
@@ -199,35 +265,28 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var userID string
-	err = a.db.QueryRow(r.Context(), `
-		INSERT INTO users (email, email_verified, username, password_hash, currency, locale)
-		VALUES ($1, FALSE, $2, $3, $4, $5)
-		RETURNING id
-	`, email, username, string(hash), currency, locale).Scan(&userID)
+	// Registrierung nur, solange es kein Konto gibt. Das erste Konto wird Admin.
+	// Die Sperre in der Transaktion verhindert zwei gleichzeitige erste Konten.
+	userID, err := a.createFirstUser(r.Context(), email, username, string(hash), currency, locale)
+	if errors.Is(err, errRegistrationClosed) {
+		writeError(w, http.StatusForbidden, "registration_closed", "Registration is closed")
+		return
+	}
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			writeError(w, http.StatusConflict, "email_taken", "An account with that email already exists")
-			return
-		}
 		writeError(w, http.StatusInternalServerError, "account_create_failed", "Could not create account")
 		return
 	}
 
 	a.sendWelcomeEmailAsync(userID, email, username, normalizeLocale(locale))
 
-	token, err := a.generateJWT(userID)
+	token, err := a.createSession(r.Context(), userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "session_issue_failed", "Failed to issue session token")
 		return
 	}
 	a.setAuthCookie(w, r, token)
 	user, _ := a.loadUser(r.Context(), userID)
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"token": token,
-		"user":  user,
-	})
+	writeJSON(w, http.StatusCreated, map[string]any{"user": user})
 }
 
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -245,36 +304,44 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var userID, hash string
-	err := a.db.QueryRow(r.Context(), `SELECT id, password_hash FROM users WHERE email = $1`, email).Scan(&userID, &hash)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusUnauthorized, "login_invalid", "Invalid email or password")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "login_failed", "Login failed")
+	// Je E-Mail: nach mehreren Fehlversuchen wachsende Wartezeit.
+	if wait := a.loginGuard().wait(email); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, "login_locked", "Too many failed attempts, please wait")
 		return
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+	var userID, hash string
+	err := a.db.QueryRow(r.Context(), `SELECT id, password_hash FROM users WHERE email = $1`, email).Scan(&userID, &hash)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusInternalServerError, "login_failed", "Login failed")
+		return
+	}
+	if err != nil {
+		hash = dummyPasswordHash() // gleiche Rechenzeit, ob das Konto existiert oder nicht
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil || userID == "" {
+		a.loginGuard().failure(email)
+		log.Printf("Fehlgeschlagene Anmeldung von %s (über Proxy: %v)", a.policy().clientIP(r), a.policy().fromProxy(r))
 		writeError(w, http.StatusUnauthorized, "login_invalid", "Invalid email or password")
 		return
 	}
 
-	token, err := a.generateJWT(userID)
+	a.loginGuard().success(email)
+	token, err := a.createSession(r.Context(), userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "session_issue_failed", "Failed to issue session token")
 		return
 	}
 	a.setAuthCookie(w, r, token)
 	user, _ := a.loadUser(r.Context(), userID)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"token": token,
-		"user":  user,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
 func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if uid, sid, ok := a.sessionFromRequest(r); ok {
+		_, _ = a.db.Exec(r.Context(), `DELETE FROM sessions WHERE id::text = $1 AND user_id::text = $2`, sid, uid)
+	}
 	a.clearAuthCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -459,6 +526,9 @@ func (a *App) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "password_save_failed", "Failed to update password")
 		return
 	}
+	// Alle anderen Sitzungen abmelden, die aktuelle bleibt.
+	sid, _ := r.Context().Value(ctxSessionID).(string)
+	_, _ = a.db.Exec(r.Context(), `DELETE FROM sessions WHERE user_id = $1 AND id::text <> $2`, uid, sid)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -573,6 +643,7 @@ func (a *App) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = a.db.Exec(r.Context(), `DELETE FROM email_tokens WHERE user_id = $1 AND purpose = 'password_reset'`, userID)
+	_, _ = a.db.Exec(r.Context(), `DELETE FROM sessions WHERE user_id = $1`, userID)
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

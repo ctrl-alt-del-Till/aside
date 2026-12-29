@@ -24,8 +24,6 @@ import type {
 } from './types'
 import { getLocale, t, tm } from './i18n'
 
-const TOKEN_KEY = 'vv_auth_token'
-
 // Fehler vom Server: Text in der gewählten Sprache anhand des Codes,
 // sonst der Text des Servers, sonst „Anfrage fehlgeschlagen (Status)“.
 export class ApiError extends Error {
@@ -67,31 +65,19 @@ export function getPublicOrigin(): string {
   return ''
 }
 
-export function getStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY)
-  } catch {
-    return null
-  }
-}
-
-export function setStoredToken(token: string | null) {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // ignore storage errors
-  }
+// Die Anmeldung läuft nur noch über ein HttpOnly-Cookie. Ein früher im
+// Browser gespeichertes Token wird entfernt.
+try {
+  localStorage.removeItem('vv_auth_token')
+} catch {
+  // ignore storage errors
 }
 
 // fetchFile lädt eine Datei vom Server und liefert sie als File-Objekt,
 // damit sie über das Teilen-Menü (navigator.share) oder als Download
 // weitergegeben werden kann.
 async function fetchFile(path: string, fallbackName: string): Promise<File> {
-  const headers: Record<string, string> = {}
-  const tok = getStoredToken()
-  if (tok) headers['Authorization'] = `Bearer ${tok}`
-  const res = await fetch(`${getApiBase()}${path}`, { headers, credentials: 'include' })
+  const res = await fetch(`${getApiBase()}${path}`, { credentials: 'same-origin' })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
     throw apiError(data, res.status)
@@ -118,15 +104,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     'Content-Type': 'application/json',
     ...(init.headers as Record<string, string> | undefined),
   }
-  const tok = getStoredToken()
-  if (tok) {
-    headers['Authorization'] = `Bearer ${tok}`
-  }
-
   const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
     headers,
-    credentials: 'include',
+    credentials: 'same-origin',
   })
 
   const data = await res.json().catch(() => ({}))
@@ -138,28 +119,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   // Auth
-  async register(payload: { email: string; username: string; password: string; currency: string; locale: 'de' | 'en' }) {
-    const res = await request<{ token: string; user: User }>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
-    setStoredToken(res.token)
-    return res
+  registrationStatus() {
+    return request<{ open: boolean }>('/api/auth/registration')
   },
-  async login(payload: { email: string; password: string }) {
-    const res = await request<{ token: string; user: User }>('/api/auth/login', {
+  register(payload: { email: string; username: string; password: string; currency: string; locale: 'de' | 'en' }) {
+    return request<{ user: User }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
-    setStoredToken(res.token)
-    return res
+  },
+  login(payload: { email: string; password: string }) {
+    return request<{ user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
   },
   async logout() {
-    try {
-      await request('/api/auth/logout', { method: 'POST' })
-    } finally {
-      setStoredToken(null)
-    }
+    await request('/api/auth/logout', { method: 'POST' })
   },
   me() {
     return request<{ user: User; discogs_oauth_configured: boolean }>('/api/auth/me')
@@ -226,13 +202,11 @@ export const api = {
       body: JSON.stringify(payload),
     })
   },
-  async deleteAccount(password: string) {
-    const res = await request<{ deleted: boolean }>('/api/auth/account', {
+  deleteAccount(password: string) {
+    return request<{ deleted: boolean }>('/api/auth/account', {
       method: 'DELETE',
       body: JSON.stringify({ password }),
     })
-    setStoredToken(null)
-    return res
   },
 
   // Collection
@@ -369,14 +343,10 @@ export const api = {
     fd.append('photo', blob, 'photo.jpg')
     if (caption.trim()) fd.append('caption', caption.trim())
     if (isSignature) fd.append('is_signature', 'true')
-    const headers: Record<string, string> = {}
-    const tok = getStoredToken()
-    if (tok) headers['Authorization'] = `Bearer ${tok}`
     const res = await fetch(`${getApiBase()}/api/collection/${itemId}/photos`, {
       method: 'POST',
-      headers,
       body: fd,
-      credentials: 'include',
+      credentials: 'same-origin',
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw apiError(data, res.status)
@@ -392,18 +362,10 @@ export const api = {
     return request<{ deleted: boolean }>(`/api/photos/${photoId}`, { method: 'DELETE' })
   },
   photoSrc(url: string): string {
-    const base = getApiBase()
-    const tok = getStoredToken()
-    if (tok && base) {
-      return `${base}${url}?token=${encodeURIComponent(tok)}`
-    }
-    return `${base}${url}`
+    return `${getApiBase()}${url}`
   },
   proxyImageSrc(externalUrl: string): string {
-    const base = getApiBase()
-    const tok = getStoredToken()
-    const q = `url=${encodeURIComponent(externalUrl)}${tok ? `&token=${encodeURIComponent(tok)}` : ''}`
-    return `${base}/api/image-proxy?${q}`
+    return `${getApiBase()}/api/image-proxy?url=${encodeURIComponent(externalUrl)}`
   },
   stats() {
     return request<PortfolioStats>('/api/stats')

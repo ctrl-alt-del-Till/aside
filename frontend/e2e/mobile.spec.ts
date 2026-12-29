@@ -160,8 +160,8 @@ test('Sprachwechsel ohne Neuladen', async ({ page }) => {
 test('Wiederherstellung einer deutschen Sicherung bei englischer Oberfläche', async ({ page }) => {
   test.skip(lang() !== 'en', 'nur mit englischer Oberfläche')
   // Sicherung des eigenen Stands holen und mit deutschen Inhalten versehen
-  const token = await page.evaluate(() => localStorage.getItem('vv_auth_token'))
-  const res = await page.request.get('/api/collection/export?format=json&lang=de', { headers: { Authorization: `Bearer ${token}` } })
+  // Anmeldung über das Cookie des Browserkontexts
+  const res = await page.request.get('/api/collection/export?format=json&lang=de')
   expect(res.ok()).toBe(true)
   expect(res.headers()['content-disposition']).toContain('aside-sicherung-')
   const original = await res.text()
@@ -191,6 +191,7 @@ test('Wiederherstellung einer deutschen Sicherung bei englischer Oberfläche', a
   await expect(page.locator(nav('nav.collection'))).toBeVisible()
 
   // Ausgangsstand wiederherstellen, damit die übrigen Projekte unverändert starten
-  const back = await page.request.post('/api/backup/restore', { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, data: original })
+  const origin = new URL(page.url()).origin
+  const back = await page.request.post('/api/backup/restore', { headers: { Origin: origin, 'Content-Type': 'application/json' }, data: original })
   expect(back.ok(), await back.text()).toBe(true)
 })

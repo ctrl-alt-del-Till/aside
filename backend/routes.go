@@ -53,8 +53,9 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	})
 
 	// Je IP begrenzt (Schutz gegen Durchprobieren)
-	authLimiter := newIPRateLimiter(10, 10)
+	authLimiter := newIPRateLimiter(10, 10, a.policy().clientIP)
 
+	rt.public("GET /api/auth/registration", a.handleRegistrationStatus)
 	rt.public("POST /api/auth/register", authLimiter.wrap(a.handleRegister))
 	rt.public("POST /api/auth/login", authLimiter.wrap(a.handleLogin))
 	rt.public("POST /api/auth/logout", a.handleLogout)
@@ -149,5 +150,5 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	if a.cfg.StaticDir != "" {
 		rt.mux.Handle("/", a.spaHandler(a.cfg.StaticDir))
 	}
-	return gzipMiddleware(rt.mux), rt.routes
+	return a.policy().middleware(gzipMiddleware(rt.mux)), rt.routes
 }

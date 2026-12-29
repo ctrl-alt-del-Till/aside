@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +26,11 @@ type App struct {
 	syncJobs *syncJobsState
 	// releaseWake weckt den Hintergrundprozess für Release-Details
 	releaseWake chan struct{}
+
+	// lazyOnce: Schutz gegen Durchprobieren und Netz-Regeln (login_guard.go)
+	lazyOnce sync.Once
+	login    *loginThrottle
+	net      *netPolicy
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -74,6 +80,11 @@ func main() {
 		log.Fatalf("Database init error: %v", err)
 	}
 	defer db.Close()
+	if n, err := migrateLegacyEncryption(context.Background(), db, cfg); err != nil {
+		log.Fatalf("Umschlüsseln der Discogs-Zugänge fehlgeschlagen: %v", err)
+	} else if n > 0 {
+		log.Printf("%d Discogs-Zugangswerte mit ENCRYPTION_KEY neu verschlüsselt.", n)
+	}
 
 	app := &App{
 		cfg: cfg,
@@ -91,6 +102,7 @@ func main() {
 	app.startReleaseWorker(context.Background())
 
 	handler, _ := app.routes()
+	log.Printf("Erlaubte Adressen: %s; vertrauenswürdige Proxys: %s", strings.Join(app.policy().originList(), ", "), app.policy().describeProxies())
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

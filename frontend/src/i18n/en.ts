@@ -1206,5 +1206,10 @@ export const en: Record<MessageKey, string> = {
   'srv.photo_name_invalid': "Invalid photo file name: {file}",
   'srv.photo_row_invalid': "Invalid photo entry.",
   'srv.backup_foreign_item': "The backup refers to records of another account.",
+  'srv.registration_closed': "An account already exists. No further accounts can be created.",
+  'srv.login_locked': "Too many failed attempts. Please wait a moment and try again.",
+  'srv.origin_forbidden': "Request from an address that is not allowed was rejected.",
+  'settings.insecure.title': "Connection without HTTPS",
+  'settings.insecure.text': "The app is open over an unencrypted address. The scanner, camera and sharing do not work here, and the connection is not encrypted. Everything works via the Tailscale address with HTTPS.",
   // @@ENDE
 }

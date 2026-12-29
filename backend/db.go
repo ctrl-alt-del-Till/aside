@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -386,6 +385,15 @@ CREATE TABLE IF NOT EXISTS discogs_match_decisions (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	PRIMARY KEY (user_id, instance_id)
 );
+
+-- Anmeldungen: ein Token gilt nur, solange seine Sitzung hier steht.
+CREATE TABLE IF NOT EXISTS sessions (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err
@@ -409,8 +417,9 @@ CREATE TABLE IF NOT EXISTS discogs_match_decisions (
 		WHERE public_share_enabled OR public_for_sale_enabled`); err != nil {
 		return err
 	}
-	if adminEmail := strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))); adminEmail != "" {
-		_, _ = pool.Exec(ctx, `UPDATE users SET is_admin = TRUE WHERE LOWER(email) = $1`, adminEmail)
+	// ADMIN_EMAIL vergibt keine Rechte mehr: Admin ist das erste Konto.
+	if os.Getenv("ADMIN_EMAIL") != "" {
+		log.Printf("Hinweis: ADMIN_EMAIL wird nicht mehr ausgewertet und kann aus .env entfernt werden.")
 	}
 	return nil
 }
