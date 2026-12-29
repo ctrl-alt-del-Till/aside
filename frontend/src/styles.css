@@ -1281,3 +1281,11 @@ a {
   opacity: 0.6;
 }
 
+/* iPhone zoomt beim Antippen in Eingabefelder unter 16 px hinein. */
+@media (max-width: 719px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
