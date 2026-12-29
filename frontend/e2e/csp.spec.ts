@@ -106,3 +106,58 @@ test('Wertliste ohne CSP-Verstoß', async ({ page, context }) => {
   await expect(popup.locator('h1, h2').first()).toContainText('aside')
   expect(csp, csp.join('\n')).toEqual([])
 })
+
+// Mit aktivem Service Worker (main.tsx registriert ihn nur unter https, hier
+// ausdrücklich auf localhost): Cover von Discogs, Detailansicht, Hinzufügen
+// mit Scanner und Wertliste.
+test('Service Worker aktiv: Cover, Detail, Scanner, Wertliste', async ({ page, context }) => {
+  const csp = watchCSP(context)
+  await context.route('https://i.discogs.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: png }))
+  const setCover = (url: string) =>
+    execFileSync('psql', [db, '-q', '-c', `UPDATE collection_items SET cover_url = '${url}', thumb_url = '${url}' WHERE title = 'Album 3'`])
+  setCover('https://i.discogs.com/test/sw-cover.png')
+  try {
+    await page.goto('/')
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js')
+      await navigator.serviceWorker.ready
+    })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    await expect(page.locator('.record-title').first()).toBeVisible({ timeout: 20_000 })
+
+    const loaded = (sel: ReturnType<typeof page.locator>) =>
+      expect.poll(() => sel.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 10_000 }).toBeGreaterThan(0)
+
+    // Sammlung
+    await page.locator('.search-box input').fill('Album 3')
+    const listImg = page.locator('img[src^="https://i.discogs.com/"]').first()
+    await expect(listImg).toBeVisible()
+    await loaded(listImg)
+
+    // Detailansicht
+    await page.locator('.record-title', { hasText: 'Album 3' }).first().click()
+    const detailImg = page.locator('.modal-panel img[src^="https://i.discogs.com/"]').first()
+    await expect(detailImg).toBeVisible()
+    await loaded(detailImg)
+    await page.keyboard.press('Escape')
+    await page.goto('/')
+    await expect(page.locator('.record-title').first()).toBeVisible({ timeout: 20_000 })
+
+    // Hinzufügen mit Scanner
+    await page.locator(nav('nav.scanAdd')).click()
+    const video = page.locator('video').first()
+    await expect(video).toBeVisible({ timeout: 15_000 })
+    await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState), { timeout: 15_000 }).toBeGreaterThanOrEqual(2)
+    await page.goto('/')
+    await expect(page.locator('.record-title').first()).toBeVisible({ timeout: 20_000 })
+
+    // Wertliste
+    await page.locator(nav('nav.stats')).click()
+    const [popup] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: tx('stats.insurance') }).click()])
+    await expect(popup.locator('.print-btn')).toBeVisible()
+  } finally {
+    setCover('')
+  }
+  expect(csp, csp.join('\n')).toEqual([])
+})
