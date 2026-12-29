@@ -1323,5 +1323,9 @@ export const en: Record<MessageKey, string> = {
   'srv.record_no_instance': "This copy is not linked to a copy at Discogs.",
   'srv.outbox_retry_superseded': "There is a newer change for this field. The old entry will not be sent again.",
   'outbox.showAll': "Show all {n} open entries",
+  'outbox.state.verifying': "being checked at Discogs",
+  'outbox.nextCheck': "Next check: {date}",
+  'outbox.countsVerifying': "{n} being checked at Discogs",
+  'srv.outbox_not_applied': "Discogs accepted the change but did not apply it.",
   // @@ENDE
 }

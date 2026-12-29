@@ -1323,6 +1323,10 @@ export const de = {
   'srv.record_no_instance': "Dieses Exemplar ist nicht mit einem Exemplar bei Discogs verknüpft.",
   'srv.outbox_retry_superseded': "Für dieses Feld gibt es eine neuere Änderung. Der alte Eintrag wird nicht erneut gesendet.",
   'outbox.showAll': "Alle {n} offenen Einträge zeigen",
+  'outbox.state.verifying': "wird bei Discogs geprüft",
+  'outbox.nextCheck': "Nächste Prüfung: {date}",
+  'outbox.countsVerifying': "{n} werden bei Discogs geprüft",
+  'srv.outbox_not_applied': "Discogs hat die Änderung angenommen, aber nicht übernommen.",
   // @@ENDE
 }
 
