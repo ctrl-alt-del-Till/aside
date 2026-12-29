@@ -103,11 +103,9 @@ dem Heimnetz `über Proxy: false` und die Adresse des Geräts.
 
 ## Connecting Discogs
 
-Each user can connect Discogs in **Account & Discogs** using either:
-- A **Discogs Personal Access Token** (fastest for single-user self-hosting), or
-- **Discogs OAuth** (recommended for multi-user instances):
-  1. Create a free app at <https://www.discogs.com/settings/developers> with callback URL `https://your-domain/api/discogs/callback`.
-  2. Add `DISCOGS_CONSUMER_KEY`, `DISCOGS_CONSUMER_SECRET`, and `APP_BASE_URL` to `.env` and restart.
+In den Einstellungen unter „Discogs“ ein persönliches Token eintragen
+(<https://www.discogs.com/settings/developers> → „Generate new token“). Eine
+Anmeldung per OAuth gibt es nicht.
 
 ## Local Development
 
@@ -184,7 +182,8 @@ Die Fotodateien selbst stehen nicht in der Sicherung, sondern im Docker-Volume
 `uploads`.
 
 1. **Vom alten Server** (oder aus dem Proxmox-Backup) holen:
-   - die neueste `backups/<alte Konto-ID>/aside-sicherung-….json`,
+   - die neueste tägliche Sicherung `backups/<alte Konto-ID>/aside-JJJJ-MM-TT.json`
+     (oder eine selbst exportierte `aside-sicherung-….json`),
    - den Inhalt des Upload-Volumes, z. B. als Archiv:
      ```bash
      docker volume ls | grep uploads   # Name: <Projekt>_uploads
