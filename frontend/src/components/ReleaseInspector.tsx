@@ -2,7 +2,7 @@ import { type ReactNode, useState } from 'react'
 import { Disc3, ExternalLink } from 'lucide-react'
 import { formatMoney, type Currency, type ReleaseDetail } from '../types'
 import { fmtNumber, t } from '../i18n'
-import { features } from '../features'
+import { safeHref } from '../links'
 
 interface Props {
   detail: ReleaseDetail
@@ -136,7 +136,7 @@ export function ReleaseInspector({
 
         {detail.discogs_url && (
           <a
-            href={detail.discogs_url}
+            href={safeHref(detail.discogs_url)}
             target="_blank"
             rel="noreferrer"
             className="btn btn-secondary btn-sm"
@@ -222,11 +222,6 @@ export function ReleaseInspector({
                     {t('ri.community')} <strong>{fmtNumber(detail.community_have || 0)}</strong> {t('ri.have')} ·{' '}
                     <strong>{fmtNumber(detail.community_want || 0)}</strong> {t('ri.want')}
                   </span>
-                  {features.demand && (detail.community_have || 0) > 0 && (
-                    <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
-                      {((detail.community_want || 0) / (detail.community_have || 1)).toFixed(1)}× demand
-                    </span>
-                  )}
                 </div>
               )}
             </div>

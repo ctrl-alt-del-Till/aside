@@ -1,4 +1,4 @@
-import { getDemandInfo, type CollectionItem, type DemandTier } from './types'
+import { type CollectionItem } from './types'
 import { editionText, effectiveCountry } from './versions'
 
 export interface VaultFilter {
@@ -10,14 +10,12 @@ export interface VaultFilter {
   label: string // 'all' or label
   country: string // 'all' or country
   decade: string // 'all' or '1970s', '1980s', etc.
-  demand: 'all' | DemandTier
   minGrade: string // 'all' | 'M' | 'NM' | 'VG+' | 'VG'
   location: string // 'all' | '__unassigned__' | normalized path
   circles: string[]
   circleMatchMode: 'any' | 'all'
   signedOnly: boolean
   neverSpunOnly: boolean
-  forSaleOnly: boolean
   duplicatesOnly: boolean
 }
 
@@ -30,14 +28,12 @@ export const EMPTY_FILTER: VaultFilter = {
   label: 'all',
   country: 'all',
   decade: 'all',
-  demand: 'all',
   minGrade: 'all',
   location: 'all',
   circles: [],
   circleMatchMode: 'any',
   signedOnly: false,
   neverSpunOnly: false,
-  forSaleOnly: false,
   duplicatesOnly: false,
 }
 
@@ -230,10 +226,6 @@ export function applyVaultFilter(
       if (!yr || `${Math.floor(yr / 10) * 10}s` !== f.decade) return false
     }
 
-    if (f.demand !== 'all') {
-      if (getDemandInfo(it.community_want, it.community_have)?.tier !== f.demand) return false
-    }
-
     if (f.minGrade !== 'all') {
       const minRank = GRADE_RANK[f.minGrade] || 0
       const itemRank = GRADE_RANK[it.media_condition || ''] || 0
@@ -261,12 +253,6 @@ export function applyVaultFilter(
 
     if (f.neverSpunOnly && (it.play_count || 0) > 0) return false
 
-    if (f.forSaleOnly) {
-      const listed = it.discogs_listing_status === 'For Sale' || it.discogs_listing_status === 'Draft'
-      const inCircle = (it.folders || []).some((c) => c.trim().toLowerCase() === 'for sale')
-      if (!listed && !inCircle) return false
-    }
-
     if (f.duplicatesOnly && opts?.dupIds && !opts.dupIds.has(it.id)) return false
 
     return true
@@ -281,7 +267,6 @@ export interface FilterFacets {
   decades: Array<{ name: string; count: number }>
   locations: Array<{ label: string; depth: number; count: number }>
   unassignedLocationCount: number
-  demandCounts: Record<DemandTier, number>
 }
 
 export function extractFilterFacets(items: CollectionItem[]): FilterFacets {
@@ -291,7 +276,6 @@ export function extractFilterFacets(items: CollectionItem[]): FilterFacets {
   const countryMap = new Map<string, number>()
   const decadeMap = new Map<string, number>()
   const locMap = new Map<string, { label: string; depth: number; count: number }>()
-  const demandCounts: Record<DemandTier, number> = { grail: 0, sought: 0, steady: 0, common: 0 }
   let unassignedLocationCount = 0
 
   for (const it of items) {
@@ -313,8 +297,6 @@ export function extractFilterFacets(items: CollectionItem[]): FilterFacets {
       const dec = `${Math.floor(yr / 10) * 10}s`
       decadeMap.set(dec, (decadeMap.get(dec) || 0) + 1)
     }
-    const di = getDemandInfo(it.community_want, it.community_have)
-    if (di) demandCounts[di.tier]++
 
     const segs = (it.shelf_location || '')
       .split(/\s*[/>]\s*/)
@@ -351,7 +333,6 @@ export function extractFilterFacets(items: CollectionItem[]): FilterFacets {
       a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })
     ),
     unassignedLocationCount,
-    demandCounts,
   }
 }
 
@@ -363,13 +344,11 @@ export function countDrawerFilters(f: VaultFilter): number {
   if (f.label !== 'all') n++
   if (f.country !== 'all') n++
   if (f.decade !== 'all') n++
-  if (f.demand !== 'all') n++
   if (f.minGrade !== 'all') n++
   if (f.location !== 'all') n++
   if (f.circles.length > 0) n += f.circles.length
   if (f.signedOnly) n++
   if (f.neverSpunOnly) n++
-  if (f.forSaleOnly) n++
   if (f.duplicatesOnly) n++
   return n
 }

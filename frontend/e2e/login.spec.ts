@@ -29,3 +29,10 @@ test('Anmeldeseite: Sprache umschalten', async ({ page }) => {
   await expect(page.getByRole('button', { name: tx('auth.signIn', {}, other) }).first()).toBeVisible()
   await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-anmeldung.png` })
 })
+
+test('Link zum Zurücksetzen: Token verschwindet aus der Adresszeile', async ({ page }) => {
+  await page.goto('/?reset_token=abc123&x=1')
+  await expect(page.locator('input[type="password"]').first()).toBeVisible()
+  await expect.poll(() => page.url()).not.toContain('reset_token')
+  expect(page.url()).toContain('x=1')
+})

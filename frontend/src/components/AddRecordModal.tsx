@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useState, useEffect } from 'react'
-import { ArrowLeft, CheckCircle2, Disc3, PenLine, Plus, ScanBarcode, Search, X } from 'lucide-react'
+import { ArrowLeft, Disc3, PenLine, Plus, ScanBarcode, Search, X } from 'lucide-react'
 import { api } from '../api'
 import { DuplicateHint, LocalSaveNotice, findOwnedCopies } from './DuplicateHint'
 import { loadDiscogsMeta } from '../discogsMeta'
@@ -131,7 +131,7 @@ export function AddRecordModal({
   const [mediaCondition, setMediaCondition] = useState('VG+')
   const [sleeveCondition, setSleeveCondition] = useState('VG+')
   const [purchasePrice, setPurchasePrice] = useState('')
-  const [purchaseCurrency, setPurchaseCurrency] = useState<Currency>(defaultCurrency)
+  const [purchaseCurrency] = useState<Currency>(defaultCurrency)
   const [purchaseDate, setPurchaseDate] = useState('')
   const [purchaseSource, setPurchaseSource] = useState('')
   const [estimatedValue, setEstimatedValue] = useState('')
@@ -543,15 +543,13 @@ export function AddRecordModal({
           {(tab === 'scan' || tab === 'code') && previewDetail && (
             <div className="card" style={{ background: 'var(--bg-input)', display: 'flex', flexDirection: 'column', gap: 14, borderColor: 'var(--accent)' }}>
               {(() => {
-                const { exact, sameAlbum } = findExistingMatches(existingItems, {
+                const { exact } = findExistingMatches(existingItems, {
                   discogs_release_id: previewDetail.discogs_release_id,
                   discogs_master_id: previewDetail.discogs_master_id,
                   barcode: previewDetail.barcode || barcodeInput,
                   artist: previewDetail.artist,
                   title: previewDetail.title,
                 })
-                const sugg = previewDetail.price_suggestions || {}
-                const cur = previewDetail.currency || defaultCurrency
                 return (
                   <>
                     {results.length > 1 && (

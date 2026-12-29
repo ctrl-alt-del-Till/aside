@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Disc3, Download, LayoutGrid, PenTool, Search, Shuffle, SlidersHorizontal, Sparkles, Tag, X } from 'lucide-react'
+import { Disc3, Download, LayoutGrid, PenTool, Search, Shuffle, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import { api } from '../api'
 import {
   applyVaultFilter,
@@ -9,10 +9,9 @@ import {
   extractFilterFacets,
   type VaultFilter,
 } from '../filters'
-import { type CollectionItem, type DemandTier } from '../types'
+import { type CollectionItem } from '../types'
 import { t } from '../i18n'
 import { tn } from '../i18n/rich'
-import { features } from '../features'
 
 interface Props {
   items: CollectionItem[]
@@ -367,16 +366,12 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
               chips.push({ key: 'fmt', label: t('chip.format', { v: filter.vinylFormat }), onRemove: () => setFilter((f) => ({ ...f, vinylFormat: 'all' })) })
             if (filter.minGrade !== 'all')
               chips.push({ key: 'grade', label: t('chip.grade', { v: filter.minGrade }), onRemove: () => setFilter((f) => ({ ...f, minGrade: 'all' })) })
-            if (filter.demand !== 'all')
-              chips.push({ key: 'demand', label: t('chip.demand', { v: filter.demand[0].toUpperCase() + filter.demand.slice(1) }), onRemove: () => setFilter((f) => ({ ...f, demand: 'all' })) })
             if (filter.location !== 'all')
               chips.push({ key: 'loc', label: t('chip.location', { v: filter.location === '__unassigned__' ? t('filters.noLocation') : filter.location }), onRemove: () => setFilter((f) => ({ ...f, location: 'all' })) })
             if (filter.signedOnly)
               chips.push({ key: 'signed', label: t('filters.signed'), onRemove: () => setFilter((f) => ({ ...f, signedOnly: false })) })
             if (filter.neverSpunOnly)
               chips.push({ key: 'unspun', label: t('filters.neverSpun'), onRemove: () => setFilter((f) => ({ ...f, neverSpunOnly: false })) })
-            if (filter.forSaleOnly)
-              chips.push({ key: 'forsale', label: t('filters.forSale'), onRemove: () => setFilter((f) => ({ ...f, forSaleOnly: false })) })
             for (const c of filter.circles) {
               chips.push({
                 key: `circle-${c}`,
@@ -598,19 +593,6 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                   {t('filters.status')}
                 </span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {features.demand && (['all', 'grail', 'sought', 'steady', 'common'] as Array<'all' | DemandTier>).map((tier) => (
-                    <button
-                      key={tier}
-                      type="button"
-                      className={`pill ${filter.demand === tier ? 'active' : ''}`}
-                      style={{ padding: '4px 9px', fontSize: '0.75rem' }}
-                      onClick={() => setFilter((f) => ({ ...f, demand: tier }))}
-                    >
-                      {tier === 'all'
-                        ? 'All Demand'
-                        : `${tier[0].toUpperCase() + tier.slice(1)} (${facets.demandCounts[tier]})`}
-                    </button>
-                  ))}
                   <span className="pill-divider" aria-hidden="true" />
                   <button
                     type="button"
@@ -627,14 +609,6 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
                     onClick={() => setFilter((f) => ({ ...f, neverSpunOnly: !f.neverSpunOnly }))}
                   >
                     <Disc3 size={11} /> {t('filters.neverSpun')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`pill ${filter.forSaleOnly ? 'active' : ''}`}
-                    style={{ padding: '4px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                    onClick={() => setFilter((f) => ({ ...f, forSaleOnly: !f.forSaleOnly }))}
-                  >
-                    <Tag size={11} /> {t('filters.forSale')}
                   </button>
                 </div>
               </div>

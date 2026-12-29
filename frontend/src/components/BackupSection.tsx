@@ -7,8 +7,6 @@ import { fmtDateTime, fmtNumber, hasKey, t, tm, tp, type MessageKey } from '../i
 // Export, automatische Sicherungen und Wiederherstellung.
 // Alles bleibt lokal; es wird nichts an Discogs gesendet.
 
-const formatDate = (iso?: string) => fmtDateTime(iso)
-
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${fmtNumber(bytes / 1024, { maximumFractionDigits: 0 })} KB`
@@ -184,12 +182,12 @@ export function BackupSection() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ fontSize: '0.9rem' }}>
           {t('backup.lastAuto')}{' '}
-          <strong>{status?.last_success_at ? formatDate(status.last_success_at) : t('backup.noneYet')}</strong>
+          <strong>{status?.last_success_at ? fmtDateTime(status.last_success_at) : t('backup.noneYet')}</strong>
         </div>
         {status && (
           <div style={mutedText}>
             {t('backup.schedule', { schedule: tm(status.schedule), days: status.retention_days, keep: status.keep_min_daily })}
-            {status.next_run_at ? ` ${t('backup.next', { date: formatDate(status.next_run_at) })}` : ''}
+            {status.next_run_at ? ` ${t('backup.next', { date: fmtDateTime(status.next_run_at) })}` : ''}
           </div>
         )}
         {statusError && (
@@ -253,7 +251,7 @@ export function BackupSection() {
                 <div style={{ fontSize: '0.84rem', wordBreak: 'break-all' }}>{f.name}</div>
                 <div style={{ ...mutedText, fontSize: '0.76rem' }}>
                   {f.kind === 'pre-restore' ? `${t('backup.beforeChange')} · ` : ''}
-                  {formatDate(f.created_at)} · {formatSize(f.size)}
+                  {fmtDateTime(f.created_at)} · {formatSize(f.size)}
                 </div>
               </div>
               <button
@@ -289,7 +287,7 @@ export function BackupSection() {
         {preview && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={mutedText}>
-              {t('backup.previewFor')} <strong>{restoreName}</strong>, {t('backup.createdAt', { date: formatDate(preview.exported_at) })}
+              {t('backup.previewFor')} <strong>{restoreName}</strong>, {t('backup.createdAt', { date: fmtDateTime(preview.exported_at) })}
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
