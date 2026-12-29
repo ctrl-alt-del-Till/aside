@@ -1203,6 +1203,14 @@ export const de = {
   'qv.add': "Zur Sammlung hinzufügen",
   'photo.signedSleeve': "Signierte Hülle",
   'photo.signedBy': "Signiert – {v}",
+  'srv.photo_name_invalid': "Ungültiger Foto-Dateiname: {file}",
+  'srv.photo_row_invalid': "Ungültige Foto-Zeile.",
+  'srv.backup_foreign_item': "Die Sicherung verweist auf Exemplare eines anderen Kontos.",
+  'srv.registration_closed': "Es gibt bereits ein Konto. Weitere Konten lassen sich nicht anlegen.",
+  'srv.login_locked': "Zu viele Fehlversuche. Bitte kurz warten und erneut versuchen.",
+  'srv.origin_forbidden': "Anfrage von einer nicht freigegebenen Adresse abgelehnt.",
+  'settings.insecure.title': "Verbindung ohne HTTPS",
+  'settings.insecure.text': "Die App ist über eine unverschlüsselte Adresse geöffnet. Scanner, Kamera und Teilen funktionieren hier nicht, und die Verbindung ist nicht verschlüsselt. Über die Tailscale-Adresse mit HTTPS geht alles.",
   // @@ENDE
 }
 

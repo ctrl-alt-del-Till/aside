@@ -651,6 +651,14 @@ export function SettingsView({
         </button>
       </div>
 
+      {/* Ohne HTTPS (z. B. http://<IP>:8092 im Heimnetz): Hinweis */}
+      {typeof window !== 'undefined' && !window.isSecureContext && (
+        <div className="card" role="note" data-testid="insecure-hint" style={{ borderColor: 'var(--warning, #d97706)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('settings.insecure.title')}</h3>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{t('settings.insecure.text')}</p>
+        </div>
+      )}
+
       {/* Sprache: wirkt sofort, gespeichert im Konto */}
       <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('lang.label')}</h3>

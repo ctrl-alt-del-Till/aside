@@ -46,7 +46,9 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
 Vor dem Merge, nachdem die Tests grün sind.
 - Sicherheit: Anmeldung, Zugriff nur auf eigene Daten, SQL-Injection, XSS, CSRF, Pfade und Uploads,
   SSRF, Verschlüsselung des Discogs-Tokens, Logs, Abhängigkeiten, Docker-Rechte.
-- Je API-Endpunkt ein Test ohne Anmeldung und einer mit fremdem Konto.
+- Je API-Endpunkt ein Test ohne Anmeldung und einer mit fremdem Konto. `TestRouteAccess`
+  (`backend/sec_routes_test.go`) fragt alle Routen aus `backend/routes.go` automatisch ab; neue Routen
+  dort in `expectedRoutes` einordnen.
 - Code: doppelter, toter und überflüssiger Code.
 - Ergebnis als Liste mit Schweregrad. Erst nach Freigabe beheben.
 - Offene Lücken nicht im öffentlichen Repo nennen (keine Issues, Commits, Kommentare oder Doku),

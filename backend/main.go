@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,30 +26,17 @@ type App struct {
 	syncJobs *syncJobsState
 	// releaseWake weckt den Hintergrundprozess für Release-Details
 	releaseWake chan struct{}
+
+	// lazyOnce: Schutz gegen Durchprobieren und Netz-Regeln (login_guard.go)
+	lazyOnce sync.Once
+	login    *loginThrottle
+	net      *netPolicy
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
-}
-
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
-		if origin != "" {
-			// Allow Capacitor Android webview origins & local dev & production domain
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		}
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 func (a *App) spaHandler(staticDir string) http.Handler {
@@ -92,6 +80,11 @@ func main() {
 		log.Fatalf("Database init error: %v", err)
 	}
 	defer db.Close()
+	if n, err := migrateLegacyEncryption(context.Background(), db, cfg); err != nil {
+		log.Fatalf("Umschlüsseln der Discogs-Zugänge fehlgeschlagen: %v", err)
+	} else if n > 0 {
+		log.Printf("%d Discogs-Zugangswerte mit ENCRYPTION_KEY neu verschlüsselt.", n)
+	}
 
 	app := &App{
 		cfg: cfg,
@@ -108,150 +101,12 @@ func main() {
 	app.startDiscogsScheduler(context.Background())
 	app.startReleaseWorker(context.Background())
 
-	mux := http.NewServeMux()
-
-	// Health
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":  "ok",
-			"service": "vinyl-vault",
-			"time":    time.Now().UTC().Format(time.RFC3339),
-		})
-	})
-
-	// Per-IP rate limiters (auth brute-force protection + public scraper protection)
-	authLimiter := newIPRateLimiter(10, 10)         // 10 req/min, burst 10
-	publicLimiter := newIPRateLimiter(60, 30)       // 60 req/min, burst 30
-	publicPhotoLimiter := newIPRateLimiter(180, 60) // 180 req/min, burst 60
-
-	// Auth & Account
-	mux.HandleFunc("POST /api/auth/register", authLimiter.wrap(app.handleRegister))
-	mux.HandleFunc("POST /api/auth/login", authLimiter.wrap(app.handleLogin))
-	mux.HandleFunc("POST /api/auth/logout", app.handleLogout)
-	mux.HandleFunc("POST /api/auth/forgot-password", authLimiter.wrap(app.handleForgotPassword))
-	mux.HandleFunc("POST /api/auth/reset-password", authLimiter.wrap(app.handleResetPassword))
-	mux.HandleFunc("GET /api/auth/verify-email", app.handleVerifyEmail)
-	mux.HandleFunc("POST /api/auth/resend-verification", app.requireAuth(app.handleResendVerification))
-	mux.HandleFunc("POST /api/auth/request-email-change", app.requireAuth(app.handleRequestEmailChange))
-	mux.HandleFunc("GET /api/auth/confirm-email-change", app.handleConfirmEmailChange)
-	mux.HandleFunc("GET /api/auth/me", app.requireAuth(app.handleMe))
-	mux.HandleFunc("PUT /api/auth/profile", app.requireAuth(app.handleUpdateProfile))
-	mux.HandleFunc("PUT /api/auth/share", app.requireAuth(app.handleUpdateShareSettings))
-	mux.HandleFunc("PUT /api/auth/password", app.requireAuth(app.handleChangePassword))
-	mux.HandleFunc("DELETE /api/auth/account", app.requireAuth(app.handleDeleteAccount))
-
-	// Public Read-Only Shared Collection & For Sale Showcase
-	mux.HandleFunc("GET /api/public/{slug}", publicLimiter.wrap(app.handlePublicCollection))
-	mux.HandleFunc("GET /api/public/{slug}/for-sale", publicLimiter.wrap(app.handlePublicForSale))
-	mux.HandleFunc("GET /api/public/{slug}/photos/{photoId}", publicPhotoLimiter.wrap(app.handlePublicForSalePhoto))
-
-	// Collection & Portfolio Stats
-	mux.HandleFunc("GET /api/collection", app.requireAuth(app.handleListCollection))
-	mux.HandleFunc("POST /api/collection", app.requireAuth(app.handleCreateItem))
-	mux.HandleFunc("GET /api/collection/artists", app.requireAuth(app.handleListArtists))
-	mux.HandleFunc("PUT /api/collection/artist-sort", app.requireAuth(app.handleSetArtistSort))
-	mux.HandleFunc("GET /api/collection/locations", app.requireAuth(app.handleListLocations))
-	mux.HandleFunc("POST /api/collection/locations", app.requireAuth(app.handleAddLocation))
-	mux.HandleFunc("PUT /api/collection/locations/rename", app.requireAuth(app.handleRenameLocation))
-	mux.HandleFunc("POST /api/collection/bulk-update", app.requireAuth(app.handleBulkUpdateItems))
-	mux.HandleFunc("POST /api/collection/auto-detect-surnames", app.requireAuth(app.handleAutoDetectSurnames))
-	mux.HandleFunc("GET /api/collection/auto-detect-surnames-status", app.requireAuth(app.handleAutoDetectSurnamesStatus))
-	mux.HandleFunc("GET /api/collection/export", app.requireAuth(app.handleExportCollection))
-	mux.HandleFunc("GET /api/collection/{id}", app.requireAuth(app.handleGetItem))
-	mux.HandleFunc("PUT /api/collection/{id}", app.requireAuth(app.handleUpdateItem))
-	mux.HandleFunc("DELETE /api/collection/{id}", app.requireAuth(app.handleDeleteItem))
-	mux.HandleFunc("POST /api/collection/{id}/refresh-value", app.requireAuth(app.handleRefreshItemValue))
-	mux.HandleFunc("POST /api/collection/{id}/relink", app.requireAuth(app.handleRelinkItem))
-	mux.HandleFunc("POST /api/collection/{id}/spin", app.requireAuth(app.handleLogSpin))
-	mux.HandleFunc("POST /api/collection/{id}/discogs-listing", app.requireAuth(app.handleUpsertDiscogsListing))
-	mux.HandleFunc("DELETE /api/collection/{id}/discogs-listing", app.requireAuth(app.handleDeleteDiscogsListing))
-	mux.HandleFunc("GET /api/collection/{id}/photos", app.requireAuth(app.handleListPhotos))
-	mux.HandleFunc("POST /api/collection/{id}/photos", app.requireAuth(app.handleUploadPhoto))
-	mux.HandleFunc("GET /api/photos", app.requireAuth(app.handleListAllPhotos))
-	mux.HandleFunc("GET /api/photos/{photoId}", app.requireAuth(app.handleServePhoto))
-	mux.HandleFunc("PUT /api/photos/{photoId}", app.requireAuth(app.handleUpdatePhoto))
-	mux.HandleFunc("DELETE /api/photos/{photoId}", app.requireAuth(app.handleDeletePhoto))
-	mux.HandleFunc("GET /api/image-proxy", app.requireAuth(app.handleImageProxy))
-	mux.HandleFunc("GET /api/stats", app.requireAuth(app.handlePortfolioStats))
-
-	// Export, Sicherung und Wiederherstellung (nur lokal, nichts an Discogs)
-	mux.HandleFunc("GET /api/backup/status", app.requireAuth(app.handleBackupStatus))
-	mux.HandleFunc("GET /api/backup/files", app.requireAuth(app.handleListBackups))
-	mux.HandleFunc("GET /api/backup/files/{name}", app.requireAuth(app.handleDownloadBackup))
-	mux.HandleFunc("POST /api/backup/restore/preview", app.requireAuth(app.handleRestorePreview))
-	mux.HandleFunc("POST /api/backup/restore", app.requireAuth(app.handleRestore))
-
-	// Wantlist
-	mux.HandleFunc("GET /api/wantlist", app.requireAuth(app.handleListWantlist))
-	mux.HandleFunc("POST /api/wantlist", app.requireAuth(app.handleCreateWantlistItem))
-	mux.HandleFunc("PUT /api/wantlist/{id}", app.requireAuth(app.handleUpdateWantlistItem))
-	mux.HandleFunc("DELETE /api/wantlist/{id}", app.requireAuth(app.handleDeleteWantlistItem))
-	mux.HandleFunc("POST /api/wantlist/{id}/refresh-value", app.requireAuth(app.handleRefreshWantlistValue))
-	mux.HandleFunc("POST /api/wantlist/{id}/move-to-vault", app.requireAuth(app.handleMoveWantToVault))
-	// Ersetzt durch den Discogs-Abgleich (Phase 2)
-	mux.HandleFunc("POST /api/discogs/import-wantlist", app.requireAuth(app.handleDiscogsImportRemoved))
-
-	// Album Playlists
-	mux.HandleFunc("GET /api/playlists", app.requireAuth(app.handleListPlaylists))
-	mux.HandleFunc("POST /api/playlists", app.requireAuth(app.handleCreatePlaylist))
-	mux.HandleFunc("PUT /api/playlists/{id}", app.requireAuth(app.handleUpdatePlaylist))
-	mux.HandleFunc("DELETE /api/playlists/{id}", app.requireAuth(app.handleDeletePlaylist))
-	mux.HandleFunc("POST /api/playlists/{id}/items/{itemId}", app.requireAuth(app.handleAddPlaylistItem))
-	mux.HandleFunc("DELETE /api/playlists/{id}/items/{itemId}", app.requireAuth(app.handleRemovePlaylistItem))
-
-	// Discogs OAuth & Collection Import
-	mux.HandleFunc("GET /api/discogs/connect", app.requireAuth(app.handleDiscogsConnect))
-	mux.HandleFunc("GET /api/discogs/callback", app.handleDiscogsCallback)
-	mux.HandleFunc("POST /api/discogs/disconnect", app.requireAuth(app.handleDiscogsDisconnect))
-	mux.HandleFunc("POST /api/discogs/import", app.requireAuth(app.handleDiscogsImportRemoved))
-
-	// Discogs-Abgleich (liest nur, schreibt nie zu Discogs)
-	mux.HandleFunc("GET /api/discogs/sync/status", app.requireAuth(app.handleSyncStatus))
-	mux.HandleFunc("GET /api/discogs/sync/plan", app.requireAuth(app.handleSyncPlan))
-	mux.HandleFunc("POST /api/discogs/sync/preview", app.requireAuth(app.handleSyncPreview))
-	mux.HandleFunc("POST /api/discogs/sync/apply", app.requireAuth(app.handleSyncApply))
-	mux.HandleFunc("POST /api/discogs/sync/run", app.requireAuth(app.handleSyncRun))
-	mux.HandleFunc("POST /api/discogs/sync/decisions", app.requireAuth(app.handleSyncDecision))
-	mux.HandleFunc("PUT /api/discogs/field-map", app.requireAuth(app.handleSetFieldMap))
-	mux.HandleFunc("GET /api/trash", app.requireAuth(app.handleListTrash))
-	mux.HandleFunc("GET /api/discogs/releases/{id}", app.requireAuth(app.handleReleaseDetails))
-	mux.HandleFunc("GET /api/discogs/details/status", app.requireAuth(app.handleReleaseDetailStatus))
-	mux.HandleFunc("PUT /api/discogs/details/pause", app.requireAuth(app.handleReleaseDetailPause))
-	mux.HandleFunc("PUT /api/collection/{id}/discogs-status", app.requireAuth(app.handleSetDiscogsStatus))
-	mux.HandleFunc("POST /api/trash/{id}/restore", app.requireAuth(app.handleRestoreTrash))
-	mux.HandleFunc("GET /api/discogs/push-preview", app.requireAuth(app.handleDiscogsPushPreview))
-	// Push und Zustandsabgleich sind bis Phase 3 abgeschaltet (schrieben mit festen Feld-IDs)
-	mux.HandleFunc("POST /api/discogs/push", app.requireAuth(app.handleDiscogsImportRemoved))
-	mux.HandleFunc("GET /api/discogs/push-status", app.requireAuth(app.handleDiscogsPushStatus))
-	mux.HandleFunc("POST /api/discogs/sync-conditions", app.requireAuth(app.handleDiscogsImportRemoved))
-	mux.HandleFunc("GET /api/discogs/sync-conditions-status", app.requireAuth(app.handleDiscogsSyncConditionsStatus))
-	// Massen-Aktualisierung abgeschaltet (Phase 2b): Details lädt der Hintergrundprozess
-	mux.HandleFunc("POST /api/discogs/refresh-all", app.requireAuth(app.handleDiscogsImportRemoved))
-	mux.HandleFunc("GET /api/discogs/refresh-status", app.requireAuth(app.handleDiscogsRefreshStatus))
-	mux.HandleFunc("GET /api/discogs/collection-value", app.requireAuth(app.handleDiscogsCollectionValue))
-	mux.HandleFunc("GET /api/discogs/audit", app.requireAuth(app.handleDiscogsAudit))
-
-	// Barcode / Catalog / Matrix / Title Lookup
-	mux.HandleFunc("GET /api/lookup/search", app.requireAuth(app.handleLookupSearch))
-	mux.HandleFunc("GET /api/lookup/discogs/{id}", app.requireAuth(app.handleLookupDiscogsRelease))
-	mux.HandleFunc("GET /api/lookup/musicbrainz/{mbid}", app.requireAuth(app.handleLookupMusicBrainzRelease))
-
-	// Admin Panel (strictly requires is_admin = TRUE)
-	mux.HandleFunc("GET /api/admin/users", app.requireAdmin(app.handleAdminListUsers))
-	mux.HandleFunc("POST /api/admin/users/{id}/reset-password", app.requireAdmin(app.handleAdminResetPassword))
-	mux.HandleFunc("POST /api/admin/users/{id}/disconnect-discogs", app.requireAdmin(app.handleAdminDisconnectDiscogs))
-	mux.HandleFunc("PUT /api/admin/users/{id}/role", app.requireAdmin(app.handleAdminSetRole))
-	mux.HandleFunc("DELETE /api/admin/users/{id}", app.requireAdmin(app.handleAdminDeleteUser))
-
-	// Serve SPA static files if built
-	if cfg.StaticDir != "" {
-		log.Printf("Serving static frontend from %s", cfg.StaticDir)
-		mux.Handle("/", app.spaHandler(cfg.StaticDir))
-	}
+	handler, _ := app.routes()
+	log.Printf("Erlaubte Adressen: %s; vertrauenswürdige Proxys: %s", strings.Join(app.policy().originList(), ", "), app.policy().describeProxies())
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           corsMiddleware(gzipMiddleware(mux)),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

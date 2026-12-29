@@ -21,7 +21,8 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${PORT:-8092}:8092"
+      # Standard nur 127.0.0.1 (für tailscale serve). Heimnetz: BIND_ADDR=0.0.0.0
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-8092}:8092"
     env_file:
       - .env
     environment:

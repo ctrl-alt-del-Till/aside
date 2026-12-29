@@ -83,6 +83,7 @@ var backupTableExceptions = map[string]string{
 	"users":                   "nur Einstellungen, siehe backupUserColumns",
 	"discogs_oauth_states":    "kurzlebige OAuth-Zwischenstände mit Geheimnissen",
 	"email_tokens":            "kurzlebige Bestätigungs-Tokens",
+	"sessions":                "Anmeldungen, kein Sammlungsinhalt",
 	"discogs_sync_state":      "Laufzeitzustand; nach einer Wiederherstellung startet der Abgleich ohnehin erst nach neuer Vorschau",
 	"discogs_sync_runs":       "Protokoll der Abgleichläufe, wird neu erzeugt",
 	"discogs_match_decisions": "kurzlebige Zuordnungsentscheidungen, werden beim nächsten Lauf verbraucht",
@@ -330,6 +331,10 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 	}
 	defer tx.Rollback(ctx)
 
+	if err := sanitizePhotoRows(uid, "", pb.rows["item_photos"]); err != nil {
+		return nil, err
+	}
+
 	for i := len(backupTables) - 1; i >= 0; i-- {
 		t := backupTables[i]
 		if _, ok := pb.rows[t]; !ok {
@@ -378,6 +383,20 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 		if int(tag.RowsAffected()) != len(rows) {
 			return nil, fmt.Errorf("Tabelle %s: %d von %d Zeilen eingespielt.", t, tag.RowsAffected(), len(rows))
 		}
+	}
+
+	// Foto-Zeilen dürfen nur auf eigene Exemplare zeigen, Playlists keine
+	// fremden Exemplare enthalten.
+	var foreign int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM item_photos p JOIN collection_items c ON c.id = p.item_id
+		WHERE p.user_id = $1 AND c.user_id <> $1`, uid).Scan(&foreign); err != nil {
+		return nil, err
+	}
+	if foreign > 0 {
+		return nil, errCode("backup_foreign_item", "Die Sicherung verweist auf Exemplare eines anderen Kontos.")
+	}
+	if err := stripForeignPlaylistItems(ctx, tx, uid); err != nil {
+		return nil, err
 	}
 
 	if len(pb.settings) > 0 {

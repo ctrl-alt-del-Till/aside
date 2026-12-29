@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react'
+import { FormEvent, useEffect, useState } from 'react'
 import { Disc3 } from 'lucide-react'
 import { api } from '../api'
 import type { Currency, User } from '../types'
@@ -23,6 +23,18 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
+  // Registrierung nur, solange es noch kein Konto gibt.
+  const [registrationOpen, setRegistrationOpen] = useState(false)
+
+  useEffect(() => {
+    api
+      .registrationStatus()
+      .then((res) => {
+        setRegistrationOpen(res.open)
+        if (res.open) setMode((m) => (m === 'login' ? 'register' : m))
+      })
+      .catch(() => setRegistrationOpen(false))
+  }, [])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -78,7 +90,7 @@ export function AuthView({ onSuccess, initialResetToken, onResetComplete }: Prop
           <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', textAlign: 'center' }}>{t('app.subtitle')}</p>
         </div>
 
-        {(mode === 'login' || mode === 'register') && (
+        {registrationOpen && (mode === 'login' || mode === 'register') && (
           <div className="tabs">
             <button
               type="button"

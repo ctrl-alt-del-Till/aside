@@ -573,11 +573,19 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var d struct {
-		Item   json.RawMessage   `json:"item"`
-		Photos []json.RawMessage `json:"photos"`
+		Item   json.RawMessage              `json:"item"`
+		Photos []map[string]json.RawMessage `json:"photos"`
 	}
-	if err := json.Unmarshal(data, &d); err != nil {
+	var itemMeta struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &d); err != nil || json.Unmarshal(d.Item, &itemMeta) != nil || itemMeta.ID == "" {
 		writeError(w, http.StatusInternalServerError, "trash_corrupt", "Eintrag beschädigt")
+		return
+	}
+	// Foto-Zeilen gehören immer zu diesem Konto und diesem Exemplar.
+	if err := sanitizePhotoRows(uid, itemMeta.ID, d.Photos); err != nil {
+		writeErrorErr(w, http.StatusConflict, "trash_corrupt", err)
 		return
 	}
 	switch kind {

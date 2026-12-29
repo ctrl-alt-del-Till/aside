@@ -15,11 +15,14 @@ import (
 )
 
 type Config struct {
-	Port                  string
-	AppBaseURL            string
-	DatabaseURL           string
-	JWTSecret             []byte
-	EncryptionKey         []byte
+	Port          string
+	AppBaseURL    string
+	DatabaseURL   string
+	JWTSecret     []byte
+	EncryptionKey []byte
+	// LegacyEncryptionKey: früherer Ersatzschlüssel aus JWT_SECRET, nur zum
+	// Umschlüsseln alter Tokens.
+	LegacyEncryptionKey   []byte
 	DiscogsConsumerKey    string
 	DiscogsConsumerSecret string
 	DiscogsPersonalToken  string
@@ -35,6 +38,9 @@ type Config struct {
 	SMTPPass              string
 	SMTPFromName          string
 	SMTPFromEmail         string
+	// Net: erlaubte Adressen (APP_BASE_URL, ALLOWED_ORIGINS) und
+	// vertrauenswürdige Proxys (TRUSTED_PROXIES), siehe netpolicy.go
+	Net *netPolicy
 }
 
 func LoadConfig() (*Config, error) {
@@ -58,22 +64,27 @@ func LoadConfig() (*Config, error) {
 	}
 
 	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
-	if len(jwtSecret) < 16 {
-		return nil, errors.New("JWT_SECRET must be at least 16 characters")
+	if isPlaceholderSecret(jwtSecret) {
+		return nil, errors.New("JWT_SECRET ist ein Platzhalter. Zufälligen Wert setzen, z. B. mit: openssl rand -hex 32")
+	}
+	if len(jwtSecret) < 32 {
+		return nil, errors.New("JWT_SECRET muss mindestens 32 Zeichen lang sein, z. B.: openssl rand -hex 32")
 	}
 
 	encKeyHex := strings.TrimSpace(os.Getenv("ENCRYPTION_KEY"))
-	var encKey []byte
-	if encKeyHex != "" {
-		decoded, err := hex.DecodeString(encKeyHex)
-		if err == nil && len(decoded) == 32 {
-			encKey = decoded
-		}
+	encKey, err := hex.DecodeString(encKeyHex)
+	if err != nil || len(encKey) != 32 {
+		return nil, errors.New("ENCRYPTION_KEY muss aus genau 64 Hex-Zeichen bestehen, z. B.: openssl rand -hex 32")
 	}
-	if len(encKey) != 32 {
-		// Derive deterministic 32-byte key from JWT_SECRET as fallback
-		encKey = make([]byte, 32)
-		copy(encKey, []byte(jwtSecret))
+	// Früher fiel ein ungültiger ENCRYPTION_KEY still auf JWT_SECRET zurück.
+	// Damit verschlüsselte Discogs-Tokens werden beim Start einmalig mit dem
+	// neuen Schlüssel neu verschlüsselt (migrateLegacyEncryption).
+	legacyKey := make([]byte, 32)
+	copy(legacyKey, []byte(jwtSecret))
+
+	netPol, err := newNetPolicy(baseURL, os.Getenv("ALLOWED_ORIGINS"), os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, err
 	}
 
 	ua := strings.TrimSpace(os.Getenv("DISCOGS_USER_AGENT"))
@@ -129,6 +140,8 @@ func LoadConfig() (*Config, error) {
 		DatabaseURL:           dbURL,
 		JWTSecret:             []byte(jwtSecret),
 		EncryptionKey:         encKey,
+		LegacyEncryptionKey:   legacyKey,
+		Net:                   netPol,
 		DiscogsConsumerKey:    strings.TrimSpace(os.Getenv("DISCOGS_CONSUMER_KEY")),
 		DiscogsConsumerSecret: strings.TrimSpace(os.Getenv("DISCOGS_CONSUMER_SECRET")),
 		DiscogsPersonalToken:  strings.TrimSpace(os.Getenv("DISCOGS_PERSONAL_TOKEN")),
@@ -145,6 +158,12 @@ func LoadConfig() (*Config, error) {
 		SMTPFromName:          smtpFromName,
 		SMTPFromEmail:         smtpFromEmail,
 	}, nil
+}
+
+// isPlaceholderSecret erkennt leere Werte und Platzhalter aus .env.example.
+func isPlaceholderSecret(v string) bool {
+	l := strings.ToLower(v)
+	return l == "" || strings.Contains(l, "change_me") || strings.Contains(l, "changeme")
 }
 
 func (c *Config) EncryptString(plaintext string) (string, error) {
@@ -168,6 +187,10 @@ func (c *Config) EncryptString(plaintext string) (string, error) {
 }
 
 func (c *Config) DecryptString(encoded string) (string, error) {
+	return decryptWithKey(c.EncryptionKey, encoded)
+}
+
+func decryptWithKey(key []byte, encoded string) (string, error) {
 	if encoded == "" {
 		return "", nil
 	}
@@ -175,7 +198,7 @@ func (c *Config) DecryptString(encoded string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	block, err := aes.NewCipher(c.EncryptionKey)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}

@@ -37,7 +37,7 @@ cd aside
 cp .env.example .env
 ```
 
-Edit `.env` and set strong random values for `JWT_SECRET`, `ENCRYPTION_KEY`, and `POSTGRES_PASSWORD` (e.g. `openssl rand -hex 32`), plus `ADMIN_EMAIL` for your first admin account.
+Edit `.env` and set strong random values for `JWT_SECRET`, `ENCRYPTION_KEY`, and `POSTGRES_PASSWORD` (e.g. `openssl rand -hex 32`). The app refuses to start with the placeholders from `.env.example`. The first account you create becomes the admin; after that, registration is closed.
 
 Create the backup folder (the app container runs as non-root UID 1000):
 
@@ -52,6 +52,54 @@ docker compose up -d --build
 ```
 
 Open `http://localhost:8092` and create your account.
+
+## Zugriff: Tailscale mit HTTPS und Heimnetz (aside)
+
+Die App lauscht im Container auf Port 8092. Docker veröffentlicht den Port
+standardmäßig nur auf `127.0.0.1` des Hosts (`BIND_ADDR` in `.env`).
+
+**Tailscale mit HTTPS** (Scanner, Kamera und Teilen brauchen HTTPS):
+
+```bash
+tailscale serve --bg --https=443 http://127.0.0.1:8092
+```
+
+In `.env`: `APP_BASE_URL=https://<name>.<tailnet>.ts.net`.
+
+**Direkt im Heimnetz** über `http://<IP>:8092`, zusätzlich zu Tailscale:
+
+```
+BIND_ADDR=0.0.0.0
+ALLOWED_ORIGINS=http://<IP>:8092
+```
+
+`tailscale serve` zeigt weiter auf `127.0.0.1:8092` und funktioniert in beiden
+Fällen. Ohne HTTPS weist die App in den Einstellungen darauf hin, dass Scanner
+und Teilen dort nicht gehen und die Verbindung unverschlüsselt ist.
+
+**Erlaubte Adressen:** Die App beantwortet nur Anfragen an die Hosts aus
+`APP_BASE_URL`, `ALLOWED_ORIGINS` und `localhost` (Schutz gegen DNS-Rebinding).
+Schreibende Anfragen müssen von einer dieser Adressen kommen (`Origin`). Andere
+Adressen bekommen `421`; das Log nennt den abgelehnten Host.
+
+**Absenderadressen im Container** (wichtig für `X-Forwarded-*` und den Schutz
+gegen Durchprobieren):
+
+| Weg | Absender im Container | X-Forwarded-* |
+|---|---|---|
+| `tailscale serve` → `127.0.0.1:8092` auf dem Host | Gateway des Docker-Netzes (z. B. `172.18.0.1`), weil Docker Verbindungen an `127.0.0.1` über seinen Proxy weiterreicht | wird ausgewertet |
+| Heimnetz → `http://<IP>:8092` | die eigene Adresse des Geräts im Heimnetz, Docker leitet per NAT weiter | wird ignoriert |
+
+Vertrauenswürdig sind standardmäßig `127.0.0.0/8`, `::1` und das Gateway des
+Containers. Das Log nennt beim Start die erkannten Proxys und bei jeder
+fehlgeschlagenen Anmeldung Absender und Weg. Mit `TRUSTED_PROXIES` (Liste von
+IPs oder CIDRs, `none` für keinen) lässt sich das festlegen. Das Cookie bekommt
+`Secure` nur, wenn die Anfrage über HTTPS kam.
+
+Prüfen auf dem Server: einmal über jede Adresse falsch anmelden, dann
+`docker compose logs app | grep "Fehlgeschlagene Anmeldung"`. Über Tailscale
+muss `über Proxy: true` und die Tailnet-Adresse (`100.x.y.z`) erscheinen, aus
+dem Heimnetz `über Proxy: false` und die Adresse des Geräts.
 
 ## Connecting Discogs
 
@@ -126,6 +174,47 @@ Without `TEST_DATABASE_URL` the database tests are skipped, unless
   gesendet, Fotodateien werden nie gelöscht.
 - Sicherungen enthalten private Daten: `backups/` und `aside-*.json/csv`
   sind in `.gitignore` und `.dockerignore`.
+
+### Wiederherstellung auf einem neuen Server
+
+Nach einem Totalausfall hat das neu angelegte Konto eine neue Konto-ID. Die
+JSON-Sicherung lässt sich trotzdem einspielen: Die Dateinamen der Fotos
+(`<Konto-ID>/<Foto-ID>.jpg`) werden dabei auf die neue Konto-ID umgeschrieben.
+Die Fotodateien selbst stehen nicht in der Sicherung, sondern im Docker-Volume
+`uploads`.
+
+1. **Vom alten Server** (oder aus dem Proxmox-Backup) holen:
+   - die neueste `backups/<alte Konto-ID>/aside-sicherung-….json`,
+   - den Inhalt des Upload-Volumes, z. B. als Archiv:
+     ```bash
+     docker volume ls | grep uploads   # Name: <Projekt>_uploads
+     docker run --rm -v <Projekt>_uploads:/data -v "$PWD":/out alpine tar czf /out/uploads.tgz -C /data .
+     ```
+   - die `.env`.
+2. **Neuer Server:** Repository klonen, die alte `.env` nach `.env` kopieren
+   und prüfen (`APP_BASE_URL`, `BIND_ADDR`, `ALLOWED_ORIGINS`, gültige
+   `JWT_SECRET` und `ENCRYPTION_KEY`). Dann:
+   ```bash
+   mkdir -p backups && sudo chown 1000:1000 backups
+   docker compose up -d --build
+   ```
+3. **Konto anlegen:** App öffnen und registrieren. Das erste Konto wird Admin,
+   danach ist die Registrierung geschlossen.
+4. **Neue Konto-ID** ermitteln:
+   ```bash
+   docker compose exec db psql -U vinylvault -d vinylvault -tAc "SELECT id FROM users"
+   ```
+5. **Fotos einspielen** und den Ordner auf die neue Konto-ID umbenennen:
+   ```bash
+   docker run --rm -v <Projekt>_uploads:/data -v "$PWD":/in alpine sh -c \
+     'tar xzf /in/uploads.tgz -C /data && mv /data/<alte Konto-ID> /data/<neue Konto-ID> && chown -R 1000:1000 /data'
+   ```
+6. **Sicherung einspielen:** Einstellungen → Sicherung → JSON-Datei wählen.
+   Die Vorschau nennt Fotos, deren Datei fehlt; die Wiederherstellung läuft
+   trotzdem. Dann „Wiederherstellen“.
+7. **Discogs neu verbinden:** Das Discogs-Token steht nicht in der Sicherung.
+   In den Einstellungen neu eintragen und die erste Abgleich-Vorschau
+   bestätigen; der automatische Abgleich startet erst danach.
 
 ## Discogs-Abgleich (aside)
 

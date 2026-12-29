@@ -106,6 +106,7 @@ func (a *App) handleAdminResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "user_not_found", "User not found")
 		return
 	}
+	_, _ = a.db.Exec(r.Context(), `DELETE FROM sessions WHERE user_id = $1`, targetID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

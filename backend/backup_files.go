@@ -626,6 +626,9 @@ func (a *App) handleRestorePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pb, err := parseBackup(body)
+	if err == nil {
+		err = sanitizePhotoRows(getUserID(r), "", pb.rows["item_photos"])
+	}
 	if err != nil {
 		writeErrorErr(w, http.StatusBadRequest, "restore_invalid", err)
 		return
@@ -652,6 +655,9 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pb, err := parseBackup(body)
+	if err == nil {
+		err = sanitizePhotoRows(uid, "", pb.rows["item_photos"])
+	}
 	if err != nil {
 		writeErrorErr(w, http.StatusBadRequest, "restore_invalid", err)
 		return
@@ -666,6 +672,11 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 	counts, err := a.restoreBackup(r.Context(), uid, pb)
 	if err != nil {
 		log.Printf("Wiederherstellung fehlgeschlagen (%s): %v", uid, err)
+		var ce *codedError
+		if errors.As(err, &ce) {
+			writeErrorMsg(w, http.StatusBadRequest, ce.m)
+			return
+		}
 		writeErrorMsg(w, http.StatusInternalServerError, newMsg("restore_failed", "Wiederherstellung fehlgeschlagen, es wurde nichts geändert: "+err.Error(), "detail", msgOf(err)))
 		return
 	}

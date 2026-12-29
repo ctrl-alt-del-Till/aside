@@ -124,29 +124,6 @@ func (a *App) buildDiscogsAuthHeader(da discogsAuth) string {
 	}
 }
 
-func discogsConditionString(cond string) string {
-	switch strings.ToUpper(strings.TrimSpace(cond)) {
-	case "M":
-		return "Mint (M)"
-	case "NM":
-		return "Near Mint (NM or M-)"
-	case "VG+":
-		return "Very Good Plus (VG+)"
-	case "VG":
-		return "Very Good (VG)"
-	case "G+":
-		return "Good Plus (G+)"
-	case "G":
-		return "Good (G)"
-	case "F":
-		return "Fair (F)"
-	case "P":
-		return "Poor (P)"
-	default:
-		return ""
-	}
-}
-
 func (a *App) verifyDiscogsPersonalToken(ctx context.Context, token string) (string, error) {
 	da := discogsAuth{Mode: "user_token", PersonalToken: token}
 	body, code, err := a.discogsRequest(ctx, http.MethodGet, "https://api.discogs.com/oauth/identity", da)

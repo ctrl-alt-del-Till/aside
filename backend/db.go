@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -385,12 +385,41 @@ CREATE TABLE IF NOT EXISTS discogs_match_decisions (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	PRIMARY KEY (user_id, instance_id)
 );
+
+-- Anmeldungen: ein Token gilt nur, solange seine Sitzung hier steht.
+CREATE TABLE IF NOT EXISTS sessions (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err
 	}
-	if adminEmail := strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))); adminEmail != "" {
-		_, _ = pool.Exec(ctx, `UPDATE users SET is_admin = TRUE WHERE LOWER(email) = $1`, adminEmail)
+	// Foto-Dateinamen: nur <user_id>/<id>.<jpg|png|webp> oder leer (siehe photo_files.go).
+	// Neue Zeilen prüft die Datenbank sofort. Bestehende Zeilen werden geprüft,
+	// wo möglich; ungültige alte Zeilen liefert der Server ohnehin nicht aus.
+	if _, err := pool.Exec(ctx, `DO $$ BEGIN
+		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'item_photos_filename_check') THEN
+			ALTER TABLE item_photos ADD CONSTRAINT item_photos_filename_check CHECK (
+				filename = '' OR filename ~ ('^' || user_id::text || '/' || id::text || '\.(jpg|png|webp)$')) NOT VALID;
+		END IF;
+	END $$`); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE item_photos VALIDATE CONSTRAINT item_photos_filename_check`); err != nil {
+		log.Printf("WARNUNG: Es gibt Foto-Zeilen mit ungültigem Dateinamen; sie werden nicht ausgeliefert: %v", err)
+	}
+	// Öffentliche Seiten und Verkauf gibt es nicht mehr: Freigaben abschalten.
+	if _, err := pool.Exec(ctx, `UPDATE users SET public_share_enabled = FALSE, public_for_sale_enabled = FALSE
+		WHERE public_share_enabled OR public_for_sale_enabled`); err != nil {
+		return err
+	}
+	// ADMIN_EMAIL vergibt keine Rechte mehr: Admin ist das erste Konto.
+	if os.Getenv("ADMIN_EMAIL") != "" {
+		log.Printf("Hinweis: ADMIN_EMAIL wird nicht mehr ausgewertet und kann aus .env entfernt werden.")
 	}
 	return nil
 }
