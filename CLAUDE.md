@@ -21,6 +21,9 @@ Die App läuft per Docker Compose in einem LXC auf Proxmox und ist nur über Tai
   neue Texte immer in beiden Sprachen. Zuerst für 390 px Breite gestalten, dann für größere Bildschirme.
 
 ## Prüfung vor jedem Push
+- `main` ist auf GitHub geschützt (Regelsatz „main schützen“, ohne Ausnahmen): Änderungen nur per
+  Pull Request, die Prüfungen `pruefung` und `e2e` müssen grün sein, kein Force-Push, kein Löschen.
+  Nie direkt auf `main` pushen, immer auf einem eigenen Branch arbeiten.
 - Den Hook nie umgehen (kein `--no-verify`). Schlägt er fehl, die Ursache beheben.
 - Einrichten mit `scripts/install-tools.sh`: Werkzeuge in festen Versionen, `core.hooksPath=.githooks`.
 - `.githooks/pre-push` prüft genau den gepushten Stand: Abbruch bei uncommitteten Änderungen, neuen
