@@ -210,6 +210,79 @@ Kommt vor Phase 3.
 - Die alten Knöpfe für Push und Zustandsabgleich danach entfernen. (Erledigt vor Phase 3: alte
   Discogs-Endpunkte und die Anmeldung per OAuth sind entfernt, Discogs nur noch per persönlichem Token.)
 
+### Umsetzung (entschieden 29.12.2026)
+In kleinen Pull Requests, in dieser Reihenfolge:
+- 3a: Warteschlange, Schreibmodi, „Senden starten“, Bewertung und Discogs-Ordner, Status je Platte,
+  Probelauf-Ansicht, Konfliktliste, Schreib-Endpunkte und Fehler im nachgebauten Discogs-Server.
+  Eingabefelder auf dem Handy mit mindestens 16 px Schrift.
+- 3b: Zustand (Platte, Hülle) und Notizen über die Feldzuordnung. Auswahlwerte müssen exakt einer
+  Option von Discogs entsprechen, sonst Fehler vor dem Senden.
+- 3c: Hinzufügen.
+- 3d: Entfernen.
+- 3e: Wantlist, als letzter PR.
+
+Schreibmodi:
+- `off`: wie vor Phase 3. Discogs-Felder bleiben gesperrt, es entsteht kein Eintrag in der
+  Warteschlange. Schon vorhandene Einträge bleiben liegen und werden nicht gesendet.
+- `dry-run`: Änderungen werden eingereiht. Der Hintergrundprozess liest den aktuellen Stand von Discogs
+  und zeigt in der App, was er senden würde. Er sendet nichts; ein Probelauf ist kein Fehlversuch.
+- `on`: Gesendet wird erst nach „Senden starten“ in der App, mit Liste dessen, was gesendet wird. Die
+  Bestätigung gilt je `epoch` und verfällt bei jedem Start mit `off` oder `dry-run`.
+- Werte und Notizen nur in der App zeigen, nie ins Server-Log schreiben.
+
+Warteschlange:
+- Eintrag in derselben Transaktion wie die lokale Änderung. Zusammenfassen nur im Status „wartet“. Ist
+  ein Eintrag schon in „sendet“ oder „unklar“, entsteht ein neuer. Eine Änderung während des Sendens
+  geht nie verloren und gilt nie als erledigt, bevor sie selbst gesendet ist.
+- Jeder wartende oder fehlerhafte Eintrag lässt sich einzeln verwerfen (auch aus dem Probelauf). Der
+  lokale Wert geht dann auf den Discogs-Stand zurück.
+- Vor jedem Schreiben den aktuellen Stand per `GET /users/{u}/collection/releases/{r}` lesen: aktueller
+  Ordner für den Pfad, Konflikterkennung, und nichts senden, wenn der Wert schon stimmt.
+- 404 heißt nicht automatisch erledigt oder gelöscht. Erst nachlesen, ob die `instance_id` wirklich
+  fehlt oder nur in einem anderen Ordner liegt.
+- Netzausfall, 5xx und 429 pausieren die ganze Warteschlange und zählen nicht als Fehlversuch des
+  Eintrags. 401 pausiert ebenfalls, mit Hinweis auf das Token.
+- `userLock` nur für jeweils einen Eintrag halten, nie während Wartezeiten. Der nächtliche Abgleich nutzt
+  `TryLock`, wartet kurz und holt sonst später nach.
+- Direkt vor dem Senden `epoch`, Modus und Status nochmals prüfen.
+- `discogsDo` wiederholt keine Schreibanfrage. Ein unklarer Ausgang führt nie zu einem zweiten
+  Hinzufügen.
+- Einträge entstehen nur durch Aktionen in der App. Abgleich, Neu einlesen, Verwerfen, Wiederherstellung,
+  Papierkorb und Migrationen erzeugen nie welche. Warteschlange und Konflikte stehen nicht in der
+  Sicherung.
+- „Alles verwerfen“ und jede Wiederherstellung erhöhen `users.discogs_write_epoch` und verwerfen alle
+  offenen Einträge. Gesendet wird nur, was zur aktuellen `epoch` gehört. „Neu einlesen“ ist gesperrt,
+  solange ungesendete Einträge bestehen.
+
+Konflikte:
+- Jeder Eintrag merkt sich den Discogs-Wert zum Zeitpunkt der Änderung. Weicht der aktuelle Wert bei
+  Discogs davon ab, gewinnt der lokale Wert; beide Werte werden protokolliert.
+- Konfliktliste in den Einstellungen mit dem Knopf „Wert von Discogs übernehmen“ (das ist eine neue
+  Änderung).
+- Der Abgleich überschreibt keine Felder mit offenem Eintrag. Ist ein Exemplar bei Discogs verschwunden,
+  während Einträge warten, werden diese als Konflikt verworfen.
+
+Hinzufügen (3c):
+- Neue Platten mit Release-ID werden automatisch eingereiht; „nur lokal“ ist beim Anlegen wählbar.
+- Vor dem Senden die bekannten `instance_id`s des Release merken. Nach unklarem Ausgang mehrmals mit
+  Abstand nachsehen (etwa nach 1, 5 und 15 Minuten), bevor erneut gesendet wird. Neue Exemplare über die
+  gemerkten `instance_id`s erkennen, die Uhrzeit nur als Hinweis nutzen. Mehrere neue Exemplare: nicht
+  raten, in der App vorlegen.
+- Änderungen an einem neuen Exemplar warten, bis das Hinzufügen erledigt ist.
+
+Entfernen (3d):
+- Verknüpfte Exemplare: „Abbrechen“ oder „Hier und bei Discogs löschen“ mit Rückfrage. Kein „nur hier
+  löschen“.
+- Das Exemplar kommt sofort in den Papierkorb. Zurückgeholt vor dem Senden: Eintrag verwerfen.
+  Zurückgeholt, nachdem bei Discogs gelöscht wurde: nur lokal, erneutes Hinzufügen nur auf Knopfdruck.
+- Stehen mehr als 5 Entfernungen offen oder wurden in 24 Stunden mehr als 5 gesendet, sperrt der Prozess
+  alle weiteren, bis sie in den Einstellungen mit Eintippen eines Wortes freigegeben sind. Kein Entfernen
+  über die Mehrfachbearbeitung, nie durch Abgleich, Neu einlesen, Verwerfen oder Wiederherstellung.
+
+Wantlist (3e):
+- Vorher klären, ob `notes` und `rating` in den Body oder in die Adresse gehören. Die Dokumentation
+  sagt es nicht.
+
 ### Neuaufbau vor dem ersten echten Schreiben
 Vor dem ersten echten Schreiben zu Discogs wird die Sammlung einmal per „Alles verwerfen“ neu
 aufgebaut. Reihenfolge:
