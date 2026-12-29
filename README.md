@@ -175,6 +175,47 @@ Without `TEST_DATABASE_URL` the database tests are skipped, unless
 - Sicherungen enthalten private Daten: `backups/` und `aside-*.json/csv`
   sind in `.gitignore` und `.dockerignore`.
 
+### Wiederherstellung auf einem neuen Server
+
+Nach einem Totalausfall hat das neu angelegte Konto eine neue Konto-ID. Die
+JSON-Sicherung lässt sich trotzdem einspielen: Die Dateinamen der Fotos
+(`<Konto-ID>/<Foto-ID>.jpg`) werden dabei auf die neue Konto-ID umgeschrieben.
+Die Fotodateien selbst stehen nicht in der Sicherung, sondern im Docker-Volume
+`uploads`.
+
+1. **Vom alten Server** (oder aus dem Proxmox-Backup) holen:
+   - die neueste `backups/<alte Konto-ID>/aside-sicherung-….json`,
+   - den Inhalt des Upload-Volumes, z. B. als Archiv:
+     ```bash
+     docker volume ls | grep uploads   # Name: <Projekt>_uploads
+     docker run --rm -v <Projekt>_uploads:/data -v "$PWD":/out alpine tar czf /out/uploads.tgz -C /data .
+     ```
+   - die `.env`.
+2. **Neuer Server:** Repository klonen, die alte `.env` nach `.env` kopieren
+   und prüfen (`APP_BASE_URL`, `BIND_ADDR`, `ALLOWED_ORIGINS`, gültige
+   `JWT_SECRET` und `ENCRYPTION_KEY`). Dann:
+   ```bash
+   mkdir -p backups && sudo chown 1000:1000 backups
+   docker compose up -d --build
+   ```
+3. **Konto anlegen:** App öffnen und registrieren. Das erste Konto wird Admin,
+   danach ist die Registrierung geschlossen.
+4. **Neue Konto-ID** ermitteln:
+   ```bash
+   docker compose exec db psql -U vinylvault -d vinylvault -tAc "SELECT id FROM users"
+   ```
+5. **Fotos einspielen** und den Ordner auf die neue Konto-ID umbenennen:
+   ```bash
+   docker run --rm -v <Projekt>_uploads:/data -v "$PWD":/in alpine sh -c \
+     'tar xzf /in/uploads.tgz -C /data && mv /data/<alte Konto-ID> /data/<neue Konto-ID> && chown -R 1000:1000 /data'
+   ```
+6. **Sicherung einspielen:** Einstellungen → Sicherung → JSON-Datei wählen.
+   Die Vorschau nennt Fotos, deren Datei fehlt; die Wiederherstellung läuft
+   trotzdem. Dann „Wiederherstellen“.
+7. **Discogs neu verbinden:** Das Discogs-Token steht nicht in der Sicherung.
+   In den Einstellungen neu eintragen und die erste Abgleich-Vorschau
+   bestätigen; der automatische Abgleich startet erst danach.
+
 ## Discogs-Abgleich (aside)
 
 - **Einstellungen → Discogs-Abgleich**: liest Sammlung, Ordner, Felder und

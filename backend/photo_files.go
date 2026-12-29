@@ -26,10 +26,20 @@ func validPhotoName(uid, photoID, name string) bool {
 	return m != nil && m[1] == strings.ToLower(uid) && m[2] == strings.ToLower(photoID)
 }
 
-// photoNameAllowed: wie validPhotoName, ein leerer Name (Upload läuft noch)
-// ist erlaubt, wird aber nie ausgeliefert.
-func photoNameAllowed(uid, photoID, name string) bool {
-	return name == "" || validPhotoName(uid, photoID, name)
+// adoptPhotoName übernimmt einen Dateinamen aus einer Sicherung oder dem
+// Papierkorb. Nach einer Neuinstallation hat das Konto eine neue ID: Passt
+// der Name zum Muster <beliebige uuid>/<eigene foto_id>.<jpg|png|webp>, wird
+// der Konto-Teil auf die eigene user_id umgeschrieben. Alle anderen Namen
+// sind ungültig.
+func adoptPhotoName(uid, photoID, name string) (string, bool) {
+	if name == "" {
+		return "", true
+	}
+	m := photoNameRe.FindStringSubmatch(name)
+	if m == nil || m[2] != strings.ToLower(photoID) {
+		return "", false
+	}
+	return strings.ToLower(uid) + "/" + m[2] + "." + m[3], true
 }
 
 // openPhotoFile öffnet eine Fotodatei innerhalb des Upload-Ordners.
@@ -94,9 +104,11 @@ func sanitizePhotoRows(uid, itemID string, rows []map[string]json.RawMessage) er
 				return errCode("photo_row_invalid", "Foto-Zeile mit ungültigem Dateinamen")
 			}
 		}
-		if !photoNameAllowed(uid, id, name) {
+		fixed, ok := adoptPhotoName(uid, id, name)
+		if !ok {
 			return errCode("photo_name_invalid", "Ungültiger Foto-Dateiname: "+name, "file", name)
 		}
+		r["filename"], _ = json.Marshal(fixed)
 		r["user_id"], _ = json.Marshal(uid)
 		if itemID != "" {
 			r["item_id"], _ = json.Marshal(itemID)

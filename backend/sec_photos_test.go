@@ -276,3 +276,85 @@ func countRows(t *testing.T, db dbConn, q string, args ...any) int {
 	}
 	return n
 }
+
+// Wiederherstellung nach Totalausfall: frische Installation, neues Konto mit
+// neuer ID. Fotos aus Sicherung und Papierkorb bekommen die neue Konto-ID im
+// Namen und sind danach abrufbar. Fehlende Dateien stehen nur in der Vorschau.
+func TestRestoreIntoFreshAccount(t *testing.T) {
+	pool := testDB(t)
+	app := newTestApp(t, pool)
+	ctx := context.Background()
+	old := seedUser(t, pool, 1, app.cfg.UploadsDir)
+	// Foto 1 hat eine Datei, Foto 2 nicht.
+	if err := os.WriteFile(filepath.Join(app.cfg.UploadsDir, old.photoNames[1]), []byte("jpg-papierkorb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tx, _ := pool.Begin(ctx)
+	if err := trashCollectionItem(ctx, tx, old.uid, old.itemIDs[1], newMsg("reason_manual", "test")); err != nil {
+		t.Fatal(err)
+	}
+	_ = tx.Commit(ctx)
+	bf, err := buildBackup(ctx, pool, old.uid, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := marshalBackup(bf)
+	photoID := strings.TrimSuffix(filepath.Base(old.photoNames[0]), ".jpg")
+	trashPhotoID := strings.TrimSuffix(filepath.Base(old.photoNames[1]), ".jpg")
+
+	// Neuer Server: leere Datenbank, neues Konto, Upload-Ordner umbenannt.
+	resetSchema(t, pool)
+	uid, err := app.createFirstUser(ctx, "neu@example.invalid", "neu", "x", "EUR", "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(app.cfg.UploadsDir, old.uid), filepath.Join(app.cfg.UploadsDir, uid)); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := restoreBody(app, uid, string(data), true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Vorschau: %d %s", rec.Code, rec.Body.String())
+	}
+	var prev RestorePreview
+	_ = json.Unmarshal(rec.Body.Bytes(), &prev)
+	if len(prev.MissingPhotos) != 1 || !strings.HasPrefix(prev.MissingPhotos[0], uid+"/") {
+		t.Errorf("fehlende Fotos in der Vorschau: %v", prev.MissingPhotos)
+	}
+	if rec := restoreBody(app, uid, string(data), false); rec.Code != http.StatusOK {
+		t.Fatalf("Wiederherstellung: %d %s", rec.Code, rec.Body.String())
+	}
+	if n := countRows(t, pool, `SELECT COUNT(*) FROM item_photos WHERE user_id = $1 AND filename LIKE $2`, uid, uid+"/%"); n != 2 {
+		t.Errorf("%d Foto-Zeilen mit neuer Konto-ID, erwartet 2", n)
+	}
+	if rec := servePhoto(app, uid, photoID); rec.Code != http.StatusOK || rec.Body.String() != "jpg" {
+		t.Errorf("Foto nach Wiederherstellung: %d %q", rec.Code, rec.Body.String())
+	}
+
+	// Papierkorb-Eintrag aus der Sicherung zurückholen.
+	var trashID string
+	_ = pool.QueryRow(ctx, `SELECT id::text FROM trash_items WHERE user_id = $1 AND item_id::text = $2`, uid, old.itemIDs[1]).Scan(&trashID)
+	req := httptest.NewRequest("POST", "/api/trash/"+trashID+"/restore", nil)
+	req.SetPathValue("id", trashID)
+	trec := httptest.NewRecorder()
+	app.handleRestoreTrash(trec, authed(req, uid))
+	if trec.Code != http.StatusOK {
+		t.Fatalf("Papierkorb: %d %s", trec.Code, trec.Body.String())
+	}
+	if rec := servePhoto(app, uid, trashPhotoID); rec.Code != http.StatusOK || rec.Body.String() != "jpg-papierkorb" {
+		t.Errorf("Foto aus dem Papierkorb: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// Fremde Konto-ID mit eigener Foto-ID wird übernommen, andere Muster nicht.
+func TestAdoptPhotoName(t *testing.T) {
+	uid, pid, other := newUUID(), newUUID(), newUUID()
+	if got, ok := adoptPhotoName(uid, pid, other+"/"+pid+".webp"); !ok || got != uid+"/"+pid+".webp" {
+		t.Errorf("Umschreiben: %q %v", got, ok)
+	}
+	for _, bad := range []string{other + "/" + newUUID() + ".jpg", "../" + pid + ".jpg", other + "/../" + pid + ".jpg", pid + ".jpg", other + "/" + pid + ".svg", "/" + other + "/" + pid + ".jpg"} {
+		if _, ok := adoptPhotoName(uid, pid, bad); ok {
+			t.Errorf("%q angenommen", bad)
+		}
+	}
+}
