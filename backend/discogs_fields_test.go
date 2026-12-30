@@ -531,3 +531,23 @@ func TestUnknownConditionRejected(t *testing.T) {
 		t.Fatalf("Altwert: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Land und Format mit Leerraum am Rand (wie von Discogs geliefert) sperren
+// das Speichern nicht; die Werte aus der Datenbank bleiben unverändert.
+func TestUpdateKeepsUntrimmedCountryAndFormat(t *testing.T) {
+	e, id := setupFields(t, discogsWriteOff)
+	if _, err := e.pool.Exec(context.Background(), `UPDATE collection_items SET format_details = 'Vinyl, LP - Red Translucent ', country = ' UK' WHERE id::text = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	// Die Oberfläche schickt gekürzte Werte.
+	e.mustUpdate(id, func(c *CollectionItem) {
+		c.FormatDetails, c.Country, c.ShelfLocation = strings.TrimSpace(c.FormatDetails), strings.TrimSpace(c.Country), "Regal 6"
+	})
+	if got := e.str(`SELECT format_details || '|' || country || '|' || shelf_location FROM collection_items WHERE id::text = $1`, id); got != "Vinyl, LP - Red Translucent | UK|Regal 6" {
+		t.Fatalf("gespeichert: %q", got)
+	}
+	// Eine echte Änderung bleibt gesperrt.
+	if rec := e.updateItem(id, func(c *CollectionItem) { c.FormatDetails = "Vinyl, LP - Blue" }); rec.Code != http.StatusConflict {
+		t.Fatalf("Format ändern: %d", rec.Code)
+	}
+}

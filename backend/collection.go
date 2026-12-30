@@ -652,6 +652,14 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Land und Format: beide Seiten gleich gekürzt vergleichen, unveränderte
+	// Werte aus der Datenbank behalten (Discogs liefert z. B. „Red Translucent “).
+	if strings.TrimSpace(req.Country) == strings.TrimSpace(curCountry) {
+		req.Country = curCountry
+	}
+	if strings.TrimSpace(req.FormatDetails) == strings.TrimSpace(curFormat) {
+		req.FormatDetails = curFormat
+	}
 	if curInstance != nil {
 		sameRelease := (curRelease == nil && req.DiscogsReleaseID == nil) ||
 			(curRelease != nil && req.DiscogsReleaseID != nil && *curRelease == *req.DiscogsReleaseID)
