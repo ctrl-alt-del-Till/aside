@@ -87,6 +87,8 @@ var expectedRoutes = map[string]routeExpect{
 	"POST /api/discogs/outbox/{entry}/cancel":             {accessAuth, true},
 	"POST /api/discogs/outbox/{entry}/retry":              {accessAuth, true},
 	"POST /api/discogs/outbox/{entry}/adopt":              {accessAuth, true},
+	"POST /api/discogs/outbox/release-removals":           {accessAuth, false},
+	"POST /api/collection/{id}/discogs-add":               {accessAuth, true},
 	"POST /api/discogs/conflicts/{conflict}/take-discogs": {accessAuth, true},
 	"POST /api/discogs/conflicts/{conflict}/dismiss":      {accessAuth, true},
 	"GET /api/discogs/sync/plan":                          {accessAuth, false},

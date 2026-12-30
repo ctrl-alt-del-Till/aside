@@ -608,11 +608,37 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 	}
 	switch kind {
 	case "collection_item":
-		_, err = tx.Exec(r.Context(), `
-			INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
-				$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(),
-					'discogs_local_only_since', CASE WHEN $1::jsonb->>'discogs_instance_id' IS NOT NULL THEN to_jsonb(NOW()) ELSE $1::jsonb->'discogs_local_only_since' END))`,
-			string(d.Item), uid)
+		// War das Exemplar zum Löschen bei Discogs eingereiht und noch nicht
+		// gesendet: Eintrag verwerfen, Exemplar bleibt verknüpft. Sonst (bei
+		// Discogs gelöscht oder dort verschwunden): nur lokal, erneutes
+		// Hinzufügen nur auf Knopfdruck.
+		var inst struct {
+			InstanceID *int64 `json:"discogs_instance_id"`
+		}
+		_ = json.Unmarshal(d.Item, &inst)
+		keepLink := false
+		if inst.InstanceID != nil {
+			keepLink, err = restoreRemoveState(r.Context(), tx, uid, *inst.InstanceID)
+			if errors.Is(err, errOutboxBusy) {
+				writeErrorErr(w, http.StatusConflict, "record_outbox_busy", err)
+				return
+			}
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+				return
+			}
+		}
+		if keepLink {
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
+					$1::jsonb || jsonb_build_object('user_id', $2::text, 'updated_at', NOW()))`, string(d.Item), uid)
+		} else {
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
+					$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(),
+						'discogs_local_only_since', CASE WHEN $1::jsonb->>'discogs_instance_id' IS NOT NULL THEN to_jsonb(NOW()) ELSE $1::jsonb->'discogs_local_only_since' END))`,
+				string(d.Item), uid)
+		}
 		if err == nil && len(d.Photos) > 0 {
 			ph, _ := json.Marshal(d.Photos)
 			_, err = tx.Exec(r.Context(), `INSERT INTO item_photos SELECT * FROM jsonb_populate_recordset(NULL::item_photos, $1::jsonb)`, string(ph))
@@ -669,18 +695,25 @@ func (a *App) handleSetDiscogsStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "status_invalid", "Status muss pending oder local sein")
 		return
 	}
-	// „Nur lokal“: ein noch nicht gesendetes Hinzufügen wird verworfen; läuft
-	// das Senden schon, erst den Ausgang klären.
-	if req.Status == "local" && addInFlight(r.Context(), a.db, uid, id) {
-		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
-		return
-	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// „Nur lokal“: ein noch nicht gesendetes Hinzufügen wird verworfen; läuft
+	// das Senden schon, erst den Ausgang klären (geprüft mit Sperre).
+	if req.Status == "local" {
+		busy, err := lockAddForItem(r.Context(), tx, uid, id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+		if busy {
+			writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+			return
+		}
+	}
 	tag, err := tx.Exec(r.Context(), q, id, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")

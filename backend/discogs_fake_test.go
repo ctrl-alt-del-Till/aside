@@ -66,6 +66,8 @@ type fakeDiscogs struct {
 	// ignoreEmpty: Fehlermodus „leerer Feldwert angenommen, aber ignoriert“.
 	// Standard wie das echte Discogs: ein leerer Wert leert das Feld.
 	ignoreEmpty bool
+	// afterFault: läuft nach einer eingespielten Fehlerantwort einer Schreibanfrage
+	afterFault func(f *fakeDiscogs)
 	// nextIID: instance_id für neu hinzugefügte Exemplare
 	nextIID int64
 	// addedIIDs: von POST …/releases/{r} angelegte instance_ids (in Reihenfolge)
@@ -396,6 +398,9 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	case "", "drop-after":
 	default:
+		if f.afterFault != nil {
+			f.afterFault(f) // unter der Sperre: Zustand ändern, als wäre inzwischen etwas passiert
+		}
 		f.mu.Unlock()
 		w.Header().Set("Retry-After", "0")
 		http.Error(w, `{"message":"fehler"}`, faultStatus(fault))
@@ -445,6 +450,22 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			status = http.StatusNoContent
+		}
+	}
+	if n == 1 && r.Method == http.MethodDelete && len(parts) == 5 && parts[1] == "releases" && parts[3] == "instances" {
+		// DELETE …/folders/{f}/releases/{r}/instances/{i}: Exemplar entfernen
+		folder, _ = strconv.ParseInt(parts[0], 10, 64)
+		rid, _ = strconv.ParseInt(parts[2], 10, 64)
+		iid, _ = strconv.ParseInt(parts[4], 10, 64)
+		status = http.StatusNotFound
+		for i := range f.instances {
+			in := f.instances[i]
+			if in.InstanceID == iid && in.ID == rid && int64(in.FolderID) == folder {
+				status = http.StatusNoContent
+				apply = func() {
+					f.instances = slices.DeleteFunc(f.instances, func(x dcInstance) bool { return x.InstanceID == iid })
+				}
+			}
 		}
 	}
 	var addedIID int64

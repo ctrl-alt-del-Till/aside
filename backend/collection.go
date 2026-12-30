@@ -947,10 +947,9 @@ func (a *App) handleLogSpin(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	id := r.PathValue("id")
-	// Exemplare mit instance_id existieren bei Discogs. Lokal löschen würde der
-	// nächste Abgleich rückgängig machen; Löschen bei Discogs kommt in Phase 3.
+	ctx := r.Context()
 	var linked bool
-	if err := a.db.QueryRow(r.Context(), `SELECT discogs_instance_id IS NOT NULL FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&linked); err != nil {
+	if err := a.db.QueryRow(ctx, `SELECT discogs_instance_id IS NOT NULL FROM collection_items WHERE id = $1 AND user_id = $2`, id, uid).Scan(&linked); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "record_not_found", "Record not found")
 			return
@@ -958,34 +957,63 @@ func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
-	if linked {
-		writeError(w, http.StatusConflict, "record_linked_no_delete", "Dieses Exemplar ist mit Discogs verknüpft. Löschen ist erst mit der Schreibfunktion möglich.")
+	// Verknüpfte Exemplare: nur „Hier und bei Discogs löschen“ (discogs=1), nie
+	// nur lokal, sonst legt der nächste Abgleich es wieder an.
+	if linked && !a.writeModeAllowsQueue() {
+		writeError(w, http.StatusConflict, "record_linked_no_delete", "Dieses Exemplar ist mit Discogs verknüpft. Löschen geht nur zusammen mit Discogs, wenn das Schreiben zu Discogs eingeschaltet ist.")
 		return
 	}
-	// Wartet die Platte auf das Hinzufügen zu Discogs: noch nicht gesendet heißt
-	// nichts senden; läuft das Senden schon, erst den Ausgang klären.
-	if addInFlight(r.Context(), a.db, uid, id) {
-		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+	if linked && r.URL.Query().Get("discogs") != "1" {
+		writeError(w, http.StatusConflict, "record_delete_discogs_confirm", "Verknüpfte Exemplare lassen sich nur hier und bei Discogs zugleich löschen.")
 		return
 	}
 	// Nicht endgültig löschen: 30 Tage in den Papierkorb (samt Foto-Zeilen).
-	tx, err := a.db.Begin(r.Context())
+	tx, err := a.db.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
-	defer tx.Rollback(r.Context())
-	if err := cancelPendingAdd(r.Context(), tx, uid, id, newMsg("outbox_item_deleted", "Exemplar lokal gelöscht, nichts gesendet")); err != nil {
+	defer tx.Rollback(ctx)
+	reason := newMsg("reason_manual_delete", "von Hand gelöscht")
+	if linked {
+		if err := enqueueRemove(ctx, tx, uid, id); err != nil {
+			switch {
+			case errors.Is(err, errOutboxBusy):
+				writeErrorErr(w, http.StatusConflict, "record_outbox_busy", err)
+			default:
+				writeOutboxErr(w, err)
+			}
+			return
+		}
+		reason = newMsg("reason_discogs_remove", "hier und bei Discogs gelöscht")
+	} else {
+		// Wartet die Platte auf das Hinzufügen: noch nicht gesendet (oder
+		// eindeutig abgelehnt) heißt verwerfen; läuft das Senden, erst den
+		// Ausgang klären. Geprüft mit Sperre auf den Einträgen.
+		busy, err := lockAddForItem(ctx, tx, uid, id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
+			return
+		}
+		if busy {
+			writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+			return
+		}
+		if err := cancelPendingAdd(ctx, tx, uid, id, newMsg("outbox_item_deleted", "Exemplar lokal gelöscht, nichts gesendet")); err != nil {
+			writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
+			return
+		}
+	}
+	if err := trashCollectionItem(ctx, tx, uid, id, reason); err != nil {
 		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
-	if err := trashCollectionItem(r.Context(), tx, uid, id, newMsg("reason_manual_delete", "von Hand gelöscht")); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return
 	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
-		return
+	if linked {
+		a.kickOutbox()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "trash": true})
 }

@@ -434,6 +434,11 @@ ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS known_instances JSONB;
 -- Doppeltes Antippen von „Speichern“ legt nur ein Exemplar an.
 ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS create_key TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_collection_items_create_key ON collection_items(user_id, create_key) WHERE create_key IS NOT NULL;
+-- Entfernen (Phase 3d): über der Schwelle erst nach Freigabe in den Einstellungen senden.
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS remove_released BOOLEAN NOT NULL DEFAULT FALSE;
+-- Kein vorausgewählter Zustand beim Hinzufügen: ohne Angabe bleibt er leer.
+ALTER TABLE collection_items ALTER COLUMN media_condition SET DEFAULT '';
+ALTER TABLE collection_items ALTER COLUMN sleeve_condition SET DEFAULT '';
 -- Konflikte: dasselbe Feld in der App und bei Discogs geändert, oder Exemplar bei Discogs verschwunden.
 CREATE TABLE IF NOT EXISTS discogs_conflicts (
 	id BIGSERIAL PRIMARY KEY,

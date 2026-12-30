@@ -157,6 +157,7 @@ var outboxKinds = map[string]outboxKind{
 	outboxKindSleeve: fieldKind("sleeve_condition", "sleeve", normalizeOptionalCondition),
 	outboxKindNotes:  fieldKind("notes", "notes", normalizeNotes),
 	outboxKindAdd:    {}, // eigener Ablauf: processAddOnce (discogs_add.go)
+	outboxKindRemove: {}, // eigener Ablauf: processRemoveOnce (discogs_remove.go)
 }
 
 // canonJSON vereinheitlicht JSON-Werte für Vergleiche (4 und 4.0 sind gleich).
@@ -749,6 +750,11 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 		return false
 	}
 	sending := mode == discogsWriteOn && confirmed != nil && *confirmed == epoch
+	// Schutz vor Massenlöschung: nicht freigegebene Entfernungen bleiben liegen.
+	removeBlocked := false
+	if sending {
+		removeBlocked = removalsBlocked(removeCounts(ctx, a.db, uid))
+	}
 
 	// Nächster Eintrag: fällige Nachprüfung, sonst der nächste wartende. Ohne
 	// Senden (Probelauf, nicht bestätigt) nur wartende ohne aktuelle Vorschau.
@@ -763,10 +769,11 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 		WHERE user_id = $1 AND epoch = $2 AND (
 			(state = 'verifying' AND next_check_at <= NOW())
 			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL)
-				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW()) AND NOT EXISTS (
+				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW())
+				AND (kind <> 'remove' OR remove_released OR NOT $4) AND NOT EXISTS (
 				SELECT 1 FROM discogs_outbox p WHERE p.user_id = o.user_id AND p.item_id = o.item_id AND p.kind = o.kind
 					AND p.epoch = o.epoch AND p.id < o.id AND p.state = 'verifying')))
-		ORDER BY id LIMIT 1`, uid, epoch, sending).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
+		ORDER BY id LIMIT 1`, uid, epoch, sending, removeBlocked).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
 	if err != nil {
 		return false
 	}
@@ -790,6 +797,9 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 
 	if e.Kind == outboxKindAdd {
 		return a.processAddOnce(ctx, sctx, uid, da, e, sending)
+	}
+	if e.Kind == outboxKindRemove {
+		return a.processRemoveOnce(ctx, sctx, uid, da, e, sending)
 	}
 	if e.State == outboxVerifying {
 		// Nur lesen, nie erneut senden.
@@ -1352,6 +1362,13 @@ func (a *App) handleOutboxStatus(w http.ResponseWriter, r *http.Request) {
 		// Fingerabdruck der wartenden Einträge (ID und Wert) für „Senden starten“
 		"confirm_fingerprint": fp,
 	}
+	// Schutz vor Massenlöschung: Stand für die Freigabe in den Einstellungen.
+	ro, rs := removeCounts(r.Context(), a.db, uid)
+	var unreleased int
+	_ = a.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+		WHERE o.user_id = $1 AND o.kind = 'remove' AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released`, uid).Scan(&unreleased)
+	resp["removals"] = map[string]any{"open": ro, "sent_24h": rs, "limit": removeLimit, "unreleased": unreleased,
+		"blocked": unreleased > 0 && removalsBlocked(ro, rs)}
 	writeJSON(w, http.StatusOK, resp)
 }
 
