@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -558,6 +559,9 @@ type planInput struct {
 	ConfirmPending bool
 	Playlists      int
 	Photos         int
+	// AddsInFlight: gesendetes Hinzufügen je Exemplar mit den vorher bekannten
+	// instance_ids. Ein neues Exemplar dieses Release wird damit verknüpft.
+	AddsInFlight map[string][]int64
 }
 
 func summarizeInstance(in dcInstance, fm resolvedFieldMap) instanceSummary {
@@ -651,6 +655,17 @@ func computePlan(in planInput) *syncPlan {
 			n.FolderID = cur.FolderID
 			p.WriteHeld++
 		}
+		// Neue Platte mit offenem Hinzufügen: Zustand, Notizen und Bewertung
+		// gehen erst danach als eigene Einträge zu Discogs; lokal behalten.
+		if l.OpenWrites[outboxKindAdd] {
+			if n.MediaCondition != cur.MediaCondition || n.SleeveCondition != cur.SleeveCondition || n.Notes != cur.Notes {
+				p.WriteHeld++
+			}
+			n.MediaCondition, n.SleeveCondition, n.Notes = cur.MediaCondition, cur.SleeveCondition, cur.Notes
+			if cur.Rating != nil && *cur.Rating > 0 {
+				n.Rating = cur.Rating
+			}
+		}
 		// Zustand und Notizen mit offenem Eintrag (auch „wird geprüft“) behalten.
 		for _, h := range []struct {
 			kind     string
@@ -705,6 +720,40 @@ func computePlan(in planInput) *syncPlan {
 			continue
 		}
 		pair(l, idx, newMsg("match_manual", "manuell zugeordnet"))
+	}
+
+	// 2b. Gesendetes Hinzufügen: genau ein neues Exemplar des Release, das vor
+	// dem Senden nicht bekannt war, wird verknüpft (kein zweites anlegen).
+	// Mehrere: nicht raten, nichts anlegen; die Warteschlange legt sie vor.
+	addItems := make([]string, 0, len(in.AddsInFlight))
+	for id := range in.AddsInFlight {
+		addItems = append(addItems, id)
+	}
+	sort.Strings(addItems)
+	for _, itemID := range addItems {
+		l := localByID[itemID]
+		if l == nil || pairedLocal[l.ID] || l.Owned.InstanceID != nil || l.Owned.ReleaseID == nil {
+			continue
+		}
+		known := in.AddsInFlight[itemID]
+		var cands []int
+		for i, x := range insts {
+			if !usedInst[i] && x.ID == *l.Owned.ReleaseID && !slices.Contains(known, x.InstanceID) {
+				cands = append(cands, i)
+			}
+		}
+		switch {
+		case len(cands) == 1:
+			pair(l, cands[0], newMsg("match_add_inflight", "neu zu Discogs hinzugefügt"))
+		case len(cands) > 1:
+			for _, i := range cands {
+				usedInst[i] = true
+			}
+			pairedLocal[l.ID] = true
+			p.WriteHeld += len(cands)
+		default:
+			pairedLocal[l.ID] = true // wartet weiter auf das Hinzufügen
+		}
 	}
 
 	// 3. Übrige nach Release gruppieren

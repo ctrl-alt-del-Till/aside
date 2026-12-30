@@ -1348,6 +1348,25 @@ export const de = {
   'record.conflict.keepMine': "Meinen Wert behalten",
   'record.conflict.takeCurrent': "Gespeicherten Wert übernehmen",
   'record.discogsRaw': "Bei Discogs: {v}. Eine Auswahl ersetzt diesen Wert.",
+  // Phase 3c: Hinzufügen
+  'outbox.kind.add': "Hinzufügen",
+  'outbox.addTo': "in Ordner {folder}",
+  'outbox.dry.check': "Probelauf: Ausgang unklar, wird nach dem Umschalten auf „on“ bei Discogs nachgesehen.",
+  'outbox.candidate': "Exemplar {id} · {folder} · angelegt {date}",
+  'outbox.adopt': "Zuordnen",
+  'outbox.adopted': "Exemplar zugeordnet.",
+  'dup.willAdd': "Wird zu Discogs hinzugefügt (Ordner „Uncategorized“).",
+  'dup.willAddDry': "Probelauf: Das Hinzufügen zu Discogs wird eingereiht, aber nicht gesendet.",
+  'srv.match_add_inflight': "neu zu Discogs hinzugefügt",
+  'srv.outbox_add_adopted': "von Hand zugeordnet",
+  'srv.outbox_add_ambiguous': "Mehrere neue Exemplare bei Discogs. Bitte das richtige auswählen.",
+  'srv.outbox_add_found': "Neues Exemplar bei Discogs gefunden und zugeordnet",
+  'srv.outbox_add_linked': "Exemplar ist bei Discogs vorhanden",
+  'srv.outbox_adopt_invalid': "Dieses Exemplar lässt sich hier nicht zuordnen.",
+  'srv.outbox_item_deleted': "Exemplar lokal gelöscht, nichts gesendet",
+  'srv.outbox_item_gone': "Exemplar gibt es lokal nicht mehr",
+  'srv.outbox_keep_local': "auf „nur lokal“ gestellt, nichts gesendet",
+  'srv.record_add_in_progress': "Dieses Exemplar wird gerade zu Discogs hinzugefügt. Bitte warten, bis der Ausgang feststeht.",
   // @@ENDE
 }
 

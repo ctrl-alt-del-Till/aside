@@ -669,13 +669,35 @@ func (a *App) handleSetDiscogsStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "status_invalid", "Status muss pending oder local sein")
 		return
 	}
-	tag, err := a.db.Exec(r.Context(), q, id, uid)
+	// „Nur lokal“: ein noch nicht gesendetes Hinzufügen wird verworfen; läuft
+	// das Senden schon, erst den Ausgang klären.
+	if req.Status == "local" && addInFlight(r.Context(), a.db, uid, id) {
+		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+		return
+	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	tag, err := tx.Exec(r.Context(), q, id, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
 	if tag.RowsAffected() == 0 {
 		writeError(w, http.StatusConflict, "record_not_found_or_linked", "Exemplar nicht gefunden oder bereits mit Discogs verknüpft")
+		return
+	}
+	if req.Status == "local" {
+		if err := cancelPendingAdd(r.Context(), tx, uid, id, newMsg("outbox_keep_local", "auf „nur lokal“ gestellt, nichts gesendet")); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": req.Status})

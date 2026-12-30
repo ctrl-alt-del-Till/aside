@@ -156,6 +156,7 @@ var outboxKinds = map[string]outboxKind{
 	outboxKindMedia:  fieldKind("media_condition", "media", normalizeOptionalCondition),
 	outboxKindSleeve: fieldKind("sleeve_condition", "sleeve", normalizeOptionalCondition),
 	outboxKindNotes:  fieldKind("notes", "notes", normalizeNotes),
+	outboxKindAdd:    {}, // eigener Ablauf: processAddOnce (discogs_add.go)
 }
 
 // canonJSON vereinheitlicht JSON-Werte für Vergleiche (4 und 4.0 sind gleich).
@@ -703,8 +704,9 @@ type outboxEntry struct {
 	Epoch        int64
 	Attempts     int
 	VerifyChecks int
-	FieldID      int    // Discogs-Feld (Zustand, Notizen)
-	Send         string // exakter Wert für Discogs, von prepareFieldValue gesetzt
+	FieldID      int     // Discogs-Feld (Zustand, Notizen)
+	Known        []int64 // Hinzufügen: vor dem Senden bekannte instance_ids des Release
+	Send         string  // exakter Wert für Discogs, von prepareFieldValue gesetzt
 	UpdatedAt    time.Time
 }
 
@@ -753,20 +755,26 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 	// Ein Feld, dessen früherer Eintrag noch nachgelesen wird, wartet.
 	var e outboxEntry
 	var item *string
+	var known []byte
 	err := a.db.QueryRow(ctx, `
-		SELECT id, item_id::text, kind, instance_id, release_id, label, value, base, state, epoch, attempts, verify_checks, COALESCE(field_id, 0), updated_at
+		SELECT id, item_id::text, kind, instance_id, release_id, label, value, base, state, epoch, attempts, verify_checks, COALESCE(field_id, 0),
+			known_instances, updated_at
 		FROM discogs_outbox o
 		WHERE user_id = $1 AND epoch = $2 AND (
 			(state = 'verifying' AND next_check_at <= NOW())
-			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL) AND NOT EXISTS (
+			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL)
+				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW()) AND NOT EXISTS (
 				SELECT 1 FROM discogs_outbox p WHERE p.user_id = o.user_id AND p.item_id = o.item_id AND p.kind = o.kind
 					AND p.epoch = o.epoch AND p.id < o.id AND p.state = 'verifying')))
-		ORDER BY id LIMIT 1`, uid, epoch, sending).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &e.UpdatedAt)
+		ORDER BY id LIMIT 1`, uid, epoch, sending).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
 	if err != nil {
 		return false
 	}
 	if item != nil {
 		e.ItemID = *item
+	}
+	if known != nil {
+		_ = json.Unmarshal(known, &e.Known)
 	}
 	spec, ok := outboxKinds[e.Kind]
 	if !ok {
@@ -780,6 +788,9 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 	}
 	sctx := withDiscogsLane(ctx, laneSync)
 
+	if e.Kind == outboxKindAdd {
+		return a.processAddOnce(ctx, sctx, uid, da, e, sending)
+	}
 	if e.State == outboxVerifying {
 		// Nur lesen, nie erneut senden.
 		return a.verifyOutbox(ctx, sctx, uid, da, e, spec)
@@ -1516,6 +1527,11 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "outbox_not_cancellable", "Dieser Eintrag lässt sich nicht mehr verwerfen.")
 		return
 	}
+	if kind == outboxKindAdd && state == outboxUnclear {
+		// Hinzufügen mit unklarem Ausgang: erst bei Discogs klären, sonst entsteht ein Duplikat.
+		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+		return
+	}
 	if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $2::jsonb, updated_at = NOW() WHERE id = $1`,
 		id, newMsg("outbox_cancelled_user", "von Hand verworfen").jsonOrNull()); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
@@ -1564,7 +1580,9 @@ func (a *App) handleOutboxRetry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "outbox_retry_superseded", "Für dieses Feld gibt es eine neuere Änderung. Der alte Eintrag wird nicht erneut gesendet.")
 		return
 	}
-	tag, err := a.db.Exec(r.Context(), `UPDATE discogs_outbox SET state = 'pending', dry_run = NULL, dry_run_at = NULL, verify_checks = 0, next_check_at = NULL, updated_at = NOW()
+	// Hinzufügen, das schon gesendet wurde: zuerst wieder bei Discogs nachsehen, nie blind erneut senden.
+	tag, err := a.db.Exec(r.Context(), `UPDATE discogs_outbox SET state = CASE WHEN kind = 'add' AND known_instances IS NOT NULL THEN 'unclear' ELSE 'pending' END,
+		dry_run = NULL, dry_run_at = NULL, verify_checks = 0, next_check_at = NULL, updated_at = NOW()
 		WHERE id = $1 AND user_id = $2 AND state = 'failed'`, id, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
