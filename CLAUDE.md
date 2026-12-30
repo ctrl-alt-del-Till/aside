@@ -300,6 +300,18 @@ Hinzufügen (3c):
   gemerkten `instance_id`s erkennen, die Uhrzeit nur als Hinweis nutzen. Mehrere neue Exemplare: nicht
   raten, in der App vorlegen.
 - Änderungen an einem neuen Exemplar warten, bis das Hinzufügen erledigt ist.
+- Umgesetzt (30.12.2026): Eingereiht wird beim Anlegen (Detailformular, CrateDig) und bei „In die
+  Sammlung übernehmen“, nur mit `dry-run` oder `on`. Ordner aus `discogs_folder_id`, nie 0, Standard 1.
+  Die vorher bekannten `instance_id`s stehen in `discogs_outbox.known_instances`. Unklarer Ausgang
+  (Netz, 5xx, Neustart, Antwort ohne `instance_id`): sofort, dann 1, 5 und 15 Minuten nach dem Senden
+  nachsehen; genau ein neues, lokal unverknüpftes Exemplar wird zugeordnet, mehrere werden gesperrt und
+  in den Einstellungen zur Auswahl vorgelegt („Zuordnen“), keines heißt erst danach erneut senden.
+  „Erneut versuchen“ und ein Abgleich sehen ebenfalls zuerst nach. Ein Abgleich, der das neue Exemplar
+  zuerst sieht, verknüpft es (bei mehreren legt er keines an) und lässt Zustand, Notizen und Bewertung
+  lokal. Erst wenn die `instance_id` feststeht, gehen diese als eigene Einträge hinaus. Doppeltes Antippen
+  von „Speichern“: ein Schlüssel je Speichern-Vorgang (`collection_items.create_key`) legt nur ein
+  Exemplar an. Löschen oder „nur lokal“ vor dem Senden verwirft den Eintrag; während Senden oder
+  unklarem Ausgang wird beides abgelehnt, bis der Ausgang feststeht.
 
 Entfernen (3d):
 - Verknüpfte Exemplare: „Abbrechen“ oder „Hier und bei Discogs löschen“ mit Rückfrage. Kein „nur hier
