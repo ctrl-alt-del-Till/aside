@@ -403,7 +403,15 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 		valUpdated = time.Now()
 	}
 
-	createdRow := a.db.QueryRow(r.Context(), `
+	// In einer Transaktion: Exemplar anlegen, Wantlist-Eintrag entfernen und
+	// (bei dry-run und on) das Hinzufügen zu Discogs einreihen, Ordner 1.
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	createdRow := tx.QueryRow(r.Context(), `
 		INSERT INTO collection_items (
 			user_id, media_type, artist, artist_sort, title, release_year, label,
 			catalog_number, matrix_runout, barcode, country,
@@ -414,7 +422,7 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 			purchase_price, purchase_currency, purchase_source,
 			estimated_value, value_low, value_median, value_high,
 			value_currency, value_source, value_updated_at,
-			folders, notes, community_have, community_want, original_year
+			folders, notes, community_have, community_want, original_year, discogs_pending_since
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11,
@@ -425,7 +433,7 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 			$27, $28, $29,
 			$30, $31, $32, $33,
 			$34, $35, $36,
-			$37, $38, $39, $40, $41
+			$37, $38, $39, $40, $41, CASE WHEN $22::bigint > 0 THEN NOW() END
 		)
 		RETURNING `+selectItemCols,
 		uid, normalizeMediaType(mediaType), want.Artist, artistSort, want.Title, want.ReleaseYear, want.Label,
@@ -444,8 +452,24 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
 		return
 	}
-
-	_, _ = a.db.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
+	queueAdd := want.DiscogsReleaseID != nil && *want.DiscogsReleaseID > 0 && a.writeModeAllowsQueue()
+	if queueAdd {
+		if err := enqueueAdd(r.Context(), tx, uid, createdItem.ID, *want.DiscogsReleaseID, 1, createdItem.Artist+" – "+createdItem.Title); err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+			return
+		}
+	}
+	if _, err := tx.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid); err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+		return
+	}
+	if queueAdd {
+		a.kickOutbox()
+	}
 	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusCreated, createdItem)
 }

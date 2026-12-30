@@ -77,6 +77,8 @@ Vor dem Merge, nachdem die Tests grün sind.
 - Exemplar löschen: `DELETE .../folders/{f}/releases/{r}/instances/{i}`
 - Felder auflisten: `GET /users/{u}/collection/fields`
 - Feld schreiben: `POST .../instances/{i}/fields/{field_id}` mit `value`. Bei Auswahlfeldern muss der Wert exakt einer Option entsprechen.
+  Am echten Konto bestätigt (30.12.2026): JSON-Body `{"value": …}` wird für Zustand Platte, Zustand Hülle
+  und Notizen übernommen; eine leere Notiz (`{"value": ""}`) leert das Feld. Nicht geprüft: Zustand leeren.
 - Neue Felder lassen sich nicht per API anlegen, nur auf der Discogs-Website.
 - Wantlist: `PUT`, `POST` und `DELETE /users/{u}/wants/{r}`, mit `notes` und `rating`
 - Angezeigte Discogs-Inhalte dürfen höchstens sechs Stunden veraltet sein.
@@ -219,8 +221,9 @@ In kleinen Pull Requests, in dieser Reihenfolge:
   Probelauf-Ansicht, Konfliktliste, Schreib-Endpunkte und Fehler im nachgebauten Discogs-Server.
   Eingabefelder auf dem Handy mit mindestens 16 px Schrift.
 - 3b: Zustand (Platte, Hülle) und Notizen über die Feldzuordnung. Auswahlwerte müssen exakt einer
-  Option von Discogs entsprechen, sonst Fehler vor dem Senden. Leere Notizen nimmt Discogs laut Forum
-  womöglich ebenfalls an, ohne sie umzusetzen; das Nachlesen muss das erkennen.
+  Option von Discogs entsprechen, sonst Fehler vor dem Senden. Leere Notizen übernimmt Discogs (am echten
+  Konto bestätigt); der nachgebaute Server bildet „angenommen, aber ignoriert“ nur noch als eigenen
+  Fehlermodus ab, das Nachlesen erkennt ihn weiterhin.
   Umgesetzt (30.12.2026): Bearbeitung in der Detailansicht nur mit `dry-run` oder `on` und zugeordnetem
   Feld, sonst gesperrt. Das Feld laut Feldzuordnung wird beim Einreihen gemerkt; solange Änderungen an
   Zustand oder Notizen offen sind, lässt sich die Zuordnung nicht ändern. Gesendet wird bei Auswahlfeldern
@@ -297,6 +300,18 @@ Hinzufügen (3c):
   gemerkten `instance_id`s erkennen, die Uhrzeit nur als Hinweis nutzen. Mehrere neue Exemplare: nicht
   raten, in der App vorlegen.
 - Änderungen an einem neuen Exemplar warten, bis das Hinzufügen erledigt ist.
+- Umgesetzt (30.12.2026): Eingereiht wird beim Anlegen (Detailformular, CrateDig) und bei „In die
+  Sammlung übernehmen“, nur mit `dry-run` oder `on`. Ordner aus `discogs_folder_id`, nie 0, Standard 1.
+  Die vorher bekannten `instance_id`s stehen in `discogs_outbox.known_instances`. Unklarer Ausgang
+  (Netz, 5xx, Neustart, Antwort ohne `instance_id`): sofort, dann 1, 5 und 15 Minuten nach dem Senden
+  nachsehen; genau ein neues, lokal unverknüpftes Exemplar wird zugeordnet, mehrere werden gesperrt und
+  in den Einstellungen zur Auswahl vorgelegt („Zuordnen“), keines heißt erst danach erneut senden.
+  „Erneut versuchen“ und ein Abgleich sehen ebenfalls zuerst nach. Ein Abgleich, der das neue Exemplar
+  zuerst sieht, verknüpft es (bei mehreren legt er keines an) und lässt Zustand, Notizen und Bewertung
+  lokal. Erst wenn die `instance_id` feststeht, gehen diese als eigene Einträge hinaus. Doppeltes Antippen
+  von „Speichern“: ein Schlüssel je Speichern-Vorgang (`collection_items.create_key`) legt nur ein
+  Exemplar an. Löschen oder „nur lokal“ vor dem Senden verwirft den Eintrag; während Senden oder
+  unklarem Ausgang wird beides abgelehnt, bis der Ausgang feststeht.
 
 Entfernen (3d):
 - Verknüpfte Exemplare: „Abbrechen“ oder „Hier und bei Discogs löschen“ mit Rückfrage. Kein „nur hier

@@ -658,10 +658,10 @@ export interface DiscogsEditBase {
   notes: string
 }
 
-export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes'
+export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes' | 'add'
 
 export interface OutboxDryRun {
-  outcome: 'send' | 'nothing' | 'gone'
+  outcome: 'send' | 'nothing' | 'gone' | 'check'
   method?: string
   path?: string
   body?: Record<string, unknown>

@@ -445,10 +445,34 @@ func (a *App) handleGetItem(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
-	var req CollectionItem
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// client_key: einmal je Speichern-Vorgang in der Oberfläche erzeugt. Doppeltes
+	// Antippen von „Speichern“ legt so nur ein Exemplar an; absichtlich zweimal
+	// dieselbe Pressung (neuer Vorgang, neuer Schlüssel) ergibt zwei.
+	var body struct {
+		CollectionItem
+		ClientKey string `json:"client_key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
+	}
+	req := body.CollectionItem
+	clientKey := strings.TrimSpace(body.ClientKey)
+	if len(clientKey) > 100 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
+		return
+	}
+	// Neue Platte mit Release-ID: zum Hinzufügen zu Discogs einreihen (nur bei
+	// dry-run und on), außer „nur lokal“. Ordner nie 0, Standard 1.
+	queueAdd := req.DiscogsReleaseID != nil && *req.DiscogsReleaseID > 0 && !req.DiscogsKeepLocal && a.writeModeAllowsQueue()
+	addFolder := 1
+	if queueAdd {
+		f, err := a.validateAddFolder(r.Context(), uid, req.DiscogsFolderID)
+		if err != nil {
+			writeErrorErr(w, http.StatusBadRequest, "discogs_folder_invalid", err)
+			return
+		}
+		addFolder = f
 	}
 	req.Artist = strings.TrimSpace(req.Artist)
 	req.ArtistSort = strings.TrimSpace(req.ArtistSort)
@@ -522,7 +546,17 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		valUpdatedAt = &now
 	}
 
-	row := a.db.QueryRow(r.Context(), `
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "record_save_failed", "Failed to save record")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var keyArg any
+	if clientKey != "" {
+		keyArg = clientKey
+	}
+	row := tx.QueryRow(r.Context(), `
 		INSERT INTO collection_items (
 			user_id, media_type, artist, artist_sort, title, release_year, label,
 			catalog_number, matrix_runout, barcode, country,
@@ -535,7 +569,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			value_currency, value_source, value_updated_at,
 			is_signed, signed_by, lock_value, folders, notes,
 			community_have, community_want, original_year, shelf_location,
-			discogs_pending_since, discogs_keep_local
+			discogs_pending_since, discogs_keep_local, create_key
 		) VALUES (
 			$1, $2, $3, $42, $4, $5, $6,
 			$7, $8, $9, $10,
@@ -548,8 +582,9 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			$34, $35, $36,
 			$37, $38, $39, $40, $41,
 			$43, $44, $45, $46,
-			CASE WHEN $21::bigint > 0 AND NOT $47 THEN NOW() END, $47
-		) RETURNING `+selectItemCols,
+			CASE WHEN $21::bigint > 0 AND NOT $47 THEN NOW() END, $47, $48
+		) ON CONFLICT (user_id, create_key) WHERE create_key IS NOT NULL DO NOTHING
+		RETURNING `+selectItemCols,
 		uid, req.MediaType, req.Artist, req.Title, req.ReleaseYear, req.Label,
 		req.CatalogNumber, req.MatrixRunout, req.Barcode, req.Country,
 		req.DiscCount, strings.TrimSpace(req.VinylSize), strings.TrimSpace(req.ReleaseFormat), strings.TrimSpace(req.RPM), req.FormatDetails,
@@ -560,14 +595,38 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,
 		req.ValueCurrency, req.ValueSource, valUpdatedAt,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON, req.Notes, req.ArtistSort,
-		req.CommunityHave, req.CommunityWant, req.OriginalYear, a.canonicalLocation(r.Context(), a.db, uid, req.ShelfLocation),
-		req.DiscogsKeepLocal,
+		req.CommunityHave, req.CommunityWant, req.OriginalYear, a.canonicalLocation(r.Context(), tx, uid, req.ShelfLocation),
+		req.DiscogsKeepLocal, keyArg,
 	)
 
 	item, err := scanCollectionRow(row)
+	if errors.Is(err, pgx.ErrNoRows) && clientKey != "" {
+		// Schon mit diesem Schlüssel angelegt (doppeltes Antippen): vorhandenes liefern.
+		_ = tx.Rollback(r.Context())
+		existing, err := scanCollectionRow(a.db.QueryRow(r.Context(), `SELECT `+selectItemCols+` FROM collection_items WHERE user_id = $1 AND create_key = $2`, uid, clientKey))
+		if err != nil {
+			writeErrorErr(w, http.StatusInternalServerError, "record_save_failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, existing)
+		return
+	}
 	if err != nil {
 		writeErrorErr(w, http.StatusInternalServerError, "record_save_failed", err)
 		return
+	}
+	if queueAdd {
+		if err := enqueueAdd(r.Context(), tx, uid, item.ID, *req.DiscogsReleaseID, addFolder, item.Artist+" – "+item.Title); err != nil {
+			writeErrorErr(w, http.StatusInternalServerError, "record_save_failed", err)
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeErrorErr(w, http.StatusInternalServerError, "record_save_failed", err)
+		return
+	}
+	if queueAdd {
+		a.kickOutbox()
 	}
 	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusCreated, item)
@@ -651,6 +710,14 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "condition_invalid", "Unbekannter Zustand")
 			return
 		}
+	}
+	// Land und Format: beide Seiten gleich gekürzt vergleichen, unveränderte
+	// Werte aus der Datenbank behalten (Discogs liefert z. B. „Red Translucent “).
+	if strings.TrimSpace(req.Country) == strings.TrimSpace(curCountry) {
+		req.Country = curCountry
+	}
+	if strings.TrimSpace(req.FormatDetails) == strings.TrimSpace(curFormat) {
+		req.FormatDetails = curFormat
 	}
 	if curInstance != nil {
 		sameRelease := (curRelease == nil && req.DiscogsReleaseID == nil) ||
@@ -895,6 +962,12 @@ func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "record_linked_no_delete", "Dieses Exemplar ist mit Discogs verknüpft. Löschen ist erst mit der Schreibfunktion möglich.")
 		return
 	}
+	// Wartet die Platte auf das Hinzufügen zu Discogs: noch nicht gesendet heißt
+	// nichts senden; läuft das Senden schon, erst den Ausgang klären.
+	if addInFlight(r.Context(), a.db, uid, id) {
+		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+		return
+	}
 	// Nicht endgültig löschen: 30 Tage in den Papierkorb (samt Foto-Zeilen).
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
@@ -902,6 +975,10 @@ func (a *App) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if err := cancelPendingAdd(r.Context(), tx, uid, id, newMsg("outbox_item_deleted", "Exemplar lokal gelöscht, nichts gesendet")); err != nil {
+		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
+		return
+	}
 	if err := trashCollectionItem(r.Context(), tx, uid, id, newMsg("reason_manual_delete", "von Hand gelöscht")); err != nil {
 		writeError(w, http.StatusInternalServerError, "record_delete_failed", "Failed to delete record")
 		return

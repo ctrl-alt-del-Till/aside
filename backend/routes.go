@@ -166,6 +166,7 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("POST /api/discogs/outbox/confirm", a.handleOutboxConfirm)
 	rt.auth("POST /api/discogs/outbox/{entry}/cancel", a.handleOutboxCancel)
 	rt.auth("POST /api/discogs/outbox/{entry}/retry", a.handleOutboxRetry)
+	rt.auth("POST /api/discogs/outbox/{entry}/adopt", a.handleOutboxAdopt)
 	rt.auth("POST /api/discogs/conflicts/{conflict}/take-discogs", a.handleConflictTakeDiscogs)
 	rt.auth("POST /api/discogs/conflicts/{conflict}/dismiss", a.handleConflictDismiss)
 	rt.auth("POST /api/trash/{id}/restore", a.handleRestoreTrash)

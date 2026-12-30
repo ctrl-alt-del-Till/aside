@@ -181,6 +181,9 @@ func buildPlan(ctx context.Context, db dbConn, uid, mode string, snap *discogsSn
 		if in.Decisions, err = loadDecisions(ctx, db, uid); err != nil {
 			return nil, err
 		}
+		if in.AddsInFlight, err = loadAddsInFlight(ctx, db, uid); err != nil {
+			return nil, err
+		}
 	}
 	return computePlan(in), nil
 }

@@ -429,6 +429,11 @@ ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS next_check_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_discogs_outbox_item ON discogs_outbox(item_id, kind);
 -- Zustand und Notizen (Phase 3b): Discogs-Feld laut Feldzuordnung zum Zeitpunkt der Änderung.
 ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS field_id INT;
+-- Hinzufügen (Phase 3c): vor dem Senden bekannte instance_ids des Release.
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS known_instances JSONB;
+-- Doppeltes Antippen von „Speichern“ legt nur ein Exemplar an.
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS create_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_collection_items_create_key ON collection_items(user_id, create_key) WHERE create_key IS NOT NULL;
 -- Konflikte: dasselbe Feld in der App und bei Discogs geändert, oder Exemplar bei Discogs verschwunden.
 CREATE TABLE IF NOT EXISTS discogs_conflicts (
 	id BIGSERIAL PRIMARY KEY,

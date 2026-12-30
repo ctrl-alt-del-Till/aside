@@ -63,7 +63,14 @@ type fakeDiscogs struct {
 	//              collection/releases/{r} sichtbar
 	applyMode       string
 	applyDelayReads int
-	delayed         []delayedWrite
+	// ignoreEmpty: Fehlermodus „leerer Feldwert angenommen, aber ignoriert“.
+	// Standard wie das echte Discogs: ein leerer Wert leert das Feld.
+	ignoreEmpty bool
+	// nextIID: instance_id für neu hinzugefügte Exemplare
+	nextIID int64
+	// addedIIDs: von POST …/releases/{r} angelegte instance_ids (in Reihenfolge)
+	addedIIDs []int64
+	delayed   []delayedWrite
 }
 
 type delayedWrite struct {
@@ -440,6 +447,26 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusNoContent
 		}
 	}
+	var addedIID int64
+	if n == 1 && r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "releases" {
+		// POST /users/{u}/collection/folders/{f}/releases/{r}: Exemplar hinzufügen
+		folder, _ = strconv.ParseInt(parts[0], 10, 64)
+		rid, _ = strconv.ParseInt(parts[2], 10, 64)
+		if folder <= 0 {
+			status = http.StatusUnprocessableEntity // Ordner 0 ist nicht erlaubt
+		} else {
+			if f.nextIID == 0 {
+				f.nextIID = 9000
+			}
+			f.nextIID++
+			addedIID = f.nextIID
+			f.addedIIDs = append(f.addedIIDs, addedIID)
+			status = http.StatusCreated
+			newInst := fakeInstance(addedIID, rid, "Band", fmt.Sprintf("Release %d", rid), time.Now(), "", "", "")
+			newInst.FolderID = int(folder)
+			apply = func() { f.instances = append(f.instances, newInst) }
+		}
+	}
 	if n == 1 && r.Method == http.MethodPost && len(parts) == 7 && parts[1] == "releases" && parts[3] == "instances" && parts[5] == "fields" {
 		// POST …/instances/{i}/fields/{f} mit value
 		folder, _ = strconv.ParseInt(parts[0], 10, 64)
@@ -465,11 +492,15 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 			}
 			idx := i
 			apply = func() {
-				// Leerer Wert: angenommen, aber ignoriert (wie rating 0).
+				in := &f.instances[idx]
 				if v == "" {
+					if f.ignoreEmpty {
+						return
+					}
+					// Leerer Wert leert das Feld (am echten Konto für Notizen festgestellt).
+					in.Notes = slices.DeleteFunc(in.Notes, func(n dcNote) bool { return n.FieldID == fid })
 					return
 				}
-				in := &f.instances[idx]
 				for j := range in.Notes {
 					if in.Notes[j].FieldID == fid {
 						in.Notes[j].Value = v
@@ -508,6 +539,10 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(status)
+	if addedIID > 0 {
+		_, _ = fmt.Fprintf(w, `{"instance_id": %d, "resource_url": "https://api.discogs.example/users/%s/collection/folders/%d/releases/%d/instances/%d"}`, addedIID, f.user, folder, rid, addedIID)
+		return
+	}
 	if status != http.StatusNoContent {
 		_, _ = w.Write([]byte(`{}`))
 	}
