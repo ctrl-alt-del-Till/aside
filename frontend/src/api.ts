@@ -434,7 +434,7 @@ export const api = {
     return request<{ confirmed: boolean; count: number }>('/api/discogs/outbox/confirm', { method: 'POST', body: JSON.stringify({ fingerprint }) })
   },
   outboxCancel(id: number) {
-    return request<{ cancelled: boolean }>(`/api/discogs/outbox/${id}/cancel`, { method: 'POST' })
+    return request<{ cancelled: boolean; restored?: boolean; trash_missing?: boolean }>(`/api/discogs/outbox/${id}/cancel`, { method: 'POST' })
   },
   outboxAdopt(id: number, instanceId: number) {
     return request<{ adopted: boolean }>(`/api/discogs/outbox/${id}/adopt`, { method: 'POST', body: JSON.stringify({ instance_id: instanceId }) })

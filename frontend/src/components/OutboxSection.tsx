@@ -144,7 +144,11 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
           busy={busy}
           onCancel={() => {
             if (!window.confirm(t('outbox.cancelConfirm'))) return
-            void act(() => api.outboxCancel(e.id), t('outbox.cancelled'))
+            void act(async () => {
+              const res = await api.outboxCancel(e.id)
+              // Verworfenes Löschen: Exemplar zurück aus dem Papierkorb, sonst Hinweis.
+              notify(res.restored ? t('outbox.removeCancelled') : res.trash_missing ? t('outbox.removeCancelledTrashMissing') : t('outbox.cancelled'))
+            })
           }}
           onRetry={() => void act(() => api.outboxRetry(e.id))}
           onAdopt={(iid) => void act(() => api.outboxAdopt(e.id, iid), t('outbox.adopted'))}

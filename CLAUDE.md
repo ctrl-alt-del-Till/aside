@@ -329,6 +329,12 @@ Entfernen (3d):
   „LÖSCHEN“ / „DELETE“ gilt für die gerade offenen Löschungen. Zurückgeholt vor dem Senden: Eintrag
   verworfen, Exemplar wieder verknüpft; während des Sendens abgelehnt; danach nur lokal. „Zu Discogs
   hinzufügen“ gibt es für jedes nicht verknüpfte Exemplar mit Release-ID.
+  Verwerfen eines Löschens holt das Exemplar in derselben Transaktion aus dem Papierkorb zurück
+  (verknüpft, mit allen lokalen Daten und Fotos; dieselbe Funktion wie das Zurückholen). Bei unklarem
+  Ausgang wird Verwerfen abgelehnt. Fehlt der Papierkorb-Eintrag, wird trotzdem verworfen, mit dem
+  Hinweis, dass der Abgleich das Exemplar neu anlegt. Steht dieselbe `instance_id` schon in der
+  Sammlung, wird das Zurückholen abgelehnt statt ein zweites Exemplar anzulegen. Lassen sich die
+  Entfernungen wegen eines Datenbankfehlers nicht zählen, wird keine gesendet.
 - Beim Hinzufügen ist kein Zustand vorausgewählt (alle Wege, auch der Server und die Spaltenvorgabe).
   Ohne Auswahl bleibt er leer und geht nicht zu Discogs.
 
