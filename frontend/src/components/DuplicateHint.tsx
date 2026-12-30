@@ -85,12 +85,16 @@ export function LocalSaveNotice({
 }) {
   return (
     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-      {writeMode !== 'on' && (
+      {writeMode === 'off' && (
         <div>
           {tn('dup.localOnly', { aside: <strong>{t('dup.onlyInAside')}</strong> })}
           {hasRelease && !keepLocal && ` ${t('dup.willWait')}`}
         </div>
       )}
+      {writeMode !== 'off' && hasRelease && !keepLocal && (
+        <div data-testid="add-to-discogs-notice">{writeMode === 'on' ? t('dup.willAdd') : t('dup.willAddDry')}</div>
+      )}
+      {writeMode !== 'off' && (!hasRelease || keepLocal) && <div>{tn('dup.localOnly', { aside: <strong>{t('dup.onlyInAside')}</strong> })}</div>}
       {hasRelease && (
         <label className="checkbox-row" style={{ fontSize: '0.8rem' }}>
           <input type="checkbox" checked={keepLocal} onChange={(e) => onKeepLocal(e.target.checked)} />
@@ -99,4 +103,12 @@ export function LocalSaveNotice({
       )}
     </div>
   )
+}
+
+// Schlüssel je Speichern-Vorgang: doppeltes Antippen legt nur ein Exemplar an.
+// crypto.randomUUID gibt es nur über HTTPS; im Heimnetz über http ein Ersatz.
+export function newClientKey(): string {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function' && globalThis.isSecureContext) return c.randomUUID()
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
 }

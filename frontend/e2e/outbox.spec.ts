@@ -187,3 +187,30 @@ test('Hülle mit Wert, den die App nicht kennt („Generic“), wird angezeigt',
     changeInBackground(`sleeve_condition = '${sleeve}', discogs_fields = ${raw ? `COALESCE(discogs_fields, '{}'::jsonb) || jsonb_build_object('2', '${raw}')` : `discogs_fields - '2'`}`)
   }
 })
+
+test('Hinzufügen im Probelauf: Hinweis, doppeltes Antippen ergibt ein Exemplar, Anfrage zum Hinzufügen', async ({ page }) => {
+  const count = () => psql(`SELECT COUNT(*) FROM collection_items WHERE user_id = ${me()} AND discogs_release_id = 100010`)
+  const before = Number(count())
+  try {
+    await page.goto('/')
+    await page.locator(nav('nav.scanAdd')).click()
+    await page.getByRole('button', { name: tx('add.tab.search') }).click()
+    await page.getByPlaceholder(tx('add.queryPlaceholder')).fill('#100010')
+    await page.getByPlaceholder(tx('add.queryPlaceholder')).press('Enter')
+    await page.getByRole('button', { name: /#100010/ }).click()
+    await expect(page.getByTestId('add-to-discogs-notice').first()).toHaveText(tx('dup.willAddDry'), { timeout: 20_000 })
+    await expectNoHorizontalScroll(page)
+    await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-hinzufuegen-discogs.png` })
+    await page.getByRole('button', { name: tx('add.addAnother') }).first().dblclick()
+    await expect.poll(() => count()).toBe(String(before + 1))
+    await page.waitForTimeout(1000)
+    expect(count()).toBe(String(before + 1))
+    expect(psql(`SELECT COUNT(*) FROM discogs_outbox WHERE kind = 'add' AND state = 'pending' AND user_id = ${me()}`)).toBe('1')
+    await expect
+      .poll(() => psql(`SELECT COALESCE(dry_run->>'path', '') FROM discogs_outbox WHERE kind = 'add' AND user_id = ${me()}`), { timeout: 30_000 })
+      .toMatch(/\/collection\/folders\/1\/releases\/100010$/)
+  } finally {
+    psql(`DELETE FROM discogs_outbox WHERE kind = 'add' AND user_id = ${me()};
+          DELETE FROM collection_items WHERE user_id = ${me()} AND create_key IS NOT NULL`)
+  }
+})

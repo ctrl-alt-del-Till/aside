@@ -6,7 +6,7 @@ import { fmtDateTime, t, tm, type MessageKey } from '../i18n'
 import { useDiscogsMeta } from '../discogsMeta'
 import { refreshOutboxItems } from '../outbox'
 import { Notice } from './DiscogsSyncSection'
-import { outboxValueText } from './DiscogsValues'
+import { folderText, outboxValueText } from './DiscogsValues'
 
 // Änderungen zu Discogs: Warteschlange, Probelauf, „Senden starten“ und Konflikte.
 
@@ -122,6 +122,7 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
             void act(() => api.outboxCancel(e.id), t('outbox.cancelled'))
           }}
           onRetry={() => void act(() => api.outboxRetry(e.id))}
+          onAdopt={(iid) => void act(() => api.outboxAdopt(e.id, iid), t('outbox.adopted'))}
         />
       ))}
 
@@ -184,6 +185,7 @@ function EntryRow({
   busy,
   onCancel,
   onRetry,
+  onAdopt,
 }: {
   e: OutboxEntry
   folders: Record<number, string>
@@ -191,9 +193,16 @@ function EntryRow({
   busy: boolean
   onCancel: () => void
   onRetry: () => void
+  onAdopt: (instanceId: number) => void
 }) {
   const dr = e.dry_run
-  const cancellable = e.state === 'pending' || e.state === 'unclear' || e.state === 'failed'
+  // Hinzufügen mit unklarem Ausgang lässt sich erst nach dem Nachsehen verwerfen.
+  const cancellable = e.state === 'pending' || e.state === 'failed' || (e.state === 'unclear' && e.kind !== 'add')
+  // Mehrere neue Exemplare bei Discogs: das richtige auswählen
+  const candidates =
+    e.state === 'failed' && e.error?.code === 'outbox_add_ambiguous'
+      ? ((e.error.params?.candidates as Array<{ instance_id: number; folder_id: number; date_added: string }>) || [])
+      : []
   return (
     <div
       data-testid="outbox-entry"
@@ -205,13 +214,34 @@ function EntryRow({
       </div>
       <div style={{ fontSize: '0.86rem' }}>{changeText(e, folders)}</div>
       {e.error && e.state === 'failed' && <Notice tone="error">{tm(e.error)}</Notice>}
-      {e.state === 'verifying' && e.next_check_at && <div style={muted}>{t('outbox.nextCheck', { date: fmtDateTime(e.next_check_at) })}</div>}
+      {(e.state === 'verifying' || (e.state === 'unclear' && e.kind === 'add')) && e.next_check_at && (
+        <div style={muted}>{t('outbox.nextCheck', { date: fmtDateTime(e.next_check_at) })}</div>
+      )}
+      {candidates.length > 0 && (
+        <div data-testid="add-candidates" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {candidates.map((c) => (
+            <div key={c.instance_id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.82rem' }}>
+              <span style={{ flex: '1 1 160px', minWidth: 0 }}>
+                {t('outbox.candidate', {
+                  id: String(c.instance_id),
+                  folder: folderText(c.folder_id, folders),
+                  date: c.date_added ? fmtDateTime(c.date_added) : '—',
+                })}
+              </span>
+              <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={() => onAdopt(c.instance_id)}>
+                {t('outbox.adopt')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {showDry && (
         <div style={muted}>
           {!dr && t('outbox.dry.pending')}
           {dr?.outcome === 'send' && t('outbox.dry.send')}
           {dr?.outcome === 'nothing' && t('outbox.dry.nothing')}
           {dr?.outcome === 'gone' && t('outbox.dry.gone')}
+          {dr?.outcome === 'check' && t('outbox.dry.check')}
           {dr?.conflict && (
             <div style={{ color: '#fcd34d' }}>{t('outbox.dry.conflict', { value: outboxValueText(e.kind, dr.discogs_value, folders) })}</div>
           )}
@@ -227,7 +257,7 @@ function EntryRow({
       )}
       {(cancellable || e.state === 'failed') && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {e.state === 'failed' && (
+          {e.state === 'failed' && candidates.length === 0 && (
             <button type="button" className="btn btn-sm btn-secondary" disabled={busy} onClick={onRetry}>
               {t('outbox.retry')}
             </button>

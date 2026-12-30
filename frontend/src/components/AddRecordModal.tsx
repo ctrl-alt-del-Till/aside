@@ -1,7 +1,7 @@
-import { FormEvent, useCallback, useState, useEffect } from 'react'
+import { FormEvent, useCallback, useRef, useState, useEffect } from 'react'
 import { ArrowLeft, Disc3, PenLine, Plus, ScanBarcode, Search, X } from 'lucide-react'
 import { api } from '../api'
-import { DuplicateHint, LocalSaveNotice, findOwnedCopies } from './DuplicateHint'
+import { DuplicateHint, LocalSaveNotice, findOwnedCopies, newClientKey } from './DuplicateHint'
 import { loadDiscogsMeta } from '../discogsMeta'
 import {
   CONDITIONS,
@@ -150,6 +150,8 @@ export function AddRecordModal({
     setSelectedFolders((prev) => (prev.includes(name) ? prev.filter((f) => f !== name) : [...prev, name]))
   }
   const [saving, setSaving] = useState(false)
+  // Ein Schlüssel je Speichern-Vorgang; nach erfolgreichem Speichern ein neuer.
+  const saveKey = useRef(newClientKey())
 
   const runSearch = useCallback(
     async (params: { barcode?: string; catno?: string; q?: string }) => {
@@ -265,6 +267,7 @@ export function AddRecordModal({
       notify(t('srv.artist_title_required'))
       return
     }
+    if (saving) return
     setSaving(true)
     try {
       const yr = parseInt(releaseYear, 10)
@@ -319,7 +322,9 @@ export function AddRecordModal({
         lock_value: lockValue,
         folders: selectedFolders,
         notes: notes.trim(),
+        client_key: saveKey.current,
       })
+      saveKey.current = newClientKey()
       onAdded(item)
       notify(t('add.added', { title: item.title, cond: `${item.media_condition}/${item.sleeve_condition}` }))
       if (andScanNext) {
