@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +43,9 @@ const (
 
 	outboxKindRating = "rating"
 	outboxKindFolder = "folder"
+	outboxKindMedia  = "media"  // Zustand Platte (Discogs-Feld laut Feldzuordnung)
+	outboxKindSleeve = "sleeve" // Zustand Hülle
+	outboxKindNotes  = "notes"  // Notizen
 
 	conflictBothChanged  = "both_changed"
 	conflictInstanceGone = "instance_gone"
@@ -70,16 +75,22 @@ var (
 	errNotLinked       = errCode("record_no_instance", "Dieses Exemplar ist nicht mit Discogs verknüpft.")
 	errFolderInvalid   = errCode("discogs_folder_invalid", "Unbekannter Discogs-Ordner")
 	errRatingInvalid   = errCode("discogs_rating_invalid", "Die Bewertung muss zwischen 0 und 5 liegen")
+	errFieldUnmapped   = errCode("discogs_field_unmapped", "Für dieses Feld ist kein Discogs-Feld zugeordnet. Bitte in den Einstellungen auswählen.")
+	errOptionInvalid   = errCode("discogs_option_invalid", "Dieser Zustand ist keine Auswahl des Discogs-Felds.")
 )
 
 // outboxKind beschreibt, wie eine Art von Änderung lokal gespeichert, bei
 // Discogs gelesen und gesendet wird.
 type outboxKind struct {
-	column  string               // Spalte in collection_items
-	cast    string               // SQL-Typ der Spalte
-	current func(dcInstance) any // aktueller Wert bei Discogs
+	column  string                            // Spalte in collection_items
+	cast    string                            // SQL-Typ der Spalte
+	current func(dcInstance, outboxEntry) any // aktueller Wert bei Discogs (vergleichbar mit value)
 	// request: Methode, Pfad und Inhalt der Schreibanfrage (Inhalt nil = ohne Body)
 	request func(user string, in dcInstance, e outboxEntry) (string, string, map[string]any)
+	// Nur Discogs-Felder (Zustand, Notizen): Rolle in der Feldzuordnung und
+	// Vereinheitlichung des Werts für Vergleiche.
+	role string
+	norm func(string) string
 }
 
 func jsonInt(v json.RawMessage) int {
@@ -108,9 +119,43 @@ func ratingRequest(user string, in dcInstance, e outboxEntry) (string, string, m
 	return instanceRequest("rating")(user, in, e)
 }
 
+// fieldRequest: POST …/instances/{i}/fields/{field_id} mit dem exakten Wert
+// für Discogs (bei Auswahlfeldern die Option, siehe prepareFieldValue).
+func fieldRequest(user string, in dcInstance, e outboxEntry) (string, string, map[string]any) {
+	return http.MethodPost,
+		fmt.Sprintf("/users/%s/collection/folders/%d/releases/%d/instances/%d/fields/%d", url.PathEscape(user), in.FolderID, e.ReleaseID, e.InstanceID, e.FieldID),
+		map[string]any{"value": e.Send}
+}
+
+// instanceFieldValue: Wert eines Discogs-Felds am Exemplar ("" = leer).
+func instanceFieldValue(in dcInstance, fieldID int) string {
+	for _, n := range in.Notes {
+		if n.FieldID == fieldID {
+			return n.Value
+		}
+	}
+	return ""
+}
+
+// normalizeNotes: Zeilenenden angleichen, Leerraum am Rand entfernen. So
+// werden Notizen lokal gespeichert und mit Discogs verglichen.
+func normalizeNotes(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.TrimSpace(s)
+}
+
+func fieldKind(column, role string, norm func(string) string) outboxKind {
+	return outboxKind{column: column, cast: "text", role: role, norm: norm, request: fieldRequest,
+		current: func(in dcInstance, e outboxEntry) any { return norm(instanceFieldValue(in, e.FieldID)) }}
+}
+
 var outboxKinds = map[string]outboxKind{
-	outboxKindRating: {column: "discogs_rating", cast: "int", current: func(in dcInstance) any { return in.Rating }, request: ratingRequest},
-	outboxKindFolder: {column: "discogs_folder_id", cast: "int", current: func(in dcInstance) any { return in.FolderID }, request: instanceRequest("folder_id")},
+	outboxKindRating: {column: "discogs_rating", cast: "int", current: func(in dcInstance, _ outboxEntry) any { return in.Rating }, request: ratingRequest},
+	outboxKindFolder: {column: "discogs_folder_id", cast: "int", current: func(in dcInstance, _ outboxEntry) any { return in.FolderID }, request: instanceRequest("folder_id")},
+	outboxKindMedia:  fieldKind("media_condition", "media", normalizeOptionalCondition),
+	outboxKindSleeve: fieldKind("sleeve_condition", "sleeve", normalizeOptionalCondition),
+	outboxKindNotes:  fieldKind("notes", "notes", normalizeNotes),
 }
 
 // canonJSON vereinheitlicht JSON-Werte für Vergleiche (4 und 4.0 sind gleich).
@@ -150,7 +195,11 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 	var inst, rel *int64
 	var cur []byte
 	var label string
-	err := tx.QueryRow(ctx, `SELECT discogs_instance_id, discogs_release_id, to_jsonb(`+spec.column+`), artist || ' – ' || title
+	col := spec.column
+	if spec.cast == "text" {
+		col = "COALESCE(" + col + ", '')"
+	}
+	err := tx.QueryRow(ctx, `SELECT discogs_instance_id, discogs_release_id, to_jsonb(`+col+`), artist || ' – ' || title
 		FROM collection_items WHERE id::text = $1 AND user_id = $2 FOR UPDATE`, itemID, uid).Scan(&inst, &rel, &cur, &label)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, errRecordNotFound
@@ -160,6 +209,20 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 	}
 	if inst == nil || rel == nil {
 		return false, errNotLinked
+	}
+	// Discogs-Felder: Wert vereinheitlichen und Feld laut Feldzuordnung bestimmen.
+	var fieldID any
+	if spec.norm != nil {
+		s, _ := value.(string)
+		value = spec.norm(s)
+		var c string
+		_ = json.Unmarshal(cur, &c)
+		cur, _ = json.Marshal(spec.norm(c))
+		fid, err := resolveOutboxField(ctx, tx, uid, spec, value.(string))
+		if err != nil {
+			return false, err
+		}
+		fieldID = fid
 	}
 	newV := canonAny(value)
 
@@ -172,9 +235,9 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 	}
 	insert := func(base []byte) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO discogs_outbox (user_id, item_id, kind, instance_id, release_id, label, value, base, epoch)
-			VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)`,
-			uid, itemID, kind, *inst, *rel, label, newV, nullableJSON(base), epoch)
+			INSERT INTO discogs_outbox (user_id, item_id, kind, instance_id, release_id, label, value, base, epoch, field_id)
+			VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)`,
+			uid, itemID, kind, *inst, *rel, label, newV, nullableJSON(base), epoch, fieldID)
 		return err
 	}
 
@@ -243,6 +306,108 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 		return false, err
 	}
 	return true, setLocal()
+}
+
+// loadFieldDefs: Felddefinitionen von Discogs (zuletzt gelesen) und die
+// Zuordnung von Zustand und Notizen, nie über feste IDs.
+func loadFieldDefs(ctx context.Context, db dbConn, uid string) (resolvedFieldMap, map[int]dcField, error) {
+	rows, err := db.Query(ctx, `SELECT field_id, name, field_type, options FROM discogs_fields WHERE user_id = $1 ORDER BY position, field_id`, uid)
+	if err != nil {
+		return resolvedFieldMap{}, nil, err
+	}
+	var list []dcField
+	defs := map[int]dcField{}
+	for rows.Next() {
+		var f dcField
+		var opts []byte
+		if err := rows.Scan(&f.ID, &f.Name, &f.Type, &opts); err != nil {
+			rows.Close()
+			return resolvedFieldMap{}, nil, err
+		}
+		_ = json.Unmarshal(opts, &f.Options)
+		list = append(list, f)
+		defs[f.ID] = f
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return resolvedFieldMap{}, nil, err
+	}
+	um, err := loadUserFieldMap(ctx, db, uid)
+	if err != nil {
+		return resolvedFieldMap{}, nil, err
+	}
+	return resolveFieldMap(list, um), defs, nil
+}
+
+// conditionOption: exakter Wert für Discogs zu einem Zustand ("VG+"). Bei
+// Auswahlfeldern muss genau eine Option passen, sonst wird nichts geraten.
+func conditionOption(f dcField, code string) (string, bool) {
+	if code == "" {
+		return "", true
+	}
+	if normalizeOptionalCondition(code) != code {
+		return "", false
+	}
+	if f.Type != "dropdown" {
+		return code, true
+	}
+	found := ""
+	n := 0
+	for _, o := range f.Options {
+		if normalizeOptionalCondition(o) == code {
+			found = o
+			n++
+		}
+	}
+	return found, n == 1
+}
+
+// resolveOutboxField: Discogs-Feld für Zustand oder Notizen laut
+// Feldzuordnung; ein Zustand muss genau einer Option entsprechen.
+func resolveOutboxField(ctx context.Context, db dbConn, uid string, spec outboxKind, value string) (int, error) {
+	fm, defs, err := loadFieldDefs(ctx, db, uid)
+	if err != nil {
+		return 0, err
+	}
+	id := fm.byRole(spec.role)
+	f, ok := defs[id]
+	if id == 0 || !ok {
+		return 0, errFieldUnmapped
+	}
+	if spec.role != "notes" {
+		if _, ok := conditionOption(f, value); !ok {
+			return 0, errOptionInvalid
+		}
+	}
+	return id, nil
+}
+
+// prepareFieldValue: direkt vor dem Senden den exakten Wert für Discogs
+// bestimmen. Fehlt das Feld oder passt keine Option, wird nicht gesendet.
+func prepareFieldValue(ctx context.Context, db dbConn, uid string, spec outboxKind, e *outboxEntry) *msg {
+	var v string
+	_ = json.Unmarshal(e.Value, &v)
+	_, defs, err := loadFieldDefs(ctx, db, uid)
+	if err != nil {
+		m := newMsg("outbox_field_missing", "Das Discogs-Feld gibt es nicht mehr. Bitte die Feldzuordnung prüfen.")
+		return &m
+	}
+	f, ok := defs[e.FieldID]
+	if e.FieldID == 0 || !ok {
+		m := newMsg("outbox_field_missing", "Das Discogs-Feld gibt es nicht mehr. Bitte die Feldzuordnung prüfen.")
+		return &m
+	}
+	if spec.role == "notes" {
+		e.Send = v
+		return nil
+	}
+	opt, ok := conditionOption(f, v)
+	if !ok {
+		m := newMsg("outbox_option_invalid", "Der Zustand ist keine Auswahl des Discogs-Felds", "value", v)
+		return &m
+	}
+	e.Send = opt
+	return nil
 }
 
 // setLocalValue schreibt einen JSON-Wert in die Spalte des Exemplars (nil = NULL).
@@ -538,6 +703,8 @@ type outboxEntry struct {
 	Epoch        int64
 	Attempts     int
 	VerifyChecks int
+	FieldID      int    // Discogs-Feld (Zustand, Notizen)
+	Send         string // exakter Wert für Discogs, von prepareFieldValue gesetzt
 	UpdatedAt    time.Time
 }
 
@@ -587,14 +754,14 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 	var e outboxEntry
 	var item *string
 	err := a.db.QueryRow(ctx, `
-		SELECT id, item_id::text, kind, instance_id, release_id, label, value, base, state, epoch, attempts, verify_checks, updated_at
+		SELECT id, item_id::text, kind, instance_id, release_id, label, value, base, state, epoch, attempts, verify_checks, COALESCE(field_id, 0), updated_at
 		FROM discogs_outbox o
 		WHERE user_id = $1 AND epoch = $2 AND (
 			(state = 'verifying' AND next_check_at <= NOW())
 			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL) AND NOT EXISTS (
 				SELECT 1 FROM discogs_outbox p WHERE p.user_id = o.user_id AND p.item_id = o.item_id AND p.kind = o.kind
 					AND p.epoch = o.epoch AND p.id < o.id AND p.state = 'verifying')))
-		ORDER BY id LIMIT 1`, uid, epoch, sending).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.UpdatedAt)
+		ORDER BY id LIMIT 1`, uid, epoch, sending).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &e.UpdatedAt)
 	if err != nil {
 		return false
 	}
@@ -632,7 +799,7 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 			a.outboxGone(ctx, uid, e)
 			return true
 		}
-		cur := spec.current(*inst)
+		cur := spec.current(*inst, e)
 		curJSON, _ := json.Marshal(cur)
 		info := dryRunInfo{DiscogsValue: cur}
 		if canonJSON(curJSON) == canonJSON(e.Value) {
@@ -645,6 +812,13 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 			a.alignRelease(ctx, uid, e, page)
 			rt.resume(uid)
 			return true
+		}
+		if spec.role != "" {
+			// Fehler vor dem Senden: Feld fehlt oder keine passende Option.
+			if m := prepareFieldValue(ctx, a.db, uid, spec, &e); m != nil {
+				a.failOutbox(ctx, uid, e, *m)
+				return true
+			}
 		}
 		info.Outcome = "send"
 		info.Method, info.Path, info.Body = spec.request(da.DiscogsUser, *inst, e)
@@ -730,7 +904,7 @@ func (a *App) verifyOutbox(ctx, sctx context.Context, uid string, da discogsAuth
 		a.outboxGone(ctx, uid, e)
 		return true
 	}
-	curJSON, _ := json.Marshal(spec.current(*inst))
+	curJSON, _ := json.Marshal(spec.current(*inst, e))
 	if canonJSON(curJSON) == canonJSON(e.Value) {
 		if tag, err := a.db.Exec(ctx, `UPDATE discogs_outbox SET state = 'done', last_error_msg = NULL, next_check_at = NULL, updated_at = NOW()
 			WHERE id = $1 AND state = 'verifying'`, e.ID); err != nil || tag.RowsAffected() == 0 {
@@ -755,10 +929,24 @@ func (a *App) verifyOutbox(ctx, sctx context.Context, uid string, da discogsAuth
 	return true
 }
 
-// alignRelease: Die Bewertung gilt bei Discogs je Release und Nutzer. Nach dem
+// alignRelease: Nach dem Schreiben den gelesenen Stand übernehmen. Die Bewertung gilt bei Discogs je Release und Nutzer. Nach dem
 // Schreiben werden alle anderen Exemplare desselben Release an den gelesenen
 // Stand angeglichen, sofern für sie kein eigener Eintrag offen ist.
 func (a *App) alignRelease(ctx context.Context, uid string, e outboxEntry, page []dcInstance) {
+	if e.FieldID != 0 {
+		// Zustand, Notizen: die gespeicherte Kopie der Discogs-Felder an den
+		// gelesenen Wert angleichen, damit der nächste Abgleich nichts ändert.
+		if in := findInstance(page, e.InstanceID); in != nil {
+			if _, err := a.db.Exec(ctx, `
+				UPDATE collection_items SET discogs_fields = CASE WHEN $4 = '' THEN COALESCE(discogs_fields, '{}'::jsonb) - $3
+					ELSE jsonb_set(COALESCE(discogs_fields, '{}'::jsonb), ARRAY[$3], to_jsonb($4::text)) END
+				WHERE user_id = $1 AND discogs_instance_id = $2`,
+				uid, e.InstanceID, strconv.Itoa(e.FieldID), instanceFieldValue(*in, e.FieldID)); err != nil {
+				log.Printf("Warteschlange zu Discogs: Angleichen nach Eintrag %d: %v", e.ID, err)
+			}
+		}
+		return
+	}
 	if e.Kind != outboxKindRating {
 		return
 	}
@@ -1020,6 +1208,10 @@ func writeOutboxErr(w http.ResponseWriter, err error) {
 		writeErrorErr(w, http.StatusNotFound, "record_not_found", err)
 	case errors.Is(err, errNotLinked):
 		writeErrorErr(w, http.StatusConflict, "record_no_instance", err)
+	case errors.Is(err, errFieldUnmapped):
+		writeErrorErr(w, http.StatusConflict, "discogs_field_unmapped", err)
+	case errors.Is(err, errOptionInvalid):
+		writeErrorErr(w, http.StatusBadRequest, "discogs_option_invalid", err)
 	default:
 		log.Printf("Warteschlange zu Discogs: Einreihen fehlgeschlagen: %v", err)
 		writeError(w, http.StatusInternalServerError, "outbox_enqueue_failed", "Änderung konnte nicht gespeichert werden")

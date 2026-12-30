@@ -573,15 +573,29 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, item)
 }
 
+// discogsEditBase: Zustand und Notizen beim Öffnen der Bearbeitung.
+type discogsEditBase struct {
+	Media  *string `json:"media_condition"`
+	Sleeve *string `json:"sleeve_condition"`
+	Notes  *string `json:"notes"`
+}
+
 func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	id := r.PathValue("id")
 
-	var req CollectionItem
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// discogs_base: Zustand und Notizen, wie sie beim Öffnen der Bearbeitung
+	// waren (nur verknüpfte Exemplare). So werden alte Werte aus einem offenen
+	// Fenster nie für eine Änderung gehalten.
+	var body struct {
+		CollectionItem
+		DiscogsBase *discogsEditBase `json:"discogs_base"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
+	req := body.CollectionItem
 	req.Artist = strings.TrimSpace(req.Artist)
 	req.ArtistSort = strings.TrimSpace(req.ArtistSort)
 	req.Title = strings.TrimSpace(req.Title)
@@ -601,15 +615,22 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	if req.DiscCount < 1 {
 		req.DiscCount = 1
 	}
+	rawMedia, rawSleeve := strings.TrimSpace(req.MediaCondition), strings.TrimSpace(req.SleeveCondition)
 	req.MediaCondition = normalizeOptionalCondition(req.MediaCondition)
 	req.SleeveCondition = normalizeOptionalCondition(req.SleeveCondition)
 	req.PurchaseCurrency = normalizeCurrency(req.PurchaseCurrency)
 	req.ValueCurrency = normalizeCurrency(req.ValueCurrency)
 
 	// Bei Exemplaren mit instance_id gehören Zustand, Notizen und Release-ID
-	// bis Phase 3 Discogs: Änderungen werden abgelehnt.
+	// Discogs. Zustand und Notizen gehen über die Warteschlange zu Discogs
+	// (nur mit DISCOGS_WRITE_MODE dry-run oder on), der Rest ist nur lesbar.
 	var curInstance, curRelease *int64
 	var curMedia, curSleeve, curNotes, curCountry, curFormat string
+	type discogsChange struct {
+		kind  string
+		value any
+	}
+	var discogsChanges []discogsChange
 	var curTracks []byte
 	if err := a.db.QueryRow(r.Context(), `
 		SELECT discogs_instance_id, discogs_release_id, media_condition, sleeve_condition, COALESCE(notes,''),
@@ -622,6 +643,14 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
 		return
+	}
+	// Unbekannter Zustand („Super“) wird nicht zu leer, sondern abgelehnt.
+	// Unverändert zurückgeschickte Altwerte bleiben erlaubt.
+	for _, c := range []struct{ raw, cur string }{{rawMedia, curMedia}, {rawSleeve, curSleeve}} {
+		if c.raw != "" && normalizeOptionalCondition(c.raw) == "" && c.raw != strings.TrimSpace(c.cur) {
+			writeError(w, http.StatusBadRequest, "condition_invalid", "Unbekannter Zustand")
+			return
+		}
 	}
 	if curInstance != nil {
 		sameRelease := (curRelease == nil && req.DiscogsReleaseID == nil) ||
@@ -638,13 +667,73 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		a1, _ := json.Marshal(oldTracks)
 		b1, _ := json.Marshal(reqTracks)
 		// Land, Format und Tracklist kommen bei verknüpften Exemplaren von Discogs (Phase 2b).
-		if req.MediaCondition != normalizeOptionalCondition(curMedia) || req.SleeveCondition != normalizeOptionalCondition(curSleeve) ||
-			req.Notes != curNotes || !sameRelease || req.Country != curCountry || req.FormatDetails != curFormat || string(a1) != string(b1) {
+		if !sameRelease || req.Country != curCountry || req.FormatDetails != curFormat || string(a1) != string(b1) {
 			writeError(w, http.StatusConflict, "discogs_locked", discogsLockedMessage)
 			return
 		}
-		// Unverändert übernehmen (auch nicht normalisierte Altwerte)
-		req.MediaCondition, req.SleeveCondition = curMedia, curSleeve
+		// Je Feld: unverändert gegenüber dem Ausgangswert heißt keine Änderung
+		// (aktueller Stand bleibt, auch wenn er inzwischen anders ist). Geändert
+		// und Ausgangswert = aktueller Stand: einreihen. Geändert, aber der Stand
+		// hat sich inzwischen geändert: 409, nichts speichern.
+		base := body.DiscogsBase
+		if base == nil {
+			base = &discogsEditBase{}
+		}
+		stale := false
+		var changed []string
+		current := map[string]string{}
+		for _, f := range []struct {
+			kind, key string
+			sent      *string
+			cur       string
+			base      *string
+			norm      func(string) string
+		}{
+			{outboxKindMedia, "media_condition", &req.MediaCondition, curMedia, base.Media, normalizeOptionalCondition},
+			{outboxKindSleeve, "sleeve_condition", &req.SleeveCondition, curSleeve, base.Sleeve, normalizeOptionalCondition},
+			{outboxKindNotes, "notes", &req.Notes, curNotes, base.Notes, normalizeNotes},
+		} {
+			sent, cur := f.norm(*f.sent), f.norm(f.cur)
+			switch {
+			case sent == cur || (f.base != nil && sent == f.norm(*f.base)):
+				*f.sent = f.cur // unverändert übernehmen (auch nicht normalisierte Altwerte)
+			case f.base == nil:
+				stale = true
+			case f.norm(*f.base) == cur:
+				*f.sent = sent
+				discogsChanges = append(discogsChanges, discogsChange{f.kind, sent})
+			default:
+				changed = append(changed, f.key)
+				current[f.key] = cur
+			}
+		}
+		if stale {
+			writeError(w, http.StatusConflict, "discogs_edit_stale", "Diese Fassung der App ist veraltet. Bitte die Seite neu laden und die Änderung wiederholen.")
+			return
+		}
+		if len(changed) > 0 {
+			writeErrorMsg(w, http.StatusConflict, newMsg("discogs_field_changed",
+				"Zustand oder Notizen wurden inzwischen geändert. Bitte wählen, welcher Wert gilt.", "fields", changed, "current", current))
+			return
+		}
+		if len(discogsChanges) > 0 && !a.writeModeAllowsQueue() {
+			writeError(w, http.StatusConflict, "discogs_locked", discogsLockedMessage)
+			return
+		}
+	}
+
+	// Lokale Änderung und Einträge in der Warteschlange in einer Transaktion.
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	for _, c := range discogsChanges {
+		if _, err := enqueueDiscogsChange(r.Context(), tx, uid, id, c.kind, c.value); err != nil {
+			writeOutboxErr(w, err)
+			return
+		}
 	}
 
 	if req.Genres == nil {
@@ -678,7 +767,7 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	foldersJSON, _ := json.Marshal(cleanedFolders)
 
-	row := a.db.QueryRow(r.Context(), `
+	row := tx.QueryRow(r.Context(), `
 		UPDATE collection_items SET
 			media_type = $1, artist = $2, artist_sort = $42, title = $3, release_year = $4, label = $5,
 			catalog_number = $6, matrix_runout = $7, barcode = $8, country = $9,
@@ -704,7 +793,7 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,
 		req.ValueCurrency, req.ValueSource,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON,
-		req.Notes, id, uid, strings.TrimSpace(req.ArtistSort), a.canonicalLocation(r.Context(), a.db, uid, req.ShelfLocation),
+		req.Notes, id, uid, strings.TrimSpace(req.ArtistSort), a.canonicalLocation(r.Context(), tx, uid, req.ShelfLocation),
 	)
 
 	item, err := scanCollectionRow(row)
@@ -715,6 +804,13 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
 		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
+		return
+	}
+	if len(discogsChanges) > 0 {
+		a.kickOutbox()
 	}
 	writeJSON(w, http.StatusOK, item)
 }

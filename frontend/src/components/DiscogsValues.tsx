@@ -21,7 +21,11 @@ export function folderText(v: unknown, folders: Record<number, string>): string 
 }
 
 export function outboxValueText(kind: OutboxKind, v: unknown, folders: Record<number, string>): string {
-  return kind === 'rating' ? ratingText(v) : folderText(v, folders)
+  if (kind === 'rating') return ratingText(v)
+  if (kind === 'folder') return folderText(v, folders)
+  // Zustand und Notizen: Text, leer als „—“
+  const s = typeof v === 'string' ? v : ''
+  return s === '' ? '—' : s
 }
 
 export function WriteStatePill({ state, compact = false }: { state: WriteState; compact?: boolean }) {

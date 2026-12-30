@@ -221,6 +221,20 @@ In kleinen Pull Requests, in dieser Reihenfolge:
 - 3b: Zustand (Platte, Hülle) und Notizen über die Feldzuordnung. Auswahlwerte müssen exakt einer
   Option von Discogs entsprechen, sonst Fehler vor dem Senden. Leere Notizen nimmt Discogs laut Forum
   womöglich ebenfalls an, ohne sie umzusetzen; das Nachlesen muss das erkennen.
+  Umgesetzt (30.12.2026): Bearbeitung in der Detailansicht nur mit `dry-run` oder `on` und zugeordnetem
+  Feld, sonst gesperrt. Das Feld laut Feldzuordnung wird beim Einreihen gemerkt; solange Änderungen an
+  Zustand oder Notizen offen sind, lässt sich die Zuordnung nicht ändern. Gesendet wird bei Auswahlfeldern
+  die eine Option, deren Kurzform passt („VG+“ → „Very Good Plus (VG+)“); keine oder mehrere passende
+  Optionen sind ein Fehler beim Speichern und nochmals vor dem Senden. Notizen werden mit angeglichenen
+  Zeilenenden und ohne Leerraum am Rand gespeichert und verglichen. Nach dem Schreiben wird die
+  gespeicherte Kopie der Discogs-Felder angeglichen, damit der nächste Abgleich nichts ändert.
+  Die Oberfläche schickt die Ausgangswerte beim Öffnen der Bearbeitung mit (`discogs_base`). Je Feld:
+  unverändert gegenüber dem Ausgangswert ist keine Änderung (aktueller Stand bleibt); geändert und
+  Ausgangswert = aktueller Stand wird eingereiht; hat sich der Stand inzwischen geändert, kommt 409
+  `discogs_field_changed` mit dem aktuellen Wert, nichts wird gespeichert, die App lässt wählen. Ohne
+  Ausgangswert (alte Fassung der App) wird ein abweichender Wert nie eingereiht. Unbekannte Zustände
+  ergeben 400. Werte von Discogs, die die App nicht als Zustand kennt („Generic“, „Not Graded“,
+  „No Cover“), werden in Detailansicht und Bearbeitung angezeigt; auswählbar macht sie ein späterer PR.
 - 3c: Hinzufügen.
 - 3d: Entfernen.
 - 3e: Wantlist, als letzter PR.

@@ -530,6 +530,15 @@ func (a *App) handleSetFieldMap(w http.ResponseWriter, r *http.Request) {
 			clean[role] = v
 		}
 	}
+	// Solange Änderungen an Zustand oder Notizen offen sind, bleibt die
+	// Zuordnung, damit Senden und Abgleich dasselbe Feld meinen.
+	var open int
+	_ = a.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+		WHERE o.user_id = $1 AND o.epoch = u.discogs_write_epoch AND o.kind IN ('media','sleeve','notes') AND o.state IN `+outboxOpenStates, uid).Scan(&open)
+	if open > 0 {
+		writeError(w, http.StatusConflict, "field_map_outbox_open", "Die Feldzuordnung lässt sich erst ändern, wenn keine Änderungen an Zustand oder Notizen mehr warten.")
+		return
+	}
 	if _, err := a.db.Exec(r.Context(), `UPDATE users SET discogs_field_map = $1::jsonb, updated_at = NOW() WHERE id = $2`, jsonText(clean), uid); err != nil {
 		writeError(w, http.StatusInternalServerError, "match_save_failed", "Zuordnung konnte nicht gespeichert werden")
 		return
@@ -634,7 +643,7 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 
 // discogsLockedMessage: Zustand, Notizen, Bewertung und Ordner von Exemplaren
 // mit instance_id gehören bis Phase 3 Discogs und sind nur lesbar.
-const discogsLockedMessage = "Zustand, Notizen, Land, Format und Tracklist dieses Exemplars kommen von Discogs und sind hier nur lesbar."
+const discogsLockedMessage = "Zustand, Notizen, Land, Format und Tracklist dieses Exemplars kommen von Discogs und sind hier nur lesbar. Zustand und Notizen lassen sich ändern, wenn das Schreiben zu Discogs eingeschaltet ist."
 
 // handleSetDiscogsStatus: nicht verknüpftes Exemplar auf „wartet auf Discogs“
 // (pending) oder dauerhaft „nur lokal“ (local) stellen.

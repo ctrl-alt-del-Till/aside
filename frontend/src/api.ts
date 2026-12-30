@@ -20,8 +20,7 @@ import type {
   ReleaseDetail,
   User,
   UserPhoto,
-  WantlistItem,
-} from './types'
+  WantlistItem, DiscogsEditBase } from './types'
 import { getLocale, t, tm } from './i18n'
 
 // Fehler vom Server: Text in der gewählten Sprache anhand des Codes,
@@ -189,7 +188,8 @@ export const api = {
       body: JSON.stringify(item),
     })
   },
-  updateItem(id: string, item: Partial<CollectionItem>) {
+  // discogs_base: Zustand und Notizen beim Öffnen der Bearbeitung (verknüpfte Exemplare)
+  updateItem(id: string, item: Partial<CollectionItem> & { discogs_base?: DiscogsEditBase }) {
     return request<CollectionItem>(`/api/collection/${id}`, {
       method: 'PUT',
       body: JSON.stringify(item),

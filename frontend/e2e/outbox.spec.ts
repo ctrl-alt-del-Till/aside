@@ -16,7 +16,8 @@ function psql(sql: string): string {
 
 function cleanup() {
   psql(`UPDATE discogs_outbox SET state = 'cancelled' WHERE state IN ('pending','unclear','failed');
-        UPDATE collection_items SET discogs_rating = 0, discogs_folder_id = 1 WHERE discogs_instance_id IS NOT NULL`)
+        UPDATE collection_items SET discogs_rating = 0, discogs_folder_id = 1, media_condition = 'VG+', notes = '', is_signed = FALSE
+        WHERE discogs_instance_id IS NOT NULL`)
 }
 
 async function expectNoHorizontalScroll(page: Page) {
@@ -77,4 +78,112 @@ test('Probelauf: Bewertung und Ordner einreihen, Anfrage zeigen, nichts senden, 
   await openRecord(page)
   await expect(page.locator('.modal-panel .rating-star[aria-pressed="true"]')).toHaveCount(0)
   await expect(page.locator('.modal-panel .write-pill')).toBeVisible() // Ordner wartet noch
+})
+
+test('Probelauf: Zustand und Notizen in der Detailansicht ändern, Anfrage an das Discogs-Feld zeigen', async ({ page }) => {
+  await openRecord(page)
+  const modal = page.locator('.modal-panel')
+  await modal.getByRole('button', { name: tx('common.edit') }).click()
+  await expect(modal.getByText(tx('record.toDiscogsDry')).first()).toBeVisible()
+  const media = modal.locator('.field').filter({ hasText: tx('field.media_condition') })
+  await media.getByRole('button', { name: 'VG', exact: true }).click()
+  await modal.getByPlaceholder(tx('record.notesPlaceholder')).fill('Neue Notiz\nzweite Zeile')
+  await expectNoHorizontalScroll(page)
+  await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-zustand-notizen.png` })
+  await modal.getByRole('button', { name: tx('common.save') }).click()
+  await expect(modal.locator('.write-pill')).toContainText(tx('record.writeState.pending'))
+  await expect(modal.getByText(tx('sync.cond.media', { v: 'VG' })).first()).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await page.goto('/')
+  await page.locator(nav('nav.settings')).click()
+  const section = page.getByTestId('outbox-section')
+  const entries = section.getByTestId('outbox-entry')
+  await expect(entries).toHaveCount(2)
+  await expect(entries.filter({ hasText: tx('outbox.dry.send') })).toHaveCount(2, { timeout: 30_000 })
+  const mediaEntry = entries.filter({ hasText: tx('outbox.kind.media') })
+  await mediaEntry.getByText(tx('outbox.request')).click()
+  await expect(mediaEntry.locator('code')).toContainText('/fields/1')
+  await expect(mediaEntry.locator('code')).toContainText('"value":"Very Good (VG)"')
+  const notesEntry = entries.filter({ hasText: tx('outbox.kind.notes') })
+  await notesEntry.getByText(tx('outbox.request')).click()
+  await expect(notesEntry.locator('code')).toContainText('/fields/3')
+  await expectNoHorizontalScroll(page)
+  await section.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-warteschlange-felder.png` })
+  expect(psql(`SELECT COUNT(*) FROM discogs_outbox WHERE state = 'pending' AND attempts = 0 AND sent_at IS NULL AND kind IN ('media','notes')
+               AND user_id = (SELECT id FROM users WHERE locale = '${test.info().project.name.endsWith('-en') ? 'en' : 'de'}')`)).toBe('2')
+})
+
+// Hintergrund: der Abgleich ändert das Exemplar, während das Bearbeitungsfenster offen ist.
+const me = () => `(SELECT id FROM users WHERE locale = '${test.info().project.name.endsWith('-en') ? 'en' : 'de'}')`
+function changeInBackground(sql: string) {
+  psql(`UPDATE collection_items SET ${sql}, updated_at = NOW() WHERE user_id = ${me()} AND title = '${TITLE}' AND discogs_instance_id IS NOT NULL`)
+}
+function item(col: string, id?: string): string {
+  const which = id ? `id = '${id}'` : `title = '${TITLE}' AND discogs_instance_id IS NOT NULL`
+  return psql(`SELECT ${col} FROM collection_items WHERE user_id = ${me()} AND ${which} ORDER BY id LIMIT 1`)
+}
+// ID des gespeicherten Exemplars („Album 15“ gibt es mehrfach)
+function savedID(page: Page): Promise<string> {
+  return page
+    .waitForRequest((r) => r.method() === 'PUT' && /\/api\/collection\/[0-9a-f-]+$/.test(r.url()))
+    .then((r) => r.url().split('/').pop() || '')
+}
+
+test('Offenes Fenster: Änderung im Hintergrund wird nicht mit alten Werten überschrieben', async ({ page }) => {
+  await openRecord(page)
+  const modal = page.locator('.modal-panel')
+  await modal.getByRole('button', { name: tx('common.edit') }).click()
+  changeInBackground(`notes = 'neu und wichtig', media_condition = 'G'`)
+  // Nur ein Feld ohne Bezug zu Discogs ändern
+  await modal.getByText(tx('record.signedByArtist')).click()
+  const saved = savedID(page)
+  await modal.getByRole('button', { name: tx('common.save') }).click()
+  const id = await saved
+  await expect.poll(() => item(`is_signed::text || '|' || media_condition || '|' || notes`, id)).toBe('true|G|neu und wichtig')
+  expect(psql(`SELECT COUNT(*) FROM discogs_outbox WHERE state = 'pending' AND user_id = ${me()}`)).toBe('0')
+})
+
+test('Offenes Fenster: Notiz geändert, inzwischen auch im Hintergrund – beide Werte zeigen, wählen lassen', async ({ page }) => {
+  await openRecord(page)
+  const modal = page.locator('.modal-panel')
+  await modal.getByRole('button', { name: tx('common.edit') }).click()
+  const notes = modal.getByPlaceholder(tx('record.notesPlaceholder'))
+  await notes.fill('meine Notiz')
+  changeInBackground(`notes = 'neu und wichtig'`)
+  const saved = savedID(page)
+  await modal.getByRole('button', { name: tx('common.save') }).click()
+  const id = await saved
+  const conflict = page.getByTestId('field-conflict-notes')
+  await expect(conflict).toContainText(tx('record.conflict.mine', { v: 'meine Notiz' }))
+  await expect(conflict).toContainText(tx('record.conflict.current', { v: 'neu und wichtig' }))
+  await expect(notes).toHaveValue('meine Notiz') // eingegebener Text bleibt
+  expect(item('notes', id)).toBe('neu und wichtig')
+  expect(psql(`SELECT COUNT(*) FROM discogs_outbox WHERE state = 'pending' AND user_id = ${me()}`)).toBe('0')
+  await expectNoHorizontalScroll(page)
+  await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-bearbeiten-konflikt.png` })
+
+  await conflict.getByRole('button', { name: tx('record.conflict.keepMine') }).click()
+  await expect(page.getByTestId('field-conflict')).toHaveCount(0)
+  await modal.getByRole('button', { name: tx('common.save') }).click()
+  await expect.poll(() => item('notes', id)).toBe('meine Notiz')
+  expect(psql(`SELECT kind || '|' || (value #>> '{}') || '|' || (base #>> '{}') FROM discogs_outbox WHERE state = 'pending' AND user_id = ${me()}`)).toBe(
+    'notes|meine Notiz|neu und wichtig',
+  )
+})
+
+test('Hülle mit Wert, den die App nicht kennt („Generic“), wird angezeigt', async ({ page }) => {
+  const before = item(`sleeve_condition || '|' || COALESCE(discogs_fields->>'2', '')`)
+  changeInBackground(`sleeve_condition = '', discogs_fields = COALESCE(discogs_fields, '{}'::jsonb) || '{"2": "Generic"}'`)
+  try {
+    await openRecord(page)
+    const modal = page.locator('.modal-panel')
+    await expect(modal.getByText(tx('sync.cond.sleeve', { v: 'Generic' })).first()).toBeVisible()
+    await modal.getByRole('button', { name: tx('common.edit') }).click()
+    await expect(page.getByTestId('raw-sleeve')).toContainText(tx('record.discogsRaw', { v: 'Generic' }))
+  } finally {
+    const [sleeve, raw] = before.split('|')
+    changeInBackground(`sleeve_condition = '${sleeve}', discogs_fields = ${raw ? `COALESCE(discogs_fields, '{}'::jsonb) || jsonb_build_object('2', '${raw}')` : `discogs_fields - '2'`}`)
+  }
 })

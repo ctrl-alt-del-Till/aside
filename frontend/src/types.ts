@@ -651,7 +651,14 @@ export interface LocationList {
 
 // Warteschlange zu Discogs (Phase 3)
 export type OutboxState = 'pending' | 'sending' | 'unclear' | 'verifying' | 'done' | 'failed' | 'cancelled'
-export type OutboxKind = 'rating' | 'folder'
+// Zustand und Notizen beim Öffnen der Bearbeitung (PUT /api/collection/{id})
+export interface DiscogsEditBase {
+  media_condition: string
+  sleeve_condition: string
+  notes: string
+}
+
+export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes'
 
 export interface OutboxDryRun {
   outcome: 'send' | 'nothing' | 'gone'
