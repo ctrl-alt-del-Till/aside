@@ -1392,5 +1392,8 @@ export const en: Record<MessageKey, string> = {
   'srv.record_delete_discogs_confirm': "Linked copies can only be deleted here and at Discogs together.",
   'srv.record_outbox_busy': "Something is being sent to Discogs for this copy. Please wait until the outcome is known.",
   'srv.remove_confirm_required': "Please type DELETE to release.",
+  'srv.trash_instance_exists': "This Discogs copy is already in the collection, for example because the sync created it again. No second copy is created.",
+  'outbox.removeCancelled': "Deletion discarded. The copy is back in the collection with all its data.",
+  'outbox.removeCancelledTrashMissing': "Deletion discarded. The copy was no longer in the bin; the next sync creates it again without the local data.",
   // @@ENDE
 }

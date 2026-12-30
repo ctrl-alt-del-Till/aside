@@ -89,14 +89,18 @@ func enqueueRemove(ctx context.Context, tx pgx.Tx, uid, itemID string) error {
 }
 
 // removeCounts: offene Entfernungen der aktuellen epoch und in 24 Stunden gesendete.
-func removeCounts(ctx context.Context, db dbConn, uid string) (open, sent int) {
-	_ = db.QueryRow(ctx, `
+// Ein Datenbankfehler wird gemeldet, nie als 0/0 („nicht gesperrt“).
+func removeCounts(ctx context.Context, db dbConn, uid string) (open, sent int, err error) {
+	err = db.QueryRow(ctx, `
 		SELECT (SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
 				WHERE o.user_id = $1 AND o.kind = 'remove' AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+`),
 			(SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND kind = 'remove' AND state = 'done' AND sent_at > NOW() - INTERVAL '24 hours')`,
 		uid).Scan(&open, &sent)
 	return
 }
+
+// countRemoves ist in Tests austauschbar (Datenbankfehler nachstellen).
+var countRemoves = removeCounts
 
 func removalsBlocked(open, sent int) bool { return open > removeLimit || sent >= removeLimit }
 

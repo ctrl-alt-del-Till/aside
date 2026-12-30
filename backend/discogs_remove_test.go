@@ -439,3 +439,148 @@ func TestNoDefaultCondition(t *testing.T) {
 		t.Fatalf("Zustand gesendet: %d Einträge", n)
 	}
 }
+
+func (e *syncEnv) cancelRemove() *httptest.ResponseRecorder {
+	e.t.Helper()
+	oid := e.str(`SELECT MAX(id)::text FROM discogs_outbox WHERE user_id = $1 AND kind = 'remove'`, e.uid)
+	return e.call(e.app.handleOutboxCancel, "POST", "/", "", "entry", oid)
+}
+
+// Verwerfen eines Löschens holt das Exemplar aus dem Papierkorb zurück:
+// verknüpft, mit Standort, Kaufdaten und Fotos. Danach ändert ein Abgleich
+// nichts, und es geht kein DELETE hinaus. Gilt für wartende und
+// fehlgeschlagene Löschungen.
+func TestCancelRemoveRestoresItem(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		e, id := setupFields(t, discogsWriteOn)
+		ctx := context.Background()
+		photo := "a1b2c3d4-0000-4000-8000-000000000001"
+		if _, err := e.pool.Exec(ctx, `UPDATE collection_items SET shelf_location = 'Keller / Regal 2', purchase_price = 12.50,
+			purchase_date = '2025-03-01', purchase_source = 'Flohmarkt' WHERE id::text = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.pool.Exec(ctx, `INSERT INTO item_photos (id, item_id, user_id, filename) VALUES ($1, $2, $3, $4)`,
+			photo, id, e.uid, e.uid+"/"+photo+".webp"); err != nil {
+			t.Fatal(err)
+		}
+		e.mustDeleteDiscogs(id)
+		if failed {
+			e.mustConfirm()
+			e.fake.set(func(f *fakeDiscogs) { f.writeFault, f.writeFaultCount = "422", 1 })
+			e.drainOutbox()
+			if e.removeState() != "failed" {
+				t.Fatalf("Ausgangslage fehlgeschlagen: %q", e.removeState())
+			}
+		}
+		rec := e.cancelRemove()
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"restored":true`) {
+			t.Fatalf("Verwerfen (failed=%v): %d %s", failed, rec.Code, rec.Body.String())
+		}
+		got := e.str(`SELECT shelf_location || '|' || purchase_price::text || '|' || purchase_date::text || '|' || purchase_source || '|' ||
+			COALESCE(discogs_instance_id::text, '') FROM collection_items WHERE id::text = $1`, id)
+		if got != "Keller / Regal 2|12.50|2025-03-01|Flohmarkt|11" {
+			t.Fatalf("lokale Daten nach dem Verwerfen: %q", got)
+		}
+		if e.count(`SELECT COUNT(*) FROM item_photos WHERE item_id::text = $1`, id) != 1 ||
+			e.count(`SELECT COUNT(*) FROM trash_items WHERE user_id = $1`, e.uid) != 0 ||
+			e.removeState() != "cancelled" || e.lastErrCode() != "outbox_cancelled_user" {
+			t.Fatalf("Foto, Papierkorb, Eintrag: %q %q", e.removeState(), e.lastErrCode())
+		}
+		if j := e.preview(syncModeSync); len(j.Plan.Creates) != 0 || len(j.Plan.Updates) != 0 || len(j.Plan.Deletes) != 0 {
+			t.Fatalf("Abgleich nach dem Verwerfen: %+v", j.Plan)
+		}
+		e.mustConfirm()
+		e.drainOutbox()
+		if want := map[bool]int{false: 0, true: 1}[failed]; e.deletes() != want || !e.fakeHas(obIID) {
+			t.Fatalf("DELETE nach dem Verwerfen: %v", e.fake.writeLines())
+		}
+		if e.count(`SELECT COUNT(*) FROM collection_items WHERE user_id = $1 AND discogs_instance_id = $2`, e.uid, obIID) != 1 {
+			t.Fatal("Exemplar doppelt")
+		}
+	}
+}
+
+// Unklarer Ausgang: Verwerfen wird abgelehnt, erst bei Discogs nachsehen.
+func TestCancelRemoveUnclearRefused(t *testing.T) {
+	e, id := setupFields(t, discogsWriteOn)
+	e.mustDeleteDiscogs(id)
+	e.mustConfirm()
+	e.fake.set(func(f *fakeDiscogs) { f.writeFault, f.writeFaultCount = "drop-before", 1 })
+	e.drainOutbox()
+	if e.removeState() != "unclear" {
+		t.Fatalf("Ausgangslage: %q", e.removeState())
+	}
+	if rec := e.cancelRemove(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "record_outbox_busy") {
+		t.Fatalf("Verwerfen bei unklarem Ausgang: %d %s", rec.Code, rec.Body.String())
+	}
+	if e.removeState() != "unclear" || e.count(`SELECT COUNT(*) FROM trash_items WHERE item_id::text = $1`, id) != 1 ||
+		e.count(`SELECT COUNT(*) FROM collection_items WHERE id::text = $1`, id) != 0 {
+		t.Fatalf("Zustand geändert: %q", e.removeState())
+	}
+	// Auch ohne Papierkorb-Eintrag nicht verwerfen.
+	if _, err := e.pool.Exec(context.Background(), `DELETE FROM trash_items WHERE user_id = $1`, e.uid); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.cancelRemove(); rec.Code != http.StatusConflict || e.removeState() != "unclear" {
+		t.Fatalf("Verwerfen bei unklarem Ausgang ohne Papierkorb: %d %s %q", rec.Code, rec.Body.String(), e.removeState())
+	}
+}
+
+// Papierkorb-Eintrag abgelaufen: trotzdem verwerfen, mit Hinweis; der Abgleich
+// legt das Exemplar neu an.
+func TestCancelRemoveTrashMissing(t *testing.T) {
+	e, id := setupFields(t, discogsWriteOn)
+	e.mustDeleteDiscogs(id)
+	if _, err := e.pool.Exec(context.Background(), `DELETE FROM trash_items WHERE user_id = $1`, e.uid); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.cancelRemove()
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"trash_missing":true`) || e.removeState() != "cancelled" {
+		t.Fatalf("Verwerfen ohne Papierkorb: %d %s %q", rec.Code, rec.Body.String(), e.removeState())
+	}
+	if j := e.preview(syncModeSync); len(j.Plan.Creates) != 1 {
+		t.Fatalf("Abgleich legt neu an: %+v", j.Plan)
+	}
+}
+
+// Zurückholen, wenn dieselbe instance_id schon in der Sammlung steht: abgelehnt
+// mit eigener Meldung, kein zweites Exemplar.
+func TestRestoreTrashInstanceExists(t *testing.T) {
+	e, id := setupFields(t, discogsWriteOn)
+	e.mustDeleteDiscogs(id)
+	// Wie vor dem Fix: Eintrag verworfen, Exemplar im Papierkorb, der Abgleich legt es neu an.
+	if _, err := e.pool.Exec(context.Background(), `UPDATE discogs_outbox SET state = 'cancelled' WHERE user_id = $1 AND kind = 'remove'`, e.uid); err != nil {
+		t.Fatal(err)
+	}
+	e.mustApply(e.preview(syncModeSync))
+	if rec := e.restoreTrash(id); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "trash_instance_exists") {
+		t.Fatalf("Zurückholen trotz vorhandenem Exemplar: %d %s", rec.Code, rec.Body.String())
+	}
+	if e.count(`SELECT COUNT(*) FROM collection_items WHERE user_id = $1`, e.uid) != 1 ||
+		e.count(`SELECT COUNT(*) FROM trash_items WHERE item_id::text = $1`, id) != 1 {
+		t.Fatal("zweites Exemplar angelegt oder Papierkorb geleert")
+	}
+}
+
+// Datenbankfehler beim Zählen der Entfernungen: keine Löschung senden, der
+// Status meldet einen Fehler statt „nicht gesperrt“.
+func TestRemoveCountErrorBlocks(t *testing.T) {
+	e, id := setupFields(t, discogsWriteOn)
+	e.mustDeleteDiscogs(id)
+	e.mustConfirm()
+	orig := countRemoves
+	countRemoves = func(context.Context, dbConn, string) (int, int, error) { return 0, 0, fmt.Errorf("verbindung weg") }
+	t.Cleanup(func() { countRemoves = orig })
+	e.drainOutbox()
+	if e.deletes() != 0 || e.removeState() != "pending" {
+		t.Fatalf("trotz Fehler gesendet: %v %q", e.fake.writeLines(), e.removeState())
+	}
+	if rec := e.call(e.app.handleOutboxStatus, "GET", "/", ""); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("Status bei Fehler: %d", rec.Code)
+	}
+	countRemoves = orig
+	e.drainOutbox()
+	if e.deletes() != 1 {
+		t.Fatalf("nach dem Fehler: %v", e.fake.writeLines())
+	}
+}

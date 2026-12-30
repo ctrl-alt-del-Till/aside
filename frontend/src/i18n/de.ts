@@ -1392,6 +1392,9 @@ export const de = {
   'srv.record_delete_discogs_confirm': "Verknüpfte Exemplare lassen sich nur hier und bei Discogs zugleich löschen.",
   'srv.record_outbox_busy': "Für dieses Exemplar wird gerade etwas zu Discogs gesendet. Bitte warten, bis der Ausgang feststeht.",
   'srv.remove_confirm_required': "Zum Freigeben bitte LÖSCHEN eintippen.",
+  'srv.trash_instance_exists': "Dieses Discogs-Exemplar ist schon in der Sammlung, etwa weil der Abgleich es neu angelegt hat. Es wird kein zweites angelegt.",
+  'outbox.removeCancelled': "Löschen verworfen. Das Exemplar ist mit allen Daten zurück in der Sammlung.",
+  'outbox.removeCancelledTrashMissing': "Löschen verworfen. Das Exemplar war nicht mehr im Papierkorb; der nächste Abgleich legt es ohne die lokalen Daten neu an.",
   // @@ENDE
 }
 
