@@ -77,6 +77,8 @@ Vor dem Merge, nachdem die Tests grün sind.
 - Exemplar löschen: `DELETE .../folders/{f}/releases/{r}/instances/{i}`
 - Felder auflisten: `GET /users/{u}/collection/fields`
 - Feld schreiben: `POST .../instances/{i}/fields/{field_id}` mit `value`. Bei Auswahlfeldern muss der Wert exakt einer Option entsprechen.
+  Am echten Konto bestätigt (30.12.2026): JSON-Body `{"value": …}` wird für Zustand Platte, Zustand Hülle
+  und Notizen übernommen; eine leere Notiz (`{"value": ""}`) leert das Feld. Nicht geprüft: Zustand leeren.
 - Neue Felder lassen sich nicht per API anlegen, nur auf der Discogs-Website.
 - Wantlist: `PUT`, `POST` und `DELETE /users/{u}/wants/{r}`, mit `notes` und `rating`
 - Angezeigte Discogs-Inhalte dürfen höchstens sechs Stunden veraltet sein.
@@ -219,8 +221,9 @@ In kleinen Pull Requests, in dieser Reihenfolge:
   Probelauf-Ansicht, Konfliktliste, Schreib-Endpunkte und Fehler im nachgebauten Discogs-Server.
   Eingabefelder auf dem Handy mit mindestens 16 px Schrift.
 - 3b: Zustand (Platte, Hülle) und Notizen über die Feldzuordnung. Auswahlwerte müssen exakt einer
-  Option von Discogs entsprechen, sonst Fehler vor dem Senden. Leere Notizen nimmt Discogs laut Forum
-  womöglich ebenfalls an, ohne sie umzusetzen; das Nachlesen muss das erkennen.
+  Option von Discogs entsprechen, sonst Fehler vor dem Senden. Leere Notizen übernimmt Discogs (am echten
+  Konto bestätigt); der nachgebaute Server bildet „angenommen, aber ignoriert“ nur noch als eigenen
+  Fehlermodus ab, das Nachlesen erkennt ihn weiterhin.
   Umgesetzt (30.12.2026): Bearbeitung in der Detailansicht nur mit `dry-run` oder `on` und zugeordnetem
   Feld, sonst gesperrt. Das Feld laut Feldzuordnung wird beim Einreihen gemerkt; solange Änderungen an
   Zustand oder Notizen offen sind, lässt sich die Zuordnung nicht ändern. Gesendet wird bei Auswahlfeldern

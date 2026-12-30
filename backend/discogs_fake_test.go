@@ -63,6 +63,9 @@ type fakeDiscogs struct {
 	//              collection/releases/{r} sichtbar
 	applyMode       string
 	applyDelayReads int
+	// ignoreEmpty: Fehlermodus „leerer Feldwert angenommen, aber ignoriert“.
+	// Standard wie das echte Discogs: ein leerer Wert leert das Feld.
+	ignoreEmpty bool
 	delayed         []delayedWrite
 }
 
@@ -465,11 +468,15 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 			}
 			idx := i
 			apply = func() {
-				// Leerer Wert: angenommen, aber ignoriert (wie rating 0).
+				in := &f.instances[idx]
 				if v == "" {
+					if f.ignoreEmpty {
+						return
+					}
+					// Leerer Wert leert das Feld (am echten Konto für Notizen festgestellt).
+					in.Notes = slices.DeleteFunc(in.Notes, func(n dcNote) bool { return n.FieldID == fid })
 					return
 				}
-				in := &f.instances[idx]
 				for j := range in.Notes {
 					if in.Notes[j].FieldID == fid {
 						in.Notes[j].Value = v

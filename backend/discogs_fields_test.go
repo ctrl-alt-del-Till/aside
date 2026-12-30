@@ -248,6 +248,7 @@ func TestOutboxFieldUnmapped(t *testing.T) {
 // Nachlesen erkennt das, ohne erneut zu senden.
 func TestOutboxEmptyValueAcceptedButIgnored(t *testing.T) {
 	e, id := setupFields(t, discogsWriteOn)
+	e.fake.set(func(f *fakeDiscogs) { f.ignoreEmpty = true })
 	e.mustConfirm()
 	e.mustUpdate(id, func(c *CollectionItem) { c.Notes = "   "; c.MediaCondition = "" })
 	if m, _, n := e.localFields(id); m != "" || n != "" {
@@ -549,5 +550,23 @@ func TestUpdateKeepsUntrimmedCountryAndFormat(t *testing.T) {
 	// Eine echte Änderung bleibt gesperrt.
 	if rec := e.updateItem(id, func(c *CollectionItem) { c.FormatDetails = "Vinyl, LP - Blue" }); rec.Code != http.StatusConflict {
 		t.Fatalf("Format ändern: %d", rec.Code)
+	}
+}
+
+// Leere Notiz: Discogs übernimmt sie (am echten Konto festgestellt), das Feld
+// ist danach leer und der Eintrag erledigt.
+func TestOutboxEmptyNotesClearField(t *testing.T) {
+	e, id := setupFields(t, discogsWriteOn)
+	e.mustConfirm()
+	e.mustUpdate(id, func(c *CollectionItem) { c.Notes = "" })
+	e.drainOutbox()
+	if got := e.fieldWrites(); strings.Join(got, "|") != "3=" {
+		t.Fatalf("gesendet: %q", got)
+	}
+	if e.states() != "done" || e.fakeField(3) != "" {
+		t.Fatalf("nach dem Senden: %s, Discogs %q", e.states(), e.fakeField(3))
+	}
+	if j := e.preview(syncModeSync); len(j.Plan.Updates) != 0 {
+		t.Fatalf("Abgleich danach: %+v", j.Plan.Updates)
 	}
 }
