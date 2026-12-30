@@ -1,8 +1,9 @@
 import { ChangeEvent, CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Archive, Download, FileJson, FileSpreadsheet, RotateCcw, Share2 } from 'lucide-react'
+import { AlertTriangle, Archive, Download, FileJson, FileSpreadsheet, RotateCcw, Share2, Trash2 } from 'lucide-react'
 import { api, saveFile } from '../api'
 import type { BackupFileInfo, BackupStatus, CsvSeparator, RestorePreview } from '../types'
 import { fmtDateTime, fmtNumber, hasKey, t, tm, tp, type MessageKey } from '../i18n'
+import { Collapsible } from './Collapsible'
 
 // Export, automatische Sicherungen und Wiederherstellung.
 // Alles bleibt lokal; es wird nichts an Discogs gesendet.
@@ -20,6 +21,41 @@ function canShareFile(file: File) {
     return false
   }
 }
+
+// Ein Eintrag der Liste: tägliche Sicherung (CSV und JSON desselben Tages)
+// oder eine Sicherung vor einer Änderung.
+interface BackupGroup {
+  key: string
+  kind: BackupFileInfo['kind']
+  reason: string
+  createdAt: string
+  size: number
+  files: BackupFileInfo[]
+}
+
+const dailyName = /^aside-(\d{4}-\d{2}-\d{2})\.(csv|json)$/
+
+export function groupBackups(files: BackupFileInfo[]): BackupGroup[] {
+  const groups = new Map<string, BackupGroup>()
+  for (const f of files) {
+    const m = f.kind === 'daily' ? dailyName.exec(f.name) : null
+    const key = m ? 'daily:' + m[1] : f.name
+    let g = groups.get(key)
+    if (!g) {
+      g = { key, kind: f.kind, reason: f.reason || (f.kind === 'daily' ? 'daily' : ''), createdAt: f.created_at, size: 0, files: [] }
+      groups.set(key, g)
+    }
+    g.files.push(f)
+    g.size += f.size
+    if (f.created_at > g.createdAt) g.createdAt = f.created_at
+  }
+  const out = [...groups.values()]
+  for (const g of out) g.files.sort((a, b) => a.format.localeCompare(b.format)) // CSV vor JSON
+  return out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.key < b.key ? 1 : -1))
+}
+
+const reasonLabel = (reason: string) =>
+  hasKey(`backup.reason.${reason}`) ? t(`backup.reason.${reason}` as MessageKey) : t('backup.beforeChange')
 
 const SEPARATORS: CsvSeparator[] = ['semicolon', 'comma', 'tab']
 const tableLabel = (table: string, fallback: string) => (hasKey(`backup.table.${table}`) ? t(`backup.table.${table}` as MessageKey) : fallback)
@@ -55,6 +91,28 @@ export function BackupSection() {
   const [restoreError, setRestoreError] = useState('')
   const [restoreDone, setRestoreDone] = useState<string>('')
   const fileInput = useRef<HTMLInputElement>(null)
+
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const groups = groupBackups(files)
+  const jsonCount = files.filter((f) => f.format === 'json').length
+
+  async function removeGroup(g: BackupGroup, label: string) {
+    const date = fmtDateTime(g.createdAt)
+    const question = g.kind === 'daily' ? t('backup.deleteConfirmDaily', { label, date }) : t('backup.deleteConfirm', { label, date })
+    if (!window.confirm(question)) return
+    setDeleteError('')
+    setDeleting(g.key)
+    try {
+      // Tägliche Sicherung: der Server löscht CSV und JSON des Tages zusammen.
+      await api.deleteBackupFile(g.files[0].name)
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : t('backup.err.delete'))
+    } finally {
+      setDeleting(null)
+      reload()
+    }
+  }
 
   const reload = useCallback(() => {
     api.backupStatus().then(setStatus).catch(() => setStatus(null))
@@ -186,7 +244,7 @@ export function BackupSection() {
         </div>
         {status && (
           <div style={mutedText}>
-            {t('backup.schedule', { schedule: tm(status.schedule), days: status.retention_days, keep: status.keep_min_daily })}
+            {t('backup.schedule', { schedule: tm(status.schedule), days: status.retention_days, keep: status.keep_min_daily, before: status.keep_before })}
             {status.next_run_at ? ` ${t('backup.next', { date: fmtDateTime(status.next_run_at) })}` : ''}
           </div>
         )}
@@ -240,34 +298,61 @@ export function BackupSection() {
         )}
       </div>
 
-      {/* Liste der Sicherungen */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('backup.files')}</div>
-        {files.length === 0 && <div style={mutedText}>{t('backup.noFiles')}</div>}
-        {files.map((f) => (
-          <div key={f.name} style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: '0.84rem', wordBreak: 'break-all' }}>{f.name}</div>
+      {/* Liste der Sicherungen: eingeklappt, Kopfzeile mit Anzahl und Gesamtgröße */}
+      <Collapsible
+        testId="backup-files"
+        title={t('backup.files')}
+        meta={t('backup.filesMeta', { n: groups.length, size: formatSize(groups.reduce((sum, g) => sum + g.size, 0)) })}
+      >
+        {groups.length === 0 && <div style={mutedText}>{t('backup.noFiles')}</div>}
+        {groups.map((g) => {
+          const label = reasonLabel(g.reason)
+          const isLastJson = jsonCount > 0 && g.files.filter((f) => f.format === 'json').length === jsonCount
+          return (
+            <div key={g.key} data-testid="backup-entry" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>{label}</div>
                 <div style={{ ...mutedText, fontSize: '0.76rem' }}>
-                  {f.kind === 'pre-restore' ? `${t('backup.beforeChange')} · ` : ''}
-                  {fmtDateTime(f.created_at)} · {formatSize(f.size)}
+                  {fmtDateTime(g.createdAt)} · {formatSize(g.size)}
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ minHeight: 36 }}
-                disabled={loadingKey !== null}
-                onClick={() => prepare('file:' + f.name, () => api.backupFile(f.name))}
-              >
-                {loadingKey === 'file:' + f.name ? t('common.loading') : t('backup.download')}
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {g.files.map((f) => (
+                  <button
+                    key={f.name}
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ minHeight: 36 }}
+                    disabled={loadingKey !== null}
+                    aria-label={t('backup.downloadFormat', { format: f.format.toUpperCase() })}
+                    onClick={() => prepare('file:' + f.name, () => api.backupFile(f.name))}
+                  >
+                    <Download size={14} /> {loadingKey === 'file:' + f.name ? t('common.loading') : f.format.toUpperCase()}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ minHeight: 36, marginLeft: 'auto' }}
+                  disabled={deleting !== null || isLastJson}
+                  title={isLastJson ? t('backup.lastJsonHint') : undefined}
+                  onClick={() => void removeGroup(g, label)}
+                >
+                  <Trash2 size={14} /> {t('backup.delete')}
+                </button>
+              </div>
+              {isLastJson && <div style={{ ...mutedText, fontSize: '0.76rem' }}>{t('backup.lastJsonHint')}</div>}
+              {g.files.map((f) => renderPrepared('file:' + f.name))}
             </div>
-            {renderPrepared('file:' + f.name)}
+          )
+        })}
+        {deleteError && (
+          <div style={errorBox} role="alert">
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>{deleteError}</span>
           </div>
-        ))}
-      </div>
+        )}
+      </Collapsible>
 
       {/* Wiederherstellung */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

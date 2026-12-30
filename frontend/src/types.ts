@@ -466,12 +466,15 @@ export interface BackupStatus {
   next_run_at?: string
   retention_days: number
   keep_min_daily: number
+  keep_before: number
   schedule: ServerMsg
 }
 
 export interface BackupFileInfo {
   name: string
   kind: 'daily' | 'pre-restore'
+  // Anlass: daily, abgleich, wiederherstellung, neueinlesen, verwerfen
+  reason: string
   format: 'csv' | 'json'
   size: number
   created_at: string

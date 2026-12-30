@@ -268,68 +268,9 @@ export function SettingsView({
     }
   }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 680 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <h2 style={{ fontSize: '1.35rem', fontWeight: 700 }}>{t('nav.settings')}</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>{user.email}</p>
-            {user.email_verified ? (
-              <span className="pl-badge pl-pos" style={{ fontSize: '0.7rem' }}>{t('settings.verified')}</span>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ padding: '2px 8px', fontSize: '0.72rem' }}
-                disabled={resendingVerify}
-                onClick={handleResendVerify}
-              >
-                {resendingVerify ? t('settings.sending') : t('settings.verifyEmail')}
-              </button>
-            )}
-          </div>
-        </div>
-        <button
-          className="btn btn-secondary btn-sm"
-          onClick={async () => {
-            await api.logout()
-            onLoggedOut()
-          }}
-        >
-          <LogOut size={16} /> {t('settings.signOut')}
-        </button>
-      </div>
-
-      {/* Ohne HTTPS (z. B. http://<IP>:8092 im Heimnetz): Hinweis */}
-      {typeof window !== 'undefined' && !window.isSecureContext && (
-        <div className="card" role="note" data-testid="insecure-hint" style={{ borderColor: 'var(--warning, #d97706)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('settings.insecure.title')}</h3>
-          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{t('settings.insecure.text')}</p>
-        </div>
-      )}
-
-      {/* Sprache: wirkt sofort, gespeichert im Konto */}
-      <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('lang.label')}</h3>
-        <LanguageSwitch
-          onChange={(l) => {
-            // Nacheinander speichern, damit bei schnellem Wechsel die letzte Wahl gilt.
-            const n = ++localeSeq
-            localeSave = localeSave
-              .then(() => api.updateProfile({ locale: l }))
-              .then((res) => {
-                if (n === localeSeq) onUserUpdated(res.user)
-              })
-              .catch((err) => notify(err instanceof Error ? err.message : t('srv.locale_save_failed')))
-          }}
-        />
-      </div>
-
-      {/* Sicherung: Export, automatische Sicherungen, Wiederherstellung */}
-      <BackupSection />
-
-      {/* Discogs Connection */}
+  // Discogs-Konto: ohne Verbindung an erster Stelle, sonst nach Abgleich und Änderungen.
+  const discogsAccount = (
+    <div data-section="discogs-account" style={{ display: 'contents' }}>
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div>
@@ -405,10 +346,93 @@ export function SettingsView({
           </div>
         )}
       </div>
+    </div>
+  )
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 680 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 700 }}>{t('nav.settings')}</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>{user.email}</p>
+            {user.email_verified ? (
+              <span className="pl-badge pl-pos" style={{ fontSize: '0.7rem' }}>{t('settings.verified')}</span>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                disabled={resendingVerify}
+                onClick={handleResendVerify}
+              >
+                {resendingVerify ? t('settings.sending') : t('settings.verifyEmail')}
+              </button>
+            )}
+          </div>
+        </div>
+        <button
+          className="btn btn-secondary btn-sm"
+          onClick={async () => {
+            await api.logout()
+            onLoggedOut()
+          }}
+        >
+          <LogOut size={16} /> {t('settings.signOut')}
+        </button>
+      </div>
+
+      {/* Ohne HTTPS (z. B. http://<IP>:8092 im Heimnetz): Hinweis */}
+      {typeof window !== 'undefined' && !window.isSecureContext && (
+        <div className="card" role="note" data-testid="insecure-hint" style={{ borderColor: 'var(--warning, #d97706)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('settings.insecure.title')}</h3>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>{t('settings.insecure.text')}</p>
+        </div>
+      )}
+
+      {/* Reihenfolge: Discogs-Abgleich, Änderungen zu Discogs, Discogs-Konto, Standorte,
+          Sicherung, Sprache, Rest. Ohne verbundenes Discogs-Konto steht das Konto zuerst. */}
+      {/* Discogs Connection */}
+      {!user.discogs_connected && discogsAccount}
 
       {/* Discogs-Abgleich (liest nur) */}
-      <DiscogsSyncSection onChanged={onCollectionImported} />
-      <OutboxSection onChanged={onCollectionImported} notify={notify} />
+      <div data-section="sync" style={{ display: 'contents' }}>
+        <DiscogsSyncSection onChanged={onCollectionImported} />
+      </div>
+      <div data-section="outbox" style={{ display: 'contents' }}>
+        <OutboxSection onChanged={onCollectionImported} notify={notify} />
+      </div>
+
+      {user.discogs_connected && discogsAccount}
+
+      {/* Standorte */}
+      <div data-section="locations" style={{ display: 'contents' }}>
+        <LocationManager notify={notify} onChanged={onCollectionImported} />
+      </div>
+
+      {/* Sicherung: Export, automatische Sicherungen, Wiederherstellung */}
+      <div data-section="backup" style={{ display: 'contents' }}>
+        <BackupSection />
+      </div>
+
+      {/* Sprache: wirkt sofort, gespeichert im Konto */}
+      <div data-section="language" style={{ display: 'contents' }}>
+        <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>{t('lang.label')}</h3>
+          <LanguageSwitch
+            onChange={(l) => {
+              // Nacheinander speichern, damit bei schnellem Wechsel die letzte Wahl gilt.
+              const n = ++localeSeq
+              localeSave = localeSave
+                .then(() => api.updateProfile({ locale: l }))
+                .then((res) => {
+                  if (n === localeSeq) onUserUpdated(res.user)
+                })
+                .catch((err) => notify(err instanceof Error ? err.message : t('srv.locale_save_failed')))
+            }}
+          />
+        </div>
+      </div>
 
       {/* Custom Categories / Circles */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -598,9 +622,6 @@ export function SettingsView({
           </div>
         )}
       </div>
-
-      {/* Standorte */}
-      <LocationManager notify={notify} onChanged={onCollectionImported} />
 
       {/* Photos & Uploads Manager */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
