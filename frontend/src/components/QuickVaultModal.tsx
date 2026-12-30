@@ -43,8 +43,9 @@ export function QuickVaultModal({
     initialPrice !== undefined && initialPrice !== null ? String(initialPrice) : ''
   )
   const [source, setSource] = useState('')
-  const [mediaCond, setMediaCond] = useState('NM')
-  const [sleeveCond, setSleeveCond] = useState('NM')
+  // Kein vorausgewählter Zustand: ohne Auswahl bleibt er leer.
+  const [mediaCond, setMediaCond] = useState('')
+  const [sleeveCond, setSleeveCond] = useState('')
   const [folders, setFolders] = useState<string[]>(initialFolders)
 
   const toggleCircle = (name: string) => {
@@ -111,7 +112,7 @@ export function QuickVaultModal({
                   type="button"
                   className={`pill ${mediaCond === c ? 'active' : ''}`}
                   style={{ padding: '4px 9px', fontSize: '0.76rem' }}
-                  onClick={() => setMediaCond(c)}
+                  onClick={() => setMediaCond(mediaCond === c ? '' : c)}
                 >
                   {c}
                 </button>
@@ -127,7 +128,7 @@ export function QuickVaultModal({
                   type="button"
                   className={`pill ${sleeveCond === c ? 'active' : ''}`}
                   style={{ padding: '4px 9px', fontSize: '0.76rem' }}
-                  onClick={() => setSleeveCond(c)}
+                  onClick={() => setSleeveCond(sleeveCond === c ? '' : c)}
                 >
                   {c}
                 </button>

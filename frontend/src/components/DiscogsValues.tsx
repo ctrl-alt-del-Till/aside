@@ -23,6 +23,7 @@ export function folderText(v: unknown, folders: Record<number, string>): string 
 export function outboxValueText(kind: OutboxKind, v: unknown, folders: Record<number, string>): string {
   if (kind === 'rating') return ratingText(v)
   if (kind === 'folder') return folderText(v, folders)
+  if (kind === 'remove') return v === true ? t('outbox.removeValue') : '—'
   if (kind === 'add') {
     // Hinzufügen: Wert ist { folder_id }, Ausgangswert leer
     const f = v && typeof v === 'object' ? (v as { folder_id?: number }).folder_id : undefined

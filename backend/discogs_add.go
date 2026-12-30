@@ -71,19 +71,38 @@ func (a *App) validateAddFolder(ctx context.Context, uid string, folder *int) (i
 	return *folder, nil
 }
 
-// addInFlight: Für dieses Exemplar läuft ein Hinzufügen, dessen Ausgang noch
-// nicht feststeht (gesendet oder unklar). Dann darf es weder gelöscht noch auf
-// „nur lokal“ gestellt werden.
-func addInFlight(ctx context.Context, db dbConn, uid, itemID string) bool {
-	var n int
-	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+// lockAddForItem sperrt die offenen Hinzufügen-Einträge des Exemplars in der
+// Transaktion (wie der Prozess vor dem Senden) und meldet, ob der Ausgang noch
+// nicht feststeht: gesendet, unklar, wird geprüft, mehrere neue Exemplare oder
+// angenommen ohne sichtbares Exemplar. Dann darf es weder gelöscht noch auf
+// „nur lokal“ gestellt werden. Eine eindeutige Ablehnung (4xx) sperrt nicht.
+func lockAddForItem(ctx context.Context, tx pgx.Tx, uid, itemID string) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT o.state, o.known_instances IS NOT NULL, COALESCE(o.last_error_msg->>'code', '')
+		FROM discogs_outbox o JOIN users u ON u.id = o.user_id
 		WHERE o.user_id = $1 AND o.item_id::text = $2 AND o.kind = 'add' AND o.epoch = u.discogs_write_epoch
-			AND (o.state IN `+outboxRunningStates+` OR (o.state = 'failed' AND o.known_instances IS NOT NULL))`, uid, itemID).Scan(&n)
-	return n > 0
+			AND o.state IN `+outboxOpenStates+` FOR UPDATE OF o`, uid, itemID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	busy := false
+	for rows.Next() {
+		var state, code string
+		var sent bool
+		if err := rows.Scan(&state, &sent, &code); err != nil {
+			return false, err
+		}
+		if state == outboxSending || state == outboxUnclear || state == outboxVerifying ||
+			(state == outboxFailed && sent && code != "outbox_http") {
+			busy = true
+		}
+	}
+	return busy, rows.Err()
 }
 
-// cancelPendingAdd: noch nicht gesendetes Hinzufügen verwerfen (Exemplar
-// gelöscht oder auf „nur lokal“ gestellt). Es wird nichts gesendet.
+// cancelPendingAdd: noch nicht gesendetes oder eindeutig abgelehntes
+// Hinzufügen verwerfen (Exemplar gelöscht oder auf „nur lokal“ gestellt). Es
+// wird nichts gesendet. Vorher mit lockAddForItem geprüft.
 func cancelPendingAdd(ctx context.Context, tx pgx.Tx, uid, itemID string, m msg) error {
 	_, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $3::jsonb, updated_at = NOW()
 		WHERE user_id = $1 AND item_id::text = $2 AND kind = 'add' AND state IN ('pending','failed')`, uid, itemID, m.jsonOrNull())

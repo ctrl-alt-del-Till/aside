@@ -321,6 +321,22 @@ Entfernen (3d):
 - Stehen mehr als 5 Entfernungen offen oder wurden in 24 Stunden mehr als 5 gesendet, sperrt der Prozess
   alle weiteren, bis sie in den Einstellungen mit Eintippen eines Wortes freigegeben sind. Kein Entfernen
   über die Mehrfachbearbeitung, nie durch Abgleich, Neu einlesen, Verwerfen oder Wiederherstellung.
+- Umgesetzt (30.12.2026): `DELETE /api/collection/{id}?discogs=1` legt das Exemplar in den Papierkorb und
+  reiht `DELETE …/folders/{f}/releases/{r}/instances/{i}` ein (Ordner aus dem Nachlesen davor); offene
+  Änderungen am Exemplar werden verworfen, läuft gerade ein Versand, wird abgelehnt. Erledigt erst, wenn
+  das Exemplar beim Nachlesen fehlt. Solange das Löschen offen ist, legt der Abgleich das Exemplar nicht
+  wieder an. Schutz: mehr als 5 offen oder 5 in 24 Stunden gesendet sperrt weitere; Freigabe mit
+  „LÖSCHEN“ / „DELETE“ gilt für die gerade offenen Löschungen. Zurückgeholt vor dem Senden: Eintrag
+  verworfen, Exemplar wieder verknüpft; während des Sendens abgelehnt; danach nur lokal. „Zu Discogs
+  hinzufügen“ gibt es für jedes nicht verknüpfte Exemplar mit Release-ID.
+  Verwerfen eines Löschens holt das Exemplar in derselben Transaktion aus dem Papierkorb zurück
+  (verknüpft, mit allen lokalen Daten und Fotos; dieselbe Funktion wie das Zurückholen). Bei unklarem
+  Ausgang wird Verwerfen abgelehnt. Fehlt der Papierkorb-Eintrag, wird trotzdem verworfen, mit dem
+  Hinweis, dass der Abgleich das Exemplar neu anlegt. Steht dieselbe `instance_id` schon in der
+  Sammlung, wird das Zurückholen abgelehnt statt ein zweites Exemplar anzulegen. Lassen sich die
+  Entfernungen wegen eines Datenbankfehlers nicht zählen, wird keine gesendet.
+- Beim Hinzufügen ist kein Zustand vorausgewählt (alle Wege, auch der Server und die Spaltenvorgabe).
+  Ohne Auswahl bleibt er leer und geht nicht zu Discogs.
 
 Wantlist (3e):
 - Vorher klären, ob `notes` und `rating` in den Body oder in die Adresse gehören. Die Dokumentation

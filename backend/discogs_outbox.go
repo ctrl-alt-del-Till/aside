@@ -157,6 +157,7 @@ var outboxKinds = map[string]outboxKind{
 	outboxKindSleeve: fieldKind("sleeve_condition", "sleeve", normalizeOptionalCondition),
 	outboxKindNotes:  fieldKind("notes", "notes", normalizeNotes),
 	outboxKindAdd:    {}, // eigener Ablauf: processAddOnce (discogs_add.go)
+	outboxKindRemove: {}, // eigener Ablauf: processRemoveOnce (discogs_remove.go)
 }
 
 // canonJSON vereinheitlicht JSON-Werte für Vergleiche (4 und 4.0 sind gleich).
@@ -749,6 +750,16 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 		return false
 	}
 	sending := mode == discogsWriteOn && confirmed != nil && *confirmed == epoch
+	// Schutz vor Massenlöschung: nicht freigegebene Entfernungen bleiben liegen.
+	removeBlocked := false
+	if sending {
+		// Ohne verlässliche Zahlen wird keine Löschung gesendet.
+		ro, rs, err := countRemoves(ctx, a.db, uid)
+		removeBlocked = err != nil || removalsBlocked(ro, rs)
+		if err != nil {
+			log.Printf("Warteschlange zu Discogs: Entfernungen zählen: %v", err)
+		}
+	}
 
 	// Nächster Eintrag: fällige Nachprüfung, sonst der nächste wartende. Ohne
 	// Senden (Probelauf, nicht bestätigt) nur wartende ohne aktuelle Vorschau.
@@ -763,10 +774,11 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 		WHERE user_id = $1 AND epoch = $2 AND (
 			(state = 'verifying' AND next_check_at <= NOW())
 			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL)
-				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW()) AND NOT EXISTS (
+				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW())
+				AND (kind <> 'remove' OR remove_released OR NOT $4) AND NOT EXISTS (
 				SELECT 1 FROM discogs_outbox p WHERE p.user_id = o.user_id AND p.item_id = o.item_id AND p.kind = o.kind
 					AND p.epoch = o.epoch AND p.id < o.id AND p.state = 'verifying')))
-		ORDER BY id LIMIT 1`, uid, epoch, sending).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
+		ORDER BY id LIMIT 1`, uid, epoch, sending, removeBlocked).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
 	if err != nil {
 		return false
 	}
@@ -790,6 +802,9 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 
 	if e.Kind == outboxKindAdd {
 		return a.processAddOnce(ctx, sctx, uid, da, e, sending)
+	}
+	if e.Kind == outboxKindRemove {
+		return a.processRemoveOnce(ctx, sctx, uid, da, e, sending)
 	}
 	if e.State == outboxVerifying {
 		// Nur lesen, nie erneut senden.
@@ -1352,6 +1367,19 @@ func (a *App) handleOutboxStatus(w http.ResponseWriter, r *http.Request) {
 		// Fingerabdruck der wartenden Einträge (ID und Wert) für „Senden starten“
 		"confirm_fingerprint": fp,
 	}
+	// Schutz vor Massenlöschung: Stand für die Freigabe in den Einstellungen.
+	ro, rs, err := countRemoves(r.Context(), a.db, uid)
+	var unreleased int
+	if err == nil {
+		err = a.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+		WHERE o.user_id = $1 AND o.kind = 'remove' AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released`, uid).Scan(&unreleased)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+		return
+	}
+	resp["removals"] = map[string]any{"open": ro, "sent_24h": rs, "limit": removeLimit, "unreleased": unreleased,
+		"blocked": unreleased > 0 && removalsBlocked(ro, rs)}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -1513,8 +1541,9 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 	var kind, state string
 	var epoch int64
 	var base []byte
-	err = tx.QueryRow(ctx, `SELECT item_id::text, kind, state, epoch, base FROM discogs_outbox WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, uid).
-		Scan(&item, &kind, &state, &epoch, &base)
+	var instanceID *int64
+	err = tx.QueryRow(ctx, `SELECT item_id::text, kind, state, epoch, base, instance_id FROM discogs_outbox WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, uid).
+		Scan(&item, &kind, &state, &epoch, &base, &instanceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "outbox_not_found", "Eintrag nicht gefunden")
 		return
@@ -1531,6 +1560,45 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		// Hinzufügen mit unklarem Ausgang: erst bei Discogs klären, sonst entsteht ein Duplikat.
 		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
 		return
+	}
+	trashMissing := false
+	if kind == outboxKindRemove {
+		// Löschen mit unklarem Ausgang: erst bei Discogs nachsehen.
+		if state == outboxUnclear || instanceID == nil {
+			writeErrorErr(w, http.StatusConflict, "record_outbox_busy", errOutboxBusy)
+			return
+		}
+		// Verwerfen holt das Exemplar aus dem Papierkorb zurück, verknüpft und
+		// mit allen lokalen Daten und Fotos. Sonst legte der Abgleich es ohne
+		// diese neu an.
+		var trashID string
+		err := tx.QueryRow(ctx, `SELECT id::text FROM trash_items WHERE user_id = $1 AND kind = 'collection_item'
+			AND data->'item'->>'discogs_instance_id' = $2::bigint::text ORDER BY created_at DESC LIMIT 1`, uid, *instanceID).Scan(&trashID)
+		switch {
+		case err == nil:
+			if err := restoreTrashItem(ctx, tx, uid, trashID); err != nil {
+				writeTrashRestoreError(w, uid, err)
+				return
+			}
+			if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET last_error_msg = $2::jsonb WHERE id = $1`,
+				id, newMsg("outbox_cancelled_user", "von Hand verworfen").jsonOrNull()); err != nil {
+				writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+				return
+			}
+			if err := tx.Commit(ctx); err != nil {
+				writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "restored": true})
+			return
+		case errors.Is(err, pgx.ErrNoRows):
+			// Nicht mehr im Papierkorb (abgelaufen): trotzdem verwerfen, der
+			// Abgleich legt das Exemplar neu an.
+			trashMissing = true
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $2::jsonb, updated_at = NOW() WHERE id = $1`,
 		id, newMsg("outbox_cancelled_user", "von Hand verworfen").jsonOrNull()); err != nil {
@@ -1557,7 +1625,11 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
+	resp := map[string]any{"cancelled": true}
+	if trashMissing {
+		resp["trash_missing"] = true
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleOutboxRetry: fehlgeschlagenen Eintrag erneut versuchen.

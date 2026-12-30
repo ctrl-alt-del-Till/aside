@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -571,24 +572,74 @@ func (a *App) handleListTrash(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "retention_days": int(trashRetention.Hours() / 24)})
 }
 
-// handleRestoreTrash legt einen Eintrag wieder an. Verknüpfte Exemplare
-// verlieren dabei die instance_id und gelten als „nicht bei Discogs“, sonst
-// würde der nächste Abgleich sie wieder löschen. Nicht verknüpfte behalten
-// ihren bisherigen Status.
+// Fehler beim Zurückholen aus dem Papierkorb.
+var (
+	errTrashNotFound       = errCode("trash_not_found", "Eintrag nicht gefunden")
+	errTrashCorrupt        = errCode("trash_corrupt", "Eintrag beschädigt")
+	errTrashConflict       = errCode("trash_restore_conflict", "Wiederherstellen nicht möglich (Eintrag existiert bereits?)")
+	errTrashPhotos         = errors.New("Foto-Zeilen ungültig")
+	errTrashInstanceExists = errCode("trash_instance_exists", "Dieses Discogs-Exemplar ist schon in der Sammlung, etwa weil der Abgleich es neu angelegt hat. Es wird kein zweites angelegt.")
+)
+
+// handleRestoreTrash legt einen Eintrag wieder an (restoreTrashItem).
 func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
-	id := r.PathValue("id")
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if err := restoreTrashItem(r.Context(), tx, uid, r.PathValue("id")); err != nil {
+		writeTrashRestoreError(w, uid, err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"restored": true})
+}
+
+// writeTrashRestoreError: Fehler aus restoreTrashItem als Antwort.
+func writeTrashRestoreError(w http.ResponseWriter, uid string, err error) {
+	switch {
+	case errors.Is(err, errTrashNotFound):
+		writeErrorErr(w, http.StatusNotFound, "trash_not_found", errTrashNotFound)
+	case errors.Is(err, errTrashCorrupt):
+		writeErrorErr(w, http.StatusConflict, "trash_corrupt", errTrashCorrupt)
+	case errors.Is(err, errTrashPhotos):
+		writeErrorErr(w, http.StatusConflict, "trash_corrupt", err)
+	case errors.Is(err, errOutboxBusy):
+		writeErrorErr(w, http.StatusConflict, "record_outbox_busy", errOutboxBusy)
+	case errors.Is(err, errTrashInstanceExists):
+		writeErrorErr(w, http.StatusConflict, "trash_instance_exists", errTrashInstanceExists)
+	case errors.Is(err, errTrashConflict):
+		log.Printf("Papierkorb wiederherstellen (%s): %v", uid, err)
+		writeErrorErr(w, http.StatusConflict, "trash_restore_conflict", errTrashConflict)
+	default:
+		log.Printf("Papierkorb wiederherstellen (%s): %v", uid, err)
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+	}
+}
+
+// restoreTrashItem holt einen Eintrag in der übergebenen Transaktion aus dem
+// Papierkorb, samt Fotos. Verknüpfte Exemplare: War das Löschen bei Discogs
+// eingereiht und noch nicht gesendet, wird der Eintrag verworfen und das
+// Exemplar bleibt verknüpft. Sonst (bei Discogs gelöscht oder dort
+// verschwunden) kommt es nur lokal zurück, erneutes Hinzufügen nur auf
+// Knopfdruck. Steht dieselbe instance_id schon in der Sammlung, wird
+// abgelehnt statt ein zweites Exemplar anzulegen. Nicht verknüpfte behalten
+// ihren bisherigen Status.
+func restoreTrashItem(ctx context.Context, tx pgx.Tx, uid, trashID string) error {
 	var kind string
 	var data []byte
-	if err := tx.QueryRow(r.Context(), `SELECT kind, data FROM trash_items WHERE id::text = $1 AND user_id = $2 FOR UPDATE`, id, uid).Scan(&kind, &data); err != nil {
-		writeError(w, http.StatusNotFound, "trash_not_found", "Eintrag nicht gefunden")
-		return
+	err := tx.QueryRow(ctx, `SELECT kind, data FROM trash_items WHERE id::text = $1 AND user_id = $2 FOR UPDATE`, trashID, uid).Scan(&kind, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errTrashNotFound
+	}
+	if err != nil {
+		return err
 	}
 	var d struct {
 		Item   json.RawMessage              `json:"item"`
@@ -598,27 +649,49 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(data, &d); err != nil || json.Unmarshal(d.Item, &itemMeta) != nil || itemMeta.ID == "" {
-		writeError(w, http.StatusInternalServerError, "trash_corrupt", "Eintrag beschädigt")
-		return
+		return errTrashCorrupt
 	}
 	// Foto-Zeilen gehören immer zu diesem Konto und diesem Exemplar.
 	if err := sanitizePhotoRows(uid, itemMeta.ID, d.Photos); err != nil {
-		writeErrorErr(w, http.StatusConflict, "trash_corrupt", err)
-		return
+		return fmt.Errorf("%w: %w", errTrashPhotos, err)
 	}
 	switch kind {
 	case "collection_item":
-		_, err = tx.Exec(r.Context(), `
-			INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
-				$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(),
-					'discogs_local_only_since', CASE WHEN $1::jsonb->>'discogs_instance_id' IS NOT NULL THEN to_jsonb(NOW()) ELSE $1::jsonb->'discogs_local_only_since' END))`,
-			string(d.Item), uid)
+		var inst struct {
+			InstanceID *int64 `json:"discogs_instance_id"`
+		}
+		_ = json.Unmarshal(d.Item, &inst)
+		keepLink := false
+		if inst.InstanceID != nil {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM collection_items WHERE user_id = $1 AND discogs_instance_id = $2)`,
+				uid, *inst.InstanceID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return errTrashInstanceExists
+			}
+			if keepLink, err = restoreRemoveState(ctx, tx, uid, *inst.InstanceID); err != nil {
+				return err
+			}
+		}
+		if keepLink {
+			_, err = tx.Exec(ctx, `
+				INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
+					$1::jsonb || jsonb_build_object('user_id', $2::text, 'updated_at', NOW()))`, string(d.Item), uid)
+		} else {
+			_, err = tx.Exec(ctx, `
+				INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
+					$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(),
+						'discogs_local_only_since', CASE WHEN $1::jsonb->>'discogs_instance_id' IS NOT NULL THEN to_jsonb(NOW()) ELSE $1::jsonb->'discogs_local_only_since' END))`,
+				string(d.Item), uid)
+		}
 		if err == nil && len(d.Photos) > 0 {
 			ph, _ := json.Marshal(d.Photos)
-			_, err = tx.Exec(r.Context(), `INSERT INTO item_photos SELECT * FROM jsonb_populate_recordset(NULL::item_photos, $1::jsonb)`, string(ph))
+			_, err = tx.Exec(ctx, `INSERT INTO item_photos SELECT * FROM jsonb_populate_recordset(NULL::item_photos, $1::jsonb)`, string(ph))
 		}
 	case "wantlist_item":
-		_, err = tx.Exec(r.Context(), `
+		_, err = tx.Exec(ctx, `
 			INSERT INTO wantlist_items SELECT * FROM jsonb_populate_record(NULL::wantlist_items,
 				$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_synced_at', NULL, 'updated_at', NOW()))`,
 			string(d.Item), uid)
@@ -626,19 +699,10 @@ func (a *App) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("unbekannte Art")
 	}
 	if err != nil {
-		log.Printf("Papierkorb wiederherstellen (%s): %v", uid, err)
-		writeError(w, http.StatusConflict, "trash_restore_conflict", "Wiederherstellen nicht möglich (Eintrag existiert bereits?)")
-		return
+		return fmt.Errorf("%w: %v", errTrashConflict, err)
 	}
-	if _, err := tx.Exec(r.Context(), `DELETE FROM trash_items WHERE id::text = $1 AND user_id = $2`, id, uid); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"restored": true})
+	_, err = tx.Exec(ctx, `DELETE FROM trash_items WHERE id::text = $1 AND user_id = $2`, trashID, uid)
+	return err
 }
 
 // discogsLockedMessage: Zustand, Notizen, Bewertung und Ordner von Exemplaren
@@ -669,18 +733,25 @@ func (a *App) handleSetDiscogsStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "status_invalid", "Status muss pending oder local sein")
 		return
 	}
-	// „Nur lokal“: ein noch nicht gesendetes Hinzufügen wird verworfen; läuft
-	// das Senden schon, erst den Ausgang klären.
-	if req.Status == "local" && addInFlight(r.Context(), a.db, uid, id) {
-		writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
-		return
-	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// „Nur lokal“: ein noch nicht gesendetes Hinzufügen wird verworfen; läuft
+	// das Senden schon, erst den Ausgang klären (geprüft mit Sperre).
+	if req.Status == "local" {
+		busy, err := lockAddForItem(r.Context(), tx, uid, id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+		if busy {
+			writeErrorErr(w, http.StatusConflict, "record_add_in_progress", errAddInProgress)
+			return
+		}
+	}
 	tag, err := tx.Exec(r.Context(), q, id, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")

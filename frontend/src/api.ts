@@ -196,8 +196,9 @@ export const api = {
       body: JSON.stringify(item),
     })
   },
-  deleteItem(id: string) {
-    return request<{ deleted: boolean }>(`/api/collection/${id}`, {
+  // discogs: „Hier und bei Discogs löschen“ (verknüpfte Exemplare)
+  deleteItem(id: string, discogs = false) {
+    return request<{ deleted: boolean }>(`/api/collection/${id}${discogs ? '?discogs=1' : ''}`, {
       method: 'DELETE',
     })
   },
@@ -433,10 +434,16 @@ export const api = {
     return request<{ confirmed: boolean; count: number }>('/api/discogs/outbox/confirm', { method: 'POST', body: JSON.stringify({ fingerprint }) })
   },
   outboxCancel(id: number) {
-    return request<{ cancelled: boolean }>(`/api/discogs/outbox/${id}/cancel`, { method: 'POST' })
+    return request<{ cancelled: boolean; restored?: boolean; trash_missing?: boolean }>(`/api/discogs/outbox/${id}/cancel`, { method: 'POST' })
   },
   outboxAdopt(id: number, instanceId: number) {
     return request<{ adopted: boolean }>(`/api/discogs/outbox/${id}/adopt`, { method: 'POST', body: JSON.stringify({ instance_id: instanceId }) })
+  },
+  outboxReleaseRemovals(word: string) {
+    return request<{ released: number }>('/api/discogs/outbox/release-removals', { method: 'POST', body: JSON.stringify({ confirm_word: word }) })
+  },
+  addToDiscogs(id: string) {
+    return request<CollectionItem>(`/api/collection/${id}/discogs-add`, { method: 'POST', body: '{}' })
   },
   outboxRetry(id: number) {
     return request<{ retry: boolean }>(`/api/discogs/outbox/${id}/retry`, { method: 'POST' })

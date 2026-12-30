@@ -19,6 +19,7 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showAll, setShowAll] = useState(false)
+  const [releaseWord, setReleaseWord] = useState('')
   const meta = useDiscogsMeta()
   const folders = meta?.folders || {}
 
@@ -110,6 +111,30 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
       <div style={muted}>{t('outbox.counts', { pending: st.counts.pending, failed: st.counts.failed })}</div>
       {st.counts.verifying > 0 && <div style={muted}>{t('outbox.countsVerifying', { n: st.counts.verifying })}</div>}
       {open.length === 0 && <div style={muted}>{t('outbox.empty')}</div>}
+      {st.removals?.blocked && (
+        <div data-testid="removals-blocked" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <Notice tone="error">
+            {t('outbox.removals.blocked', { open: st.removals.open, sent: st.removals.sent_24h, limit: st.removals.limit })}
+          </Notice>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
+            {t('outbox.removals.typeWord', { word: t('outbox.removals.word') })}
+            <input className="input" value={releaseWord} onChange={(e) => setReleaseWord(e.target.value)} autoComplete="off" />
+          </label>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            disabled={busy || releaseWord.trim() !== t('outbox.removals.word')}
+            onClick={() =>
+              void act(async () => {
+                await api.outboxReleaseRemovals(releaseWord.trim())
+                setReleaseWord('')
+              }, t('outbox.removals.released'))
+            }
+          >
+            {t('outbox.removals.release', { n: st.removals.unreleased })}
+          </button>
+        </div>
+      )}
       {visible.map((e) => (
         <EntryRow
           key={e.id}
@@ -119,7 +144,11 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
           busy={busy}
           onCancel={() => {
             if (!window.confirm(t('outbox.cancelConfirm'))) return
-            void act(() => api.outboxCancel(e.id), t('outbox.cancelled'))
+            void act(async () => {
+              const res = await api.outboxCancel(e.id)
+              // Verworfenes Löschen: Exemplar zurück aus dem Papierkorb, sonst Hinweis.
+              notify(res.restored ? t('outbox.removeCancelled') : res.trash_missing ? t('outbox.removeCancelledTrashMissing') : t('outbox.cancelled'))
+            })
           }}
           onRetry={() => void act(() => api.outboxRetry(e.id))}
           onAdopt={(iid) => void act(() => api.outboxAdopt(e.id, iid), t('outbox.adopted'))}

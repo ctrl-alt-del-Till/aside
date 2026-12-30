@@ -658,7 +658,7 @@ export interface DiscogsEditBase {
   notes: string
 }
 
-export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes' | 'add'
+export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes' | 'add' | 'remove'
 
 export interface OutboxDryRun {
   outcome: 'send' | 'nothing' | 'gone' | 'check'
@@ -708,4 +708,6 @@ export interface OutboxStatus {
   counts: { pending: number; verifying: number; failed: number; done: number }
   paused: { until: string; reason: ServerMsg } | null
   confirm_fingerprint: string
+  // Schutz vor Massenlöschung
+  removals?: { open: number; sent_24h: number; limit: number; unreleased: number; blocked: boolean }
 }

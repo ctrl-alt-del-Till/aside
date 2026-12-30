@@ -28,7 +28,7 @@ import type { DiscogsEditBase, ReleaseDetails } from '../types'
 import { safeHref } from '../links'
 import { LocationPicker } from './LocationPicker'
 import { DiscogsValues } from './DiscogsValues'
-import { refreshOutboxItems } from '../outbox'
+import { refreshOutboxItems, useOutboxItems } from '../outbox'
 
 interface Props {
   item: CollectionItem
@@ -296,6 +296,22 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   }, [item.discogs_release_id])
   const detailItem = { ...item, discogs_details: relDetails }
 
+  const writeStates = useOutboxItems()
+  // „Zu Discogs hinzufügen“ für nicht verknüpfte Exemplare mit Release-ID
+  async function addToDiscogs() {
+    setStatusBusy(true)
+    try {
+      const updated = await api.addToDiscogs(item.id)
+      onUpdated(updated)
+      await refreshOutboxItems()
+      notify(discogsMeta?.writeMode === 'on' ? t('record.addQueued') : t('record.addQueuedDry'))
+    } catch (err) {
+      notify(err instanceof Error ? err.message : t('record.statusFailed'))
+    } finally {
+      setStatusBusy(false)
+    }
+  }
+
   async function changeDiscogsStatus(status: 'pending' | 'local') {
     setStatusBusy(true)
     try {
@@ -536,9 +552,15 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
 
   async function handleDelete() {
     try {
-      await api.deleteItem(item.id)
+      if (linked) {
+        // Kein „nur hier löschen“: verknüpfte Exemplare hier und bei Discogs, mit Rückfrage
+        const version = [effectiveCountry(detailItem), item.release_year, item.catalog_number, editionText(detailItem)].filter(Boolean).join(' · ')
+        if (!window.confirm(t('record.deleteDiscogsConfirm', { title: `${item.artist} – ${item.title}`, version: version || '—' }))) return
+      }
+      await api.deleteItem(item.id, linked)
+      if (linked) void refreshOutboxItems()
       onDeleted(item.id)
-      notify(t('record.trashed'))
+      notify(linked ? t('record.trashedDiscogs') : t('record.trashed'))
       onClose()
     } catch (err) {
       notify(err instanceof Error ? err.message : t('srv.record_delete_failed'))
@@ -1504,6 +1526,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                       {t('status.keepLocalBtn')}
                     </button>
                   </div>
+                  {discogsMeta && discogsMeta.writeMode !== 'off' && !writeStates[item.id] && (
+                    <button type="button" className="btn btn-sm btn-secondary" disabled={statusBusy} onClick={addToDiscogs}>
+                      {t('record.addToDiscogs')}
+                    </button>
+                  )}
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                     {t('status.explain')}
                   </div>
@@ -2583,8 +2610,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
               </button>
             </div>
 
-            {linked ? (
+            {linked && discogsMeta?.writeMode !== 'on' && discogsMeta?.writeMode !== 'dry-run' ? (
               <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{t('record.linkedNoDelete')}</span>
+            ) : linked ? (
+              <button className="btn btn-danger btn-sm" onClick={handleDelete}>
+                <Trash2 size={14} /> {t('record.deleteHereAndDiscogs')}
+              </button>
             ) : !confirmDelete ? (
               <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(true)}>
                 <Trash2 size={14} /> {t('common.delete')}

@@ -559,6 +559,8 @@ type planInput struct {
 	ConfirmPending bool
 	Playlists      int
 	Photos         int
+	// RemovesInFlight: instance_ids mit offenem Entfernen; nicht wieder anlegen.
+	RemovesInFlight map[int64]bool
 	// AddsInFlight: gesendetes Hinzufügen je Exemplar mit den vorher bekannten
 	// instance_ids. Ein neues Exemplar dieses Release wird damit verknüpft.
 	AddsInFlight map[string][]int64
@@ -685,6 +687,14 @@ func computePlan(in planInput) *syncPlan {
 			ItemID: l.ID, InstanceID: insts[idx].InstanceID, Artist: n.Artist, Title: n.Title,
 			Match: reason, Changes: ch, newOwned: n,
 		})
+	}
+
+	// 0. Zum Löschen bei Discogs eingereiht (lokal im Papierkorb): nicht wieder anlegen.
+	for i, x := range insts {
+		if in.RemovesInFlight[x.InstanceID] {
+			usedInst[i] = true
+			p.WriteHeld++
+		}
 	}
 
 	// 1. Über die bekannte instance_id
