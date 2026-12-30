@@ -64,6 +64,7 @@ var expectedRoutes = map[string]routeExpect{
 	"GET /api/backup/status":                              {accessAuth, false},
 	"GET /api/backup/files":                               {accessAuth, false},
 	"GET /api/backup/files/{name}":                        {accessAuth, true},
+	"DELETE /api/backup/files/{name}":                     {accessAuth, true},
 	"POST /api/backup/restore/preview":                    {accessAuth, false},
 	"POST /api/backup/restore":                            {accessAuth, false},
 	"GET /api/wantlist":                                   {accessAuth, false},

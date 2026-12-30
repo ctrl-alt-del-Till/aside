@@ -188,41 +188,48 @@ func TestPruneBackups(t *testing.T) {
 	}
 	day := func(offset int) string { return now.AddDate(0, 0, -offset).Format("2006-01-02") }
 
-	// Fall 1: tägliche Sicherungen der letzten 40 Tage.
+	// Fall 1: tägliche Sicherungen der letzten 40 Tage, 8 Sicherungen vor
+	// einer Änderung (alt und neu gemischt).
 	for i := 0; i < 40; i++ {
 		touch("aside-" + day(i) + ".json")
 		touch("aside-" + day(i) + ".csv")
 	}
-	touch("aside-vor-wiederherstellung-" + day(60) + "-120000.json")
-	touch("aside-vor-wiederherstellung-" + day(50) + "-120000.json")
-	touch("aside-vor-wiederherstellung-" + day(45) + "-120000.json")
+	pre := func(kind string, offset int) string { return "aside-vor-" + kind + "-" + day(offset) + "-120000.json" }
+	for i, kind := range []string{"abgleich", "wiederherstellung", "neueinlesen", "verwerfen", "abgleich", "abgleich", "verwerfen", "abgleich"} {
+		touch(pre(kind, []int{0, 1, 2, 3, 60, 61, 62, 63}[i]))
+	}
 	touch("fremde-datei.json")
 	touch("aside-alt.json")
 
-	if _, err := pruneBackups(dir, now); err != nil {
+	if _, err := pruneBackups(dir, now, ""); err != nil {
 		t.Fatal(err)
 	}
 	left := listNames(t, dir)
-	for i := 0; i <= 30; i++ {
+	for i := 0; i <= 14; i++ {
 		for _, ext := range []string{".json", ".csv"} {
 			if !contains(left, "aside-"+day(i)+ext) {
 				t.Errorf("Tag -%d (%s) wurde gelöscht", i, ext)
 			}
 		}
 	}
-	for i := 31; i < 40; i++ {
-		if contains(left, "aside-"+day(i)+".json") {
+	for i := 15; i < 40; i++ {
+		if contains(left, "aside-"+day(i)+".json") || contains(left, "aside-"+day(i)+".csv") {
 			t.Errorf("Tag -%d hätte gelöscht werden müssen", i)
 		}
 	}
 	if !contains(left, "fremde-datei.json") || !contains(left, "aside-alt.json") {
 		t.Error("fremde Dateien dürfen nie gelöscht werden")
 	}
-	if !contains(left, "aside-vor-wiederherstellung-"+day(45)+"-120000.json") {
-		t.Error("neueste Sicherung vor Wiederherstellung muss bleiben")
+	// Vor einer Änderung: die 5 neuesten bleiben, auch die 60 Tage alte.
+	for _, n := range []string{pre("abgleich", 0), pre("wiederherstellung", 1), pre("neueinlesen", 2), pre("verwerfen", 3), pre("abgleich", 60)} {
+		if !contains(left, n) {
+			t.Errorf("%s gehört zu den 5 neuesten und muss bleiben", n)
+		}
 	}
-	if contains(left, "aside-vor-wiederherstellung-"+day(60)+"-120000.json") {
-		t.Error("alte Sicherung vor Wiederherstellung hätte gelöscht werden müssen")
+	for _, n := range []string{pre("abgleich", 61), pre("verwerfen", 62), pre("abgleich", 63)} {
+		if contains(left, n) {
+			t.Errorf("%s hätte gelöscht werden müssen", n)
+		}
 	}
 
 	// Fall 2: Server stand lange still. Nur alte Sicherungen vorhanden:
@@ -233,7 +240,7 @@ func TestPruneBackups(t *testing.T) {
 		touch("aside-" + day(i) + ".json")
 		touch("aside-" + day(i) + ".csv")
 	}
-	if _, err := pruneBackups(dir2, now); err != nil {
+	if _, err := pruneBackups(dir2, now, ""); err != nil {
 		t.Fatal(err)
 	}
 	left = listNames(t, dir2)
@@ -244,6 +251,22 @@ func TestPruneBackups(t *testing.T) {
 		if !contains(left, "aside-"+day(i)+".json") || !contains(left, "aside-"+day(i)+".csv") {
 			t.Errorf("Tag -%d hätte als eine der 7 neuesten bleiben müssen", i)
 		}
+	}
+
+	// Fall 3: Die gerade angelegte Sicherung bleibt immer, auch wenn 5 neuere
+	// (z. B. nach einer Zeitumstellung) vorhanden sind.
+	dir3 := t.TempDir()
+	dir = dir3
+	for i := 1; i <= 5; i++ {
+		touch("aside-vor-abgleich-" + now.AddDate(0, 0, i).Format("2006-01-02") + "-120000.json")
+	}
+	fresh := pre("verwerfen", 0)
+	touch(fresh)
+	if _, err := pruneBackups(dir3, now, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if left := listNames(t, dir3); len(left) != 6 || !contains(left, fresh) {
+		t.Fatalf("gerade angelegte Sicherung: %v", left)
 	}
 }
 
