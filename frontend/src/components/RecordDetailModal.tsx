@@ -1,6 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowLeftRight, Camera, Check, Disc3, ExternalLink, ImagePlus, ListMusic, Lock, Pencil, PenTool, Play, RefreshCw, Search, Tag, Trash2, X } from 'lucide-react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import {
   CONDITIONS,
   CONDITION_LABELS,
@@ -22,9 +22,9 @@ import { PhotoCropModal } from './PhotoCropModal'
 import { CameraCaptureModal } from './CameraCaptureModal'
 import { ReleaseInspector } from './ReleaseInspector'
 import { DiscogsDataNotice } from './DiscogsAttribution'
-import { discogsFieldEditable, useDiscogsMeta } from '../discogsMeta'
+import { discogsFieldEditable, discogsRawCondition, useDiscogsMeta } from '../discogsMeta'
 import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
-import type { ReleaseDetails } from '../types'
+import type { DiscogsEditBase, ReleaseDetails } from '../types'
 import { safeHref } from '../links'
 import { LocationPicker } from './LocationPicker'
 import { DiscogsValues } from './DiscogsValues'
@@ -223,6 +223,42 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   const [isSigned, setIsSigned] = useState(Boolean(item.is_signed))
   const [signedBy, setSignedBy] = useState(item.signed_by || '')
   const [lockValue, setLockValue] = useState(Boolean(item.lock_value))
+  // Ausgangswerte von Zustand und Notizen beim Öffnen der Bearbeitung. Sie
+  // ändern sich nicht, wenn das Exemplar im Hintergrund neu geladen wird.
+  const [editBase, setEditBase] = useState<DiscogsEditBase>(() => ({
+    media_condition: item.media_condition || '',
+    sleeve_condition: item.sleeve_condition || '',
+    notes: item.notes || '',
+  }))
+  // Inzwischen geänderte Felder (409 discogs_field_changed): aktueller Wert je Feld
+  const [fieldConflict, setFieldConflict] = useState<Partial<DiscogsEditBase> | null>(null)
+
+  function startEdit() {
+    setMediaCondition(item.media_condition)
+    setSleeveCondition(item.sleeve_condition)
+    setNotes(item.notes)
+    setEditBase({ media_condition: item.media_condition || '', sleeve_condition: item.sleeve_condition || '', notes: item.notes || '' })
+    setFieldConflict(null)
+    setEditing(true)
+  }
+
+  // Konflikt auflösen: meinen Wert behalten (Ausgangswert = aktueller Stand)
+  // oder den aktuellen Wert übernehmen. Eingegebener Text bleibt erhalten.
+  function resolveFieldConflict(key: keyof DiscogsEditBase, takeCurrent: boolean) {
+    const cur = fieldConflict?.[key] ?? ''
+    setEditBase((b) => ({ ...b, [key]: cur }))
+    if (takeCurrent) {
+      if (key === 'media_condition') setMediaCondition(cur)
+      else if (key === 'sleeve_condition') setSleeveCondition(cur)
+      else setNotes(cur)
+    }
+    setFieldConflict((c) => {
+      if (!c) return null
+      const next = { ...c }
+      delete next[key]
+      return Object.keys(next).length ? next : null
+    })
+  }
   const [folders, setFolders] = useState<string[]>(item.folders || [])
   const [loggingSpin, setLoggingSpin] = useState(false)
   const [spinPickerOpen, setSpinPickerOpen] = useState(false)
@@ -232,6 +268,8 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   // Mit Discogs verknüpft: Zustand, Notizen, Bewertung und Ordner kommen von Discogs und sind nur lesbar.
   const linked = item.discogs_instance_id != null
   const discogsMeta = useDiscogsMeta()
+  const rawMedia = discogsRawCondition(item, discogsMeta, 'media')
+  const rawSleeve = discogsRawCondition(item, discogsMeta, 'sleeve')
   // Zustand und Notizen verknüpfter Exemplare gehen über die Warteschlange zu Discogs.
   const mediaEditable = !linked || discogsFieldEditable(discogsMeta, 'media')
   const sleeveEditable = !linked || discogsFieldEditable(discogsMeta, 'sleeve')
@@ -465,6 +503,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         lock_value: lockValue,
         folders,
         notes: notesEditable ? notes.trim() : item.notes,
+        ...(linked ? { discogs_base: editBase } : {}),
       })
       const conditionChanged = mediaCondition !== item.media_condition
       let finalItem = updated
@@ -485,6 +524,10 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
       setEditing(false)
       notify(refreshedVal ? t('record.savedRefreshed') : t('record.saved'))
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'discogs_field_changed') {
+        const cur = (err.params?.current || {}) as Partial<DiscogsEditBase>
+        setFieldConflict(cur)
+      }
       notify(err instanceof Error ? err.message : t('settings.saveFailed'))
     } finally {
       setSaving(false)
@@ -576,10 +619,10 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   <>
                     <span className="pill-divider" style={{ height: 18, margin: '0 2px' }} />
                     <span className="pill" style={{ padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, flexShrink: 0, ...gradeStyle(item.media_condition) }}>
-                      {t('sync.cond.media', { v: item.media_condition || '—' })}
+                      {t('sync.cond.media', { v: item.media_condition || rawMedia || '—' })}
                     </span>
                     <span className="pill" style={{ padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, flexShrink: 0, ...gradeStyle(item.sleeve_condition) }}>
-                      {t('sync.cond.sleeve', { v: item.sleeve_condition || '—' })}
+                      {t('sync.cond.sleeve', { v: item.sleeve_condition || rawSleeve || '—' })}
                     </span>
                     {(item.is_signed || item.lock_value || (item.folders && item.folders.length > 0)) && (
                       <span className="pill-divider" style={{ height: 18, margin: '0 2px' }} />
@@ -2174,14 +2217,20 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                             <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span> {toDiscogsHint}
                           </div>
                           {mediaEditable ? (
-                            renderGradePills(t('field.media_condition'), mediaCondition, setMediaCondition)
+                            <>
+                              {renderGradePills(t('field.media_condition'), mediaCondition, setMediaCondition)}
+                              {rawMedia && !mediaCondition && <div data-testid="raw-media" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>{t('record.discogsRaw', { v: rawMedia })}</div>}
+                            </>
                           ) : (
-                            <div style={{ fontSize: '0.86rem' }}>{t('sync.cond.media', { v: mediaCondition || '—' })}</div>
+                            <div style={{ fontSize: '0.86rem' }}>{t('sync.cond.media', { v: mediaCondition || rawMedia || '—' })}</div>
                           )}
                           {sleeveEditable ? (
-                            renderGradePills(t('field.sleeve_condition'), sleeveCondition, setSleeveCondition)
+                            <>
+                              {renderGradePills(t('field.sleeve_condition'), sleeveCondition, setSleeveCondition)}
+                              {rawSleeve && !sleeveCondition && <div data-testid="raw-sleeve" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>{t('record.discogsRaw', { v: rawSleeve })}</div>}
+                            </>
                           ) : (
-                            <div style={{ fontSize: '0.86rem' }}>{t('sync.cond.sleeve', { v: sleeveCondition || '—' })}</div>
+                            <div style={{ fontSize: '0.86rem' }}>{t('sync.cond.sleeve', { v: sleeveCondition || rawSleeve || '—' })}</div>
                           )}
                         </>
                       )
@@ -2193,7 +2242,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                             {t('record.condition')} <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span>
                           </label>
                           <div style={{ fontSize: '0.86rem' }}>
-                            {t('sync.cond.media', { v: mediaCondition || '—' })} · {t('sync.cond.sleeve', { v: sleeveCondition || '—' })}
+                            {t('sync.cond.media', { v: mediaCondition || rawMedia || '—' })} · {t('sync.cond.sleeve', { v: sleeveCondition || rawSleeve || '—' })}
                           </div>
                           <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                             {t('record.conditionReadOnly')}
@@ -2481,24 +2530,38 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         )}
 
         {editing && (
-          <div
-            style={{
-              flexShrink: 0,
-              padding: '10px 16px',
-              borderTop: '1px solid var(--border)',
-              display: 'flex',
-              gap: 10,
-              justifyContent: 'flex-end',
-              alignItems: 'center',
-              background: 'var(--bg-elevated)',
-            }}
-          >
-            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing(false)}>
-              {t('common.cancel')}
-            </button>
-            <button className="btn btn-primary btn-sm" type="submit" form="edit-record-form" disabled={saving}>
-              <Check size={14} /> {saving ? t('common.saving') : t('common.save')}
-            </button>
+          <div style={{ flexShrink: 0, borderTop: '1px solid var(--border)', background: 'var(--bg-elevated)' }}>
+            {fieldConflict && (
+              <div data-testid="field-conflict" style={{ padding: '10px 16px 0', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '40vh', overflowY: 'auto' }}>
+                <strong style={{ fontSize: '0.84rem' }}>{t('record.conflict.title')}</strong>
+                {(Object.keys(fieldConflict) as Array<keyof DiscogsEditBase>).map((key) => {
+                  const mine = key === 'media_condition' ? mediaCondition : key === 'sleeve_condition' ? sleeveCondition : notes.trim()
+                  return (
+                    <div key={key} data-testid={`field-conflict-${key}`} className="card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem' }}>
+                      <strong>{t(`field.${key}`)}</strong>
+                      <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t('record.conflict.mine', { v: mine || '—' })}</div>
+                      <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t('record.conflict.current', { v: fieldConflict[key] || '—' })}</div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button className="btn btn-secondary btn-sm" type="button" onClick={() => resolveFieldConflict(key, false)}>
+                          {t('record.conflict.keepMine')}
+                        </button>
+                        <button className="btn btn-secondary btn-sm" type="button" onClick={() => resolveFieldConflict(key, true)}>
+                          {t('record.conflict.takeCurrent')}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <div style={{ padding: '10px 16px', display: 'flex', gap: 10, justifyContent: 'flex-end', alignItems: 'center' }}>
+              <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing(false)}>
+                {t('common.cancel')}
+              </button>
+              <button className="btn btn-primary btn-sm" type="submit" form="edit-record-form" disabled={saving || !!fieldConflict}>
+                <Check size={14} /> {saving ? t('common.saving') : t('common.save')}
+              </button>
+            </div>
           </div>
         )}
 
@@ -2515,7 +2578,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   <ArrowLeftRight size={14} /> {t('record.switchPressing')}
                 </button>
               )}
-              <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
+              <button className="btn btn-secondary btn-sm" onClick={startEdit}>
                 <Pencil size={14} /> {t('common.edit')}
               </button>
             </div>

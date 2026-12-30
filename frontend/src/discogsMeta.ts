@@ -13,6 +13,35 @@ export interface DiscogsMeta {
 
 const noFields = { media: 0, sleeve: 0, notes: 0 }
 
+// Wie normalizeOptionalCondition im Server: Kurzform oder "" (unbekannt).
+const CONDITION_ALIASES: Record<string, string> = {
+  M: 'M', 'MINT (M)': 'M', MINT: 'M',
+  NM: 'NM', 'NM OR M-': 'NM', 'NEAR MINT (NM OR M-)': 'NM', 'NEAR MINT': 'NM',
+  'VG+': 'VG+', 'VERY GOOD PLUS (VG+)': 'VG+',
+  VG: 'VG', 'VERY GOOD (VG)': 'VG',
+  'G+': 'G+', 'GOOD PLUS (G+)': 'G+',
+  G: 'G', 'GOOD (G)': 'G',
+  F: 'F', 'FAIR (F)': 'F',
+  P: 'P', 'POOR (P)': 'P',
+}
+
+export function normalizeCondition(v: string): string {
+  return CONDITION_ALIASES[v.trim().toUpperCase()] || ''
+}
+
+// Wert bei Discogs, den die App nicht als Zustand kennt („Generic“, „Not
+// Graded“, „No Cover“). Er erscheint sonst als leer und würde unbemerkt ersetzt.
+export function discogsRawCondition(
+  item: { discogs_instance_id?: number | null; discogs_fields?: Record<string, string> },
+  meta: DiscogsMeta | null,
+  role: 'media' | 'sleeve',
+): string {
+  if (item.discogs_instance_id == null || !meta) return ''
+  const id = meta.fieldMap[role]
+  const raw = id > 0 ? (item.discogs_fields?.[String(id)] || '').trim() : ''
+  return raw && !normalizeCondition(raw) ? raw : ''
+}
+
 // Lässt sich das Feld eines verknüpften Exemplars ändern? Nur mit
 // Schreibmodus dry-run oder on und zugeordnetem Discogs-Feld.
 export function discogsFieldEditable(meta: DiscogsMeta | null, role: 'media' | 'sleeve' | 'notes'): boolean {
