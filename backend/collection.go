@@ -607,9 +607,15 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	req.ValueCurrency = normalizeCurrency(req.ValueCurrency)
 
 	// Bei Exemplaren mit instance_id gehören Zustand, Notizen und Release-ID
-	// bis Phase 3 Discogs: Änderungen werden abgelehnt.
+	// Discogs. Zustand und Notizen gehen über die Warteschlange zu Discogs
+	// (nur mit DISCOGS_WRITE_MODE dry-run oder on), der Rest ist nur lesbar.
 	var curInstance, curRelease *int64
 	var curMedia, curSleeve, curNotes, curCountry, curFormat string
+	type discogsChange struct {
+		kind  string
+		value any
+	}
+	var discogsChanges []discogsChange
 	var curTracks []byte
 	if err := a.db.QueryRow(r.Context(), `
 		SELECT discogs_instance_id, discogs_release_id, media_condition, sleeve_condition, COALESCE(notes,''),
@@ -638,13 +644,44 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		a1, _ := json.Marshal(oldTracks)
 		b1, _ := json.Marshal(reqTracks)
 		// Land, Format und Tracklist kommen bei verknüpften Exemplaren von Discogs (Phase 2b).
-		if req.MediaCondition != normalizeOptionalCondition(curMedia) || req.SleeveCondition != normalizeOptionalCondition(curSleeve) ||
-			req.Notes != curNotes || !sameRelease || req.Country != curCountry || req.FormatDetails != curFormat || string(a1) != string(b1) {
+		if !sameRelease || req.Country != curCountry || req.FormatDetails != curFormat || string(a1) != string(b1) {
 			writeError(w, http.StatusConflict, "discogs_locked", discogsLockedMessage)
 			return
 		}
-		// Unverändert übernehmen (auch nicht normalisierte Altwerte)
-		req.MediaCondition, req.SleeveCondition = curMedia, curSleeve
+		if req.MediaCondition != normalizeOptionalCondition(curMedia) {
+			discogsChanges = append(discogsChanges, discogsChange{outboxKindMedia, req.MediaCondition})
+		} else {
+			req.MediaCondition = curMedia // unverändert übernehmen (auch nicht normalisierte Altwerte)
+		}
+		if req.SleeveCondition != normalizeOptionalCondition(curSleeve) {
+			discogsChanges = append(discogsChanges, discogsChange{outboxKindSleeve, req.SleeveCondition})
+		} else {
+			req.SleeveCondition = curSleeve
+		}
+		if normalizeNotes(req.Notes) != normalizeNotes(curNotes) {
+			req.Notes = normalizeNotes(req.Notes)
+			discogsChanges = append(discogsChanges, discogsChange{outboxKindNotes, req.Notes})
+		} else {
+			req.Notes = curNotes
+		}
+		if len(discogsChanges) > 0 && !a.writeModeAllowsQueue() {
+			writeError(w, http.StatusConflict, "discogs_locked", discogsLockedMessage)
+			return
+		}
+	}
+
+	// Lokale Änderung und Einträge in der Warteschlange in einer Transaktion.
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	for _, c := range discogsChanges {
+		if _, err := enqueueDiscogsChange(r.Context(), tx, uid, id, c.kind, c.value); err != nil {
+			writeOutboxErr(w, err)
+			return
+		}
 	}
 
 	if req.Genres == nil {
@@ -678,7 +715,7 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	foldersJSON, _ := json.Marshal(cleanedFolders)
 
-	row := a.db.QueryRow(r.Context(), `
+	row := tx.QueryRow(r.Context(), `
 		UPDATE collection_items SET
 			media_type = $1, artist = $2, artist_sort = $42, title = $3, release_year = $4, label = $5,
 			catalog_number = $6, matrix_runout = $7, barcode = $8, country = $9,
@@ -704,7 +741,7 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		req.EstimatedValue, req.ValueLow, req.ValueMedian, req.ValueHigh,
 		req.ValueCurrency, req.ValueSource,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON,
-		req.Notes, id, uid, strings.TrimSpace(req.ArtistSort), a.canonicalLocation(r.Context(), a.db, uid, req.ShelfLocation),
+		req.Notes, id, uid, strings.TrimSpace(req.ArtistSort), a.canonicalLocation(r.Context(), tx, uid, req.ShelfLocation),
 	)
 
 	item, err := scanCollectionRow(row)
@@ -715,6 +752,13 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
 		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "record_update_failed", "Failed to update record")
+		return
+	}
+	if len(discogsChanges) > 0 {
+		a.kickOutbox()
 	}
 	writeJSON(w, http.StatusOK, item)
 }

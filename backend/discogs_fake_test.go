@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -439,6 +440,47 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusNoContent
 		}
 	}
+	if n == 1 && r.Method == http.MethodPost && len(parts) == 7 && parts[1] == "releases" && parts[3] == "instances" && parts[5] == "fields" {
+		// POST …/instances/{i}/fields/{f} mit value
+		folder, _ = strconv.ParseInt(parts[0], 10, 64)
+		rid, _ = strconv.ParseInt(parts[2], 10, 64)
+		iid, _ = strconv.ParseInt(parts[4], 10, 64)
+		fid, _ := strconv.Atoi(parts[6])
+		status = http.StatusNotFound
+		var field *dcField
+		for i := range f.fields {
+			if f.fields[i].ID == fid {
+				field = &f.fields[i]
+			}
+		}
+		v, _ := body["value"].(string)
+		for i := range f.instances {
+			in := &f.instances[i]
+			if field == nil || in.InstanceID != iid || in.ID != rid || int64(in.FolderID) != folder {
+				continue
+			}
+			if field.Type == "dropdown" && v != "" && !slices.Contains(field.Options, v) {
+				status = http.StatusUnprocessableEntity
+				break
+			}
+			idx := i
+			apply = func() {
+				// Leerer Wert: angenommen, aber ignoriert (wie rating 0).
+				if v == "" {
+					return
+				}
+				in := &f.instances[idx]
+				for j := range in.Notes {
+					if in.Notes[j].FieldID == fid {
+						in.Notes[j].Value = v
+						return
+					}
+				}
+				in.Notes = append(in.Notes, dcNote{FieldID: fid, Value: v})
+			}
+			status = http.StatusNoContent
+		}
+	}
 	if apply != nil {
 		switch f.applyMode {
 		case "ignore":
@@ -459,6 +501,10 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	if status == http.StatusNotFound {
 		http.Error(w, `{"message":"The requested resource was not found."}`, status)
+		return
+	}
+	if status == http.StatusUnprocessableEntity {
+		http.Error(w, `{"message":"Invalid value."}`, status)
 		return
 	}
 	w.WriteHeader(status)

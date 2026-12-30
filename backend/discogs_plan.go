@@ -103,6 +103,19 @@ type resolvedFieldMap struct {
 	Missing []string `json:"missing"`
 }
 
+// byRole: Feld-ID für media, sleeve oder notes (0 = nicht zugeordnet).
+func (m resolvedFieldMap) byRole(role string) int {
+	switch role {
+	case "media":
+		return m.Media
+	case "sleeve":
+		return m.Sleeve
+	case "notes":
+		return m.Notes
+	}
+	return 0
+}
+
 var defaultFieldNames = map[string]string{
 	"media":  "Media Condition",
 	"sleeve": "Sleeve Condition",
@@ -243,7 +256,7 @@ func ownedFromInstance(in dcInstance, fm resolvedFieldMap, cur *ownedFields) own
 		o.SleeveCondition = normalizeOptionalCondition(val(fm.Sleeve))
 	}
 	if fm.Notes != 0 {
-		o.Notes = strings.TrimSpace(val(fm.Notes))
+		o.Notes = normalizeNotes(val(fm.Notes))
 	}
 	return o
 }
@@ -637,6 +650,16 @@ func computePlan(in planInput) *syncPlan {
 		if l.OpenWrites[outboxKindFolder] && fmtIntPtr(n.FolderID) != fmtIntPtr(cur.FolderID) {
 			n.FolderID = cur.FolderID
 			p.WriteHeld++
+		}
+		// Zustand und Notizen mit offenem Eintrag (auch „wird geprüft“) behalten.
+		for _, h := range []struct {
+			kind     string
+			cur, new *string
+		}{{outboxKindMedia, &cur.MediaCondition, &n.MediaCondition}, {outboxKindSleeve, &cur.SleeveCondition, &n.SleeveCondition}, {outboxKindNotes, &cur.Notes, &n.Notes}} {
+			if l.OpenWrites[h.kind] && *h.new != *h.cur {
+				*h.new = *h.cur
+				p.WriteHeld++
+			}
 		}
 		ch := diffOwned(l.Owned, n)
 		if len(ch) == 0 && reason.IsZero() {

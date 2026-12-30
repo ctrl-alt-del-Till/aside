@@ -427,6 +427,8 @@ CREATE INDEX IF NOT EXISTS idx_discogs_outbox_user_state ON discogs_outbox(user_
 ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS verify_checks INT NOT NULL DEFAULT 0;
 ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS next_check_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_discogs_outbox_item ON discogs_outbox(item_id, kind);
+-- Zustand und Notizen (Phase 3b): Discogs-Feld laut Feldzuordnung zum Zeitpunkt der Änderung.
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS field_id INT;
 -- Konflikte: dasselbe Feld in der App und bei Discogs geändert, oder Exemplar bei Discogs verschwunden.
 CREATE TABLE IF NOT EXISTS discogs_conflicts (
 	id BIGSERIAL PRIMARY KEY,
