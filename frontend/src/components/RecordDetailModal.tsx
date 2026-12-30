@@ -22,12 +22,13 @@ import { PhotoCropModal } from './PhotoCropModal'
 import { CameraCaptureModal } from './CameraCaptureModal'
 import { ReleaseInspector } from './ReleaseInspector'
 import { DiscogsDataNotice } from './DiscogsAttribution'
-import { useDiscogsMeta } from '../discogsMeta'
+import { discogsFieldEditable, useDiscogsMeta } from '../discogsMeta'
 import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
 import type { ReleaseDetails } from '../types'
 import { safeHref } from '../links'
 import { LocationPicker } from './LocationPicker'
 import { DiscogsValues } from './DiscogsValues'
+import { refreshOutboxItems } from '../outbox'
 
 interface Props {
   item: CollectionItem
@@ -231,6 +232,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
   // Mit Discogs verknüpft: Zustand, Notizen, Bewertung und Ordner kommen von Discogs und sind nur lesbar.
   const linked = item.discogs_instance_id != null
   const discogsMeta = useDiscogsMeta()
+  // Zustand und Notizen verknüpfter Exemplare gehen über die Warteschlange zu Discogs.
+  const mediaEditable = !linked || discogsFieldEditable(discogsMeta, 'media')
+  const sleeveEditable = !linked || discogsFieldEditable(discogsMeta, 'sleeve')
+  const notesEditable = !linked || discogsFieldEditable(discogsMeta, 'notes')
+  const toDiscogsHint = discogsMeta?.writeMode === 'on' ? t('record.toDiscogs') : t('record.toDiscogsDry')
   // Release-Details: beim Öffnen laden; ältere als sechs Stunden lädt der Server sofort neu.
   const [relDetails, setRelDetails] = useState<ReleaseDetails | undefined>(item.discogs_details)
   const [relLoading, setRelLoading] = useState(false)
@@ -447,8 +453,8 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         styles: (stylesText.includes(';') ? stylesText.split(';') : stylesText.split(','))
           .map((s) => s.trim())
           .filter(Boolean),
-        media_condition: linked ? item.media_condition : mediaCondition,
-        sleeve_condition: linked ? item.sleeve_condition : sleeveCondition,
+        media_condition: mediaEditable ? mediaCondition : item.media_condition,
+        sleeve_condition: sleeveEditable ? sleeveCondition : item.sleeve_condition,
         purchase_price: pp !== undefined && !Number.isNaN(pp) ? pp : undefined,
         estimated_value: ev !== undefined && !Number.isNaN(ev) ? ev : undefined,
         value_source: lockValue ? 'manual' : item.value_source,
@@ -458,7 +464,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         signed_by: signedBy.trim(),
         lock_value: lockValue,
         folders,
-        notes: linked ? item.notes : notes.trim(),
+        notes: notesEditable ? notes.trim() : item.notes,
       })
       const conditionChanged = mediaCondition !== item.media_condition
       let finalItem = updated
@@ -475,6 +481,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         }
       }
       onUpdated(finalItem)
+      if (linked) void refreshOutboxItems()
       setEditing(false)
       notify(refreshedVal ? t('record.savedRefreshed') : t('record.saved'))
     } catch (err) {
@@ -2160,6 +2167,25 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                         </div>
                       </div>
                     )
+                    if (linked && (mediaEditable || sleeveEditable)) {
+                      return (
+                        <>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span> {toDiscogsHint}
+                          </div>
+                          {mediaEditable ? (
+                            renderGradePills(t('field.media_condition'), mediaCondition, setMediaCondition)
+                          ) : (
+                            <div style={{ fontSize: '0.86rem' }}>{t('sync.cond.media', { v: mediaCondition || '—' })}</div>
+                          )}
+                          {sleeveEditable ? (
+                            renderGradePills(t('field.sleeve_condition'), sleeveCondition, setSleeveCondition)
+                          ) : (
+                            <div style={{ fontSize: '0.86rem' }}>{t('sync.cond.sleeve', { v: sleeveCondition || '—' })}</div>
+                          )}
+                        </>
+                      )
+                    }
                     if (linked) {
                       return (
                         <div className="field">
@@ -2330,7 +2356,12 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   {t('field.notes')}
                 </div>
                 <div className="field">
-                  {linked && (
+                  {linked && notesEditable && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span> {toDiscogsHint}
+                    </div>
+                  )}
+                  {linked && !notesEditable && (
                     <label>
                       <span className="pill" style={{ fontSize: '0.7rem', padding: '1px 8px' }}>{t('record.fromDiscogs')}</span> {t('record.readOnly')}
                     </label>
@@ -2339,8 +2370,8 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                     className="textarea"
                     placeholder={t('record.notesPlaceholder')}
                     value={notes}
-                    readOnly={linked}
-                    style={linked ? { opacity: 0.7 } : undefined}
+                    readOnly={!notesEditable}
+                    style={!notesEditable ? { opacity: 0.7 } : undefined}
                     onChange={(e) => setNotes(e.target.value)}
                   />
                 </div>

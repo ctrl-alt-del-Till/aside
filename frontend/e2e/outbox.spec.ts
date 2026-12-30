@@ -16,7 +16,8 @@ function psql(sql: string): string {
 
 function cleanup() {
   psql(`UPDATE discogs_outbox SET state = 'cancelled' WHERE state IN ('pending','unclear','failed');
-        UPDATE collection_items SET discogs_rating = 0, discogs_folder_id = 1 WHERE discogs_instance_id IS NOT NULL`)
+        UPDATE collection_items SET discogs_rating = 0, discogs_folder_id = 1, media_condition = 'VG+', notes = ''
+        WHERE discogs_instance_id IS NOT NULL`)
 }
 
 async function expectNoHorizontalScroll(page: Page) {
@@ -77,4 +78,39 @@ test('Probelauf: Bewertung und Ordner einreihen, Anfrage zeigen, nichts senden, 
   await openRecord(page)
   await expect(page.locator('.modal-panel .rating-star[aria-pressed="true"]')).toHaveCount(0)
   await expect(page.locator('.modal-panel .write-pill')).toBeVisible() // Ordner wartet noch
+})
+
+test('Probelauf: Zustand und Notizen in der Detailansicht ändern, Anfrage an das Discogs-Feld zeigen', async ({ page }) => {
+  await openRecord(page)
+  const modal = page.locator('.modal-panel')
+  await modal.getByRole('button', { name: tx('common.edit') }).click()
+  await expect(modal.getByText(tx('record.toDiscogsDry')).first()).toBeVisible()
+  const media = modal.locator('.field').filter({ hasText: tx('field.media_condition') })
+  await media.getByRole('button', { name: 'VG', exact: true }).click()
+  await modal.getByPlaceholder(tx('record.notesPlaceholder')).fill('Neue Notiz\nzweite Zeile')
+  await expectNoHorizontalScroll(page)
+  await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-zustand-notizen.png` })
+  await modal.getByRole('button', { name: tx('common.save') }).click()
+  await expect(modal.locator('.write-pill')).toContainText(tx('record.writeState.pending'))
+  await expect(modal.getByText(tx('sync.cond.media', { v: 'VG' })).first()).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await page.goto('/')
+  await page.locator(nav('nav.settings')).click()
+  const section = page.getByTestId('outbox-section')
+  const entries = section.getByTestId('outbox-entry')
+  await expect(entries).toHaveCount(2)
+  await expect(entries.filter({ hasText: tx('outbox.dry.send') })).toHaveCount(2, { timeout: 30_000 })
+  const mediaEntry = entries.filter({ hasText: tx('outbox.kind.media') })
+  await mediaEntry.getByText(tx('outbox.request')).click()
+  await expect(mediaEntry.locator('code')).toContainText('/fields/1')
+  await expect(mediaEntry.locator('code')).toContainText('"value":"Very Good (VG)"')
+  const notesEntry = entries.filter({ hasText: tx('outbox.kind.notes') })
+  await notesEntry.getByText(tx('outbox.request')).click()
+  await expect(notesEntry.locator('code')).toContainText('/fields/3')
+  await expectNoHorizontalScroll(page)
+  await section.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-warteschlange-felder.png` })
+  expect(psql(`SELECT COUNT(*) FROM discogs_outbox WHERE state = 'pending' AND attempts = 0 AND sent_at IS NULL AND kind IN ('media','notes')
+               AND user_id = (SELECT id FROM users WHERE locale = '${test.info().project.name.endsWith('-en') ? 'en' : 'de'}')`)).toBe('2')
 })

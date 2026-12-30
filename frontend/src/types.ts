@@ -651,7 +651,7 @@ export interface LocationList {
 
 // Warteschlange zu Discogs (Phase 3)
 export type OutboxState = 'pending' | 'sending' | 'unclear' | 'verifying' | 'done' | 'failed' | 'cancelled'
-export type OutboxKind = 'rating' | 'folder'
+export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes'
 
 export interface OutboxDryRun {
   outcome: 'send' | 'nothing' | 'gone'
