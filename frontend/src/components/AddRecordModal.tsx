@@ -129,8 +129,9 @@ export function AddRecordModal({
   const [discogsMasterId, setDiscogsMasterId] = useState<number | undefined>(undefined)
   const [discogsUrl, setDiscogsUrl] = useState('')
 
-  const [mediaCondition, setMediaCondition] = useState('VG+')
-  const [sleeveCondition, setSleeveCondition] = useState('VG+')
+  // Kein vorausgewählter Zustand: ohne Auswahl bleibt er leer und geht nicht zu Discogs.
+  const [mediaCondition, setMediaCondition] = useState('')
+  const [sleeveCondition, setSleeveCondition] = useState('')
   const [purchasePrice, setPurchasePrice] = useState('')
   const [purchaseCurrency] = useState<Currency>(defaultCurrency)
   const [purchaseDate, setPurchaseDate] = useState('')
@@ -337,6 +338,8 @@ export function AddRecordModal({
         setLockValue(false)
         setSelectedFolders(defaultFolder ? [defaultFolder] : [])
         setNotes('')
+        setMediaCondition('')
+        setSleeveCondition('')
         setTab('scan')
         setScannerOpen(true)
       } else {
@@ -595,7 +598,7 @@ export function AddRecordModal({
                               type="button"
                               className={`pill ${mediaCondition === c ? 'active' : ''}`}
                               style={{ padding: '6px 11px', fontWeight: 700 }}
-                              onClick={() => handleConditionChange(c)}
+                              onClick={() => handleConditionChange(mediaCondition === c ? '' : c)}
                             >
                               {c}
                             </button>
@@ -614,7 +617,7 @@ export function AddRecordModal({
                               type="button"
                               className={`pill ${sleeveCondition === c ? 'active' : ''}`}
                               style={{ padding: '6px 11px', fontWeight: 700 }}
-                              onClick={() => setSleeveCondition(c)}
+                              onClick={() => setSleeveCondition(sleeveCondition === c ? '' : c)}
                             >
                               {c}
                             </button>
@@ -974,6 +977,7 @@ export function AddRecordModal({
                 <div className="field">
                   <label>{t('field.media_condition')}</label>
                   <select className="select" value={mediaCondition} onChange={(e) => handleConditionChange(e.target.value)}>
+                    <option value="">{t('add.noCondition')}</option>
                     {CONDITIONS.map((c) => (
                       <option key={c} value={c}>
                         {CONDITION_LABELS[c]}
@@ -985,6 +989,7 @@ export function AddRecordModal({
                 <div className="field">
                   <label>{t('field.sleeve_condition')}</label>
                   <select className="select" value={sleeveCondition} onChange={(e) => setSleeveCondition(e.target.value)}>
+                    <option value="">{t('add.noCondition')}</option>
                     {CONDITIONS.map((c) => (
                       <option key={c} value={c}>
                         {CONDITION_LABELS[c]}

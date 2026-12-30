@@ -201,8 +201,11 @@ test('Hinzufügen im Probelauf: Hinweis, doppeltes Antippen ergibt ein Exemplar,
     await expect(page.getByTestId('add-to-discogs-notice').first()).toHaveText(tx('dup.willAddDry'), { timeout: 20_000 })
     await expectNoHorizontalScroll(page)
     await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-hinzufuegen-discogs.png` })
+    // Kein vorausgewählter Zustand
+    await expect(page.locator('button.pill.active', { hasText: /^(M|NM|VG\+|VG|G\+|G|F|P)$/ })).toHaveCount(0)
     await page.getByRole('button', { name: tx('add.addAnother') }).first().dblclick()
     await expect.poll(() => count()).toBe(String(before + 1))
+    expect(psql(`SELECT media_condition || '/' || sleeve_condition FROM collection_items WHERE user_id = ${me()} AND create_key IS NOT NULL`)).toBe('/')
     await page.waitForTimeout(1000)
     expect(count()).toBe(String(before + 1))
     expect(psql(`SELECT COUNT(*) FROM discogs_outbox WHERE kind = 'add' AND state = 'pending' AND user_id = ${me()}`)).toBe('1')
@@ -212,5 +215,45 @@ test('Hinzufügen im Probelauf: Hinweis, doppeltes Antippen ergibt ein Exemplar,
   } finally {
     psql(`DELETE FROM discogs_outbox WHERE kind = 'add' AND user_id = ${me()};
           DELETE FROM collection_items WHERE user_id = ${me()} AND create_key IS NOT NULL`)
+  }
+})
+
+test('Hier und bei Discogs löschen im Probelauf: Rückfrage, Papierkorb, Anfrage zum Löschen', async ({ page, baseURL }) => {
+  const title = 'Album 19' // von keinem anderen Test genutzt
+  try {
+    await page.goto('/')
+    await page.locator('.search-box input').fill(title)
+    await page.locator('.record-title', { hasText: new RegExp(`^${title}$`) }).first().click()
+    const modal = page.locator('.modal-panel')
+    await expect(modal).toBeVisible()
+    await expect(modal.getByText(tx('record.linkedNoDelete'))).toHaveCount(0)
+    let question = ''
+    page.once('dialog', (d) => {
+      question = d.message()
+      void d.accept()
+    })
+    await modal.getByRole('button', { name: tx('record.deleteHereAndDiscogs') }).click()
+    await expect(page.getByText(tx('record.trashedDiscogs')).first()).toBeVisible()
+    expect(question).toContain(title)
+    expect(psql(`SELECT COUNT(*) FROM trash_items WHERE user_id = ${me()} AND label LIKE '%${title}'`)).toBe('1')
+    await page.locator(nav('nav.settings')).click()
+    const entry = page.getByTestId('outbox-entry').filter({ hasText: tx('outbox.kind.remove') })
+    await expect(entry).toHaveCount(1)
+    await expect(entry.filter({ hasText: tx('outbox.dry.send') })).toHaveCount(1, { timeout: 30_000 })
+    await entry.getByText(tx('outbox.request')).click()
+    await expect(entry.locator('code')).toContainText('DELETE /users/')
+    await expect(entry.locator('code')).toContainText('/instances/')
+    await expectNoHorizontalScroll(page)
+    await entry.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-loeschen-discogs.png` })
+  } finally {
+    // Aus dem Papierkorb zurückholen: Eintrag wird verworfen, Exemplar bleibt verknüpft.
+    const tid = psql(`SELECT id FROM trash_items WHERE user_id = ${me()} AND label LIKE '%${title}' LIMIT 1`)
+    if (tid) {
+      const res = await page.request.post(`/api/trash/${tid}/restore`, { headers: { Origin: baseURL || '' } })
+      expect(res.status()).toBe(200)
+      expect(psql(`SELECT state FROM discogs_outbox WHERE kind = 'remove' AND user_id = ${me()}`)).toBe('cancelled')
+      expect(psql(`SELECT COUNT(discogs_instance_id) FROM collection_items WHERE user_id = ${me()} AND title = '${title}'`)).toBe('3')
+    }
   }
 })

@@ -1,5 +1,5 @@
-import { DuplicateHint } from './DuplicateHint'
-import { FormEvent, useState } from 'react'
+import { DuplicateHint, newClientKey } from './DuplicateHint'
+import { FormEvent, useState, useRef } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -64,6 +64,8 @@ export function CrateDigModal({
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [detail, setDetail] = useState<ReleaseDetail | null>(null)
   const [buyModalOpen, setBuyModalOpen] = useState(false)
+  // Ein Schlüssel je Speichern-Vorgang: doppeltes Antippen legt nur ein Exemplar an.
+  const vaultKey = useRef(newClientKey())
   const [savingVault, setSavingVault] = useState(false)
   const [savingWant, setSavingWant] = useState(false)
 
@@ -173,7 +175,7 @@ export function CrateDigModal({
   }
 
   async function handleConfirmAddToVault(vals: QuickVaultValues) {
-    if (!detail) return
+    if (!detail || savingVault) return
     setSavingVault(true)
     try {
       const wantMatch = matchWantlist(detail)
@@ -221,7 +223,9 @@ export function CrateDigModal({
           community_have: detail.community_have || 0,
           community_want: detail.community_want || 0,
           folders: vals.folders,
+          client_key: vaultKey.current,
         })
+        vaultKey.current = newClientKey()
         setBuyModalOpen(false)
         onAddedToVault(created)
         notify(t('dig.added', { title: created.title }))
