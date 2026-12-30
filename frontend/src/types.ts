@@ -650,7 +650,7 @@ export interface LocationList {
 }
 
 // Warteschlange zu Discogs (Phase 3)
-export type OutboxState = 'pending' | 'sending' | 'unclear' | 'done' | 'failed' | 'cancelled'
+export type OutboxState = 'pending' | 'sending' | 'unclear' | 'verifying' | 'done' | 'failed' | 'cancelled'
 export type OutboxKind = 'rating' | 'folder'
 
 export interface OutboxDryRun {
@@ -677,6 +677,7 @@ export interface OutboxEntry {
   created_at: string
   updated_at: string
   sent_at: string | null
+  next_check_at: string | null
 }
 
 export interface OutboxConflict {
@@ -697,7 +698,7 @@ export interface OutboxStatus {
   confirmed_at: string | null
   entries: OutboxEntry[]
   conflicts: OutboxConflict[]
-  counts: { pending: number; failed: number; done: number }
+  counts: { pending: number; verifying: number; failed: number; done: number }
   paused: { until: string; reason: ServerMsg } | null
   confirm_fingerprint: string
 }

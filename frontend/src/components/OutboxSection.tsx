@@ -11,7 +11,7 @@ import { outboxValueText } from './DiscogsValues'
 // Änderungen zu Discogs: Warteschlange, Probelauf, „Senden starten“ und Konflikte.
 
 const muted = { fontSize: '0.84rem', color: 'var(--text-muted)' }
-const OPEN = new Set(['pending', 'sending', 'unclear', 'failed'])
+const OPEN = new Set(['pending', 'sending', 'unclear', 'verifying', 'failed'])
 const SHOW_FIRST = 20
 
 export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; notify: (msg: string) => void }) {
@@ -35,7 +35,7 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
     void load()
   }, [load])
 
-  const waiting = (st?.counts.pending || 0) > 0
+  const waiting = (st?.counts.pending || 0) + (st?.counts.verifying || 0) > 0
   useEffect(() => {
     if (!waiting) return
     const id = window.setInterval(() => void load(), 10000)
@@ -108,6 +108,7 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
       )}
 
       <div style={muted}>{t('outbox.counts', { pending: st.counts.pending, failed: st.counts.failed })}</div>
+      {st.counts.verifying > 0 && <div style={muted}>{t('outbox.countsVerifying', { n: st.counts.verifying })}</div>}
       {open.length === 0 && <div style={muted}>{t('outbox.empty')}</div>}
       {visible.map((e) => (
         <EntryRow
@@ -204,6 +205,7 @@ function EntryRow({
       </div>
       <div style={{ fontSize: '0.86rem' }}>{changeText(e, folders)}</div>
       {e.error && e.state === 'failed' && <Notice tone="error">{tm(e.error)}</Notice>}
+      {e.state === 'verifying' && e.next_check_at && <div style={muted}>{t('outbox.nextCheck', { date: fmtDateTime(e.next_check_at) })}</div>}
       {showDry && (
         <div style={muted}>
           {!dr && t('outbox.dry.pending')}
@@ -219,7 +221,7 @@ function EntryRow({
         <details>
           <summary style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('outbox.request')}</summary>
           <code style={{ display: 'block', fontSize: '0.76rem', overflowWrap: 'anywhere', marginTop: 4 }}>
-            {dr.method} {dr.path} {JSON.stringify(dr.body)}
+            {dr.method} {dr.path} {dr.body ? JSON.stringify(dr.body) : ''}
           </code>
         </details>
       )}
