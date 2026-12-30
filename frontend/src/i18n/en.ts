@@ -1338,5 +1338,15 @@ export const en: Record<MessageKey, string> = {
   'srv.outbox_field_missing': "The Discogs field no longer exists. Please check the field assignment.",
   'srv.outbox_option_invalid': "The condition {value} is not an option of the Discogs field.",
   'srv.field_map_outbox_open': "The field assignment can only be changed once no condition or notes changes are waiting.",
+  // Phase 3b: Ausgangswerte beim Bearbeiten
+  'srv.condition_invalid': "Unknown condition.",
+  'srv.discogs_edit_stale': "This version of the app is out of date. Please reload the page and repeat the change.",
+  'srv.discogs_field_changed': "Condition or notes have changed in the meantime. Please choose which value applies.",
+  'record.conflict.title': "Changed in the meantime – please choose, then save again",
+  'record.conflict.mine': "Your value: {v}",
+  'record.conflict.current': "Now stored: {v}",
+  'record.conflict.keepMine': "Keep my value",
+  'record.conflict.takeCurrent': "Use stored value",
+  'record.discogsRaw': "At Discogs: {v}. Choosing a value replaces it.",
   // @@ENDE
 }

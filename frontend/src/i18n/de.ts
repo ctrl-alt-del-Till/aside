@@ -1338,6 +1338,16 @@ export const de = {
   'srv.outbox_field_missing': "Das Discogs-Feld gibt es nicht mehr. Bitte die Feldzuordnung prüfen.",
   'srv.outbox_option_invalid': "Der Zustand {value} ist keine Auswahl des Discogs-Felds.",
   'srv.field_map_outbox_open': "Die Feldzuordnung lässt sich erst ändern, wenn keine Änderungen an Zustand oder Notizen mehr warten.",
+  // Phase 3b: Ausgangswerte beim Bearbeiten
+  'srv.condition_invalid': "Unbekannter Zustand.",
+  'srv.discogs_edit_stale': "Diese Fassung der App ist veraltet. Bitte die Seite neu laden und die Änderung wiederholen.",
+  'srv.discogs_field_changed': "Zustand oder Notizen wurden inzwischen geändert. Bitte wählen, welcher Wert gilt.",
+  'record.conflict.title': "Inzwischen geändert – bitte wählen, dann erneut speichern",
+  'record.conflict.mine': "Dein Wert: {v}",
+  'record.conflict.current': "Jetzt gespeichert: {v}",
+  'record.conflict.keepMine': "Meinen Wert behalten",
+  'record.conflict.takeCurrent': "Gespeicherten Wert übernehmen",
+  'record.discogsRaw': "Bei Discogs: {v}. Eine Auswahl ersetzt diesen Wert.",
   // @@ENDE
 }
 

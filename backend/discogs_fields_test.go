@@ -42,21 +42,44 @@ func (e *syncEnv) localFields(id string) (media, sleeve, notes string) {
 	return
 }
 
-// updateItem: Exemplar wie die Detailansicht speichern (PUT /api/collection/{id}).
-func (e *syncEnv) updateItem(id string, mod func(c *CollectionItem)) *httptest.ResponseRecorder {
+func (e *syncEnv) loadItem(id string) *CollectionItem {
 	e.t.Helper()
 	row := e.pool.QueryRow(context.Background(), `SELECT `+selectItemCols+` FROM collection_items WHERE id::text = $1`, id)
 	it, err := scanCollectionRow(row)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	mod(it)
-	b, _ := json.Marshal(it)
+	return it
+}
+
+// editBase: Ausgangswerte wie beim Öffnen der Bearbeitung.
+func editBase(it *CollectionItem) *discogsEditBase {
+	m, s, n := it.MediaCondition, it.SleeveCondition, it.Notes
+	return &discogsEditBase{Media: &m, Sleeve: &s, Notes: &n}
+}
+
+// putItem: Exemplar mit Ausgangswerten speichern (base nil: ohne, wie eine alte Fassung der App).
+func (e *syncEnv) putItem(id string, it *CollectionItem, base *discogsEditBase) *httptest.ResponseRecorder {
+	e.t.Helper()
+	b, _ := json.Marshal(struct {
+		*CollectionItem
+		DiscogsBase *discogsEditBase `json:"discogs_base,omitempty"`
+	}{it, base})
 	req := authed(httptest.NewRequest("PUT", "/api/collection/"+id, bytes.NewReader(b)), e.uid)
 	req.SetPathValue("id", id)
 	rec := httptest.NewRecorder()
 	e.app.handleUpdateItem(rec, req)
 	return rec
+}
+
+// updateItem: Exemplar wie die Detailansicht speichern (PUT /api/collection/{id}),
+// Ausgangswerte = aktueller Stand.
+func (e *syncEnv) updateItem(id string, mod func(c *CollectionItem)) *httptest.ResponseRecorder {
+	e.t.Helper()
+	it := e.loadItem(id)
+	base := editBase(it)
+	mod(it)
+	return e.putItem(id, it, base)
 }
 
 func (e *syncEnv) mustUpdate(id string, mod func(c *CollectionItem)) {
@@ -359,5 +382,152 @@ func TestFieldMapLockedWhileFieldWritesOpen(t *testing.T) {
 	}
 	if rec := e.call(e.app.handleSetFieldMap, "PUT", "/api/discogs/field-map", `{"notes": 4}`); rec.Code != 200 {
 		t.Fatalf("nach Verwerfen: %d", rec.Code)
+	}
+}
+
+// discogsChangesBehind: Der Abgleich bringt neue Werte von Discogs, während
+// ein Bearbeitungsfenster mit den alten Werten offen ist.
+func (e *syncEnv) discogsChangesBehind(media, sleeve, notes string) {
+	e.t.Helper()
+	e.fake.set(func(f *fakeDiscogs) {
+		f.instances[0].Notes = []dcNote{{FieldID: 1, Value: media}, {FieldID: 2, Value: sleeve}, {FieldID: 3, Value: notes}}
+	})
+	e.mustApply(e.preview(syncModeSync))
+}
+
+// Offenes Fenster mit alten Werten, nur der Standort wird geändert: Die neuen
+// Werte von Discogs bleiben, nichts wird eingereiht oder gesendet. Je Feld.
+func TestEditStaleWindowKeepsDiscogsValues(t *testing.T) {
+	for _, field := range []string{"media", "sleeve", "notes"} {
+		t.Run(field, func(t *testing.T) {
+			e, id := setupFields(t, discogsWriteOn)
+			e.mustConfirm()
+			open := e.loadItem(id) // Fenster geöffnet: VG+, VG, „alt“
+			base := editBase(open)
+			media, sleeve, notes := "Very Good Plus (VG+)", "Very Good (VG)", "alt"
+			switch field {
+			case "media":
+				media = "Good (G)"
+			case "sleeve":
+				sleeve = "Mint (M)"
+			case "notes":
+				notes = "neu und wichtig"
+			}
+			e.discogsChangesBehind(media, sleeve, notes)
+			open.ShelfLocation = "Regal 2"
+			if rec := e.putItem(id, open, base); rec.Code != 200 {
+				t.Fatalf("Speichern: %d %s", rec.Code, rec.Body.String())
+			}
+			m, s, n := e.localFields(id)
+			if m != normalizeOptionalCondition(media) || s != normalizeOptionalCondition(sleeve) || n != notes {
+				t.Fatalf("alte Werte gespeichert: %q %q %q", m, s, n)
+			}
+			if e.str(`SELECT shelf_location FROM collection_items WHERE id::text = $1`, id) != "Regal 2" {
+				t.Fatal("Standort nicht gespeichert")
+			}
+			e.drainOutbox()
+			if e.states() != "" || e.fake.writeCount() != 0 {
+				t.Fatalf("eingereiht oder gesendet: %q, %d", e.states(), e.fake.writeCount())
+			}
+		})
+	}
+}
+
+// Geändert, aber der Stand hat sich inzwischen geändert: 409 mit aktuellem
+// Wert, nichts gespeichert. Danach mit dem aktuellen Wert als Ausgangswert
+// („meinen Wert behalten“) wird eingereiht.
+func TestEditFieldChangedMeanwhile(t *testing.T) {
+	e, id := setupFields(t, discogsWriteDryRun)
+	open := e.loadItem(id)
+	base := editBase(open)
+	e.discogsChangesBehind("Good (G)", "Very Good (VG)", "neu und wichtig")
+	open.Notes, open.MediaCondition, open.ShelfLocation = "meine Notiz", "M", "Regal 3"
+	rec := e.putItem(id, open, base)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("Konflikt: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Code   string `json:"code"`
+		Params struct {
+			Fields  []string          `json:"fields"`
+			Current map[string]string `json:"current"`
+		} `json:"params"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.Code != "discogs_field_changed" || strings.Join(resp.Params.Fields, ",") != "media_condition,notes" ||
+		resp.Params.Current["notes"] != "neu und wichtig" || resp.Params.Current["media_condition"] != "G" {
+		t.Fatalf("Antwort: %s", rec.Body.String())
+	}
+	if m, _, n := e.localFields(id); m != "G" || n != "neu und wichtig" || e.states() != "" ||
+		e.str(`SELECT COALESCE(shelf_location,'') FROM collection_items WHERE id::text = $1`, id) != "" {
+		t.Fatal("bei Konflikt trotzdem gespeichert")
+	}
+	// Meinen Wert behalten: Ausgangswert = aktueller Stand
+	g, nw := "G", "neu und wichtig"
+	base.Media, base.Notes = &g, &nw
+	if rec := e.putItem(id, open, base); rec.Code != 200 {
+		t.Fatalf("erneut speichern: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := e.str(`SELECT string_agg(kind || ':' || value::text || ':' || base::text, ' ' ORDER BY id) FROM discogs_outbox WHERE user_id = $1`, e.uid); got != `media:"M":"G" notes:"meine Notiz":"neu und wichtig"` {
+		t.Fatalf("Einträge: %s", got)
+	}
+}
+
+// Weitere Fälle: gleicher Wert wie inzwischen bei Discogs, alte Fassung der
+// App ohne Ausgangswerte.
+func TestEditBaseCases(t *testing.T) {
+	e, id := setupFields(t, discogsWriteDryRun)
+	open := e.loadItem(id)
+	base := editBase(open)
+	e.discogsChangesBehind("Very Good Plus (VG+)", "Very Good (VG)", "neu und wichtig")
+	// Eingegeben, was inzwischen ohnehin bei Discogs steht: keine Änderung.
+	open.Notes = "neu und wichtig"
+	if rec := e.putItem(id, open, base); rec.Code != 200 || e.states() != "" {
+		t.Fatalf("gleicher Wert: %d %s", rec.Code, e.states())
+	}
+
+	// Alte Fassung der App: ohne Ausgangswerte, abweichender Wert → nie einreihen.
+	old := e.loadItem(id)
+	old.Notes = "alt"
+	rec := e.putItem(id, old, nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "discogs_edit_stale") || e.states() != "" {
+		t.Fatalf("ohne Ausgangswerte: %d %s %s", rec.Code, rec.Body.String(), e.states())
+	}
+	if _, _, n := e.localFields(id); n != "neu und wichtig" {
+		t.Fatalf("Notiz geändert: %q", n)
+	}
+	// Ohne Ausgangswerte, aber unverändert: Speichern geht.
+	same := e.loadItem(id)
+	same.ShelfLocation = "Regal 4"
+	if rec := e.putItem(id, same, nil); rec.Code != 200 {
+		t.Fatalf("unverändert ohne Ausgangswerte: %d", rec.Code)
+	}
+	// Ausgangswert = aktueller Stand, Wert geändert: einreihen.
+	e.mustUpdate(id, func(c *CollectionItem) { c.Notes = "ganz neu" })
+	if e.states() != "pending" {
+		t.Fatalf("Änderung: %s", e.states())
+	}
+}
+
+// Unbekannter Zustand wird abgelehnt, nicht als Leeren eingereiht.
+func TestUnknownConditionRejected(t *testing.T) {
+	e, id := setupFields(t, discogsWriteDryRun)
+	rec := e.updateItem(id, func(c *CollectionItem) { c.MediaCondition = "Super" })
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "condition_invalid") || e.states() != "" {
+		t.Fatalf("verknüpft: %d %s %s", rec.Code, rec.Body.String(), e.states())
+	}
+	if m, _, _ := e.localFields(id); m != "VG+" {
+		t.Fatalf("lokal: %q", m)
+	}
+	local := e.addLocal(localOpts{artist: "Lokal", title: "Platte"})
+	if rec := e.updateItem(local, func(c *CollectionItem) { c.SleeveCondition = "Super" }); rec.Code != http.StatusBadRequest {
+		t.Fatalf("nicht verknüpft: %d", rec.Code)
+	}
+	// Ein gespeicherter Altwert, unverändert zurückgeschickt, bleibt erlaubt.
+	if _, err := e.pool.Exec(context.Background(), `UPDATE collection_items SET sleeve_condition = 'Generic' WHERE id::text = $1`, local); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.updateItem(local, func(c *CollectionItem) { c.ShelfLocation = "Regal 5" }); rec.Code != 200 {
+		t.Fatalf("Altwert: %d %s", rec.Code, rec.Body.String())
 	}
 }
