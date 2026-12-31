@@ -88,14 +88,15 @@ func enqueueRemove(ctx context.Context, tx pgx.Tx, uid, itemID string) error {
 	return err
 }
 
-// removeCounts: offene Entfernungen der aktuellen epoch und in 24 Stunden gesendete.
+// removeCounts: offene Entfernungen der aktuellen epoch und in 24 Stunden
+// gesendete, je Art (Sammlung: remove, Wantlist: want_remove).
 // Ein Datenbankfehler wird gemeldet, nie als 0/0 („nicht gesperrt“).
-func removeCounts(ctx context.Context, db dbConn, uid string) (open, sent int, err error) {
+func removeCounts(ctx context.Context, db dbConn, uid, kind string) (open, sent int, err error) {
 	err = db.QueryRow(ctx, `
 		SELECT (SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
-				WHERE o.user_id = $1 AND o.kind = 'remove' AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+`),
-			(SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND kind = 'remove' AND state = 'done' AND sent_at > NOW() - INTERVAL '24 hours')`,
-		uid).Scan(&open, &sent)
+				WHERE o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+`),
+			(SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND kind = $2 AND state = 'done' AND sent_at > NOW() - INTERVAL '24 hours')`,
+		uid, kind).Scan(&open, &sent)
 	return
 }
 
@@ -257,14 +258,20 @@ func (a *App) handleReleaseRemovals(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	var req struct {
 		ConfirmWord string `json:"confirm_word"`
+		// Kind: "want" gibt Entfernungen von der Wantlist frei, sonst aus der Sammlung.
+		Kind string `json:"kind"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !removeConfirmed(req.ConfirmWord) {
 		writeError(w, http.StatusBadRequest, "remove_confirm_required", "Zum Freigeben bitte LÖSCHEN eintippen.")
 		return
 	}
+	kind := outboxKindRemove
+	if req.Kind == "want" {
+		kind = outboxKindWantRemove
+	}
 	tag, err := a.db.Exec(r.Context(), `UPDATE discogs_outbox o SET remove_released = TRUE, updated_at = NOW() FROM users u
-		WHERE u.id = o.user_id AND o.user_id = $1 AND o.kind = 'remove' AND o.epoch = u.discogs_write_epoch
-			AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released`, uid)
+		WHERE u.id = o.user_id AND o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch
+			AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released`, uid, kind)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
@@ -330,7 +337,7 @@ func (a *App) handleAddToDiscogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
-	if err := enqueueAdd(ctx, tx, uid, id, *rel, folder, label); err != nil {
+	if _, err := enqueueAdd(ctx, tx, uid, id, *rel, folder, label); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}

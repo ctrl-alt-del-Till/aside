@@ -178,6 +178,16 @@ func buildPlan(ctx context.Context, db dbConn, uid, mode string, snap *discogsSn
 		if in.LocalWants, err = loadLocalWants(ctx, db, uid, forUpdate); err != nil {
 			return nil, err
 		}
+		wantOpen, err := loadWantOpenWrites(ctx, db, uid)
+		if err != nil {
+			return nil, err
+		}
+		for i := range in.LocalWants {
+			in.LocalWants[i].OpenWrites = wantOpen[in.LocalWants[i].ID]
+		}
+		if in.WantRemovesInFlight, err = loadWantRemovesInFlight(ctx, db, uid); err != nil {
+			return nil, err
+		}
 		if in.Decisions, err = loadDecisions(ctx, db, uid); err != nil {
 			return nil, err
 		}

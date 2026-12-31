@@ -157,7 +157,15 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 	}
 	foldersJSON, _ := json.Marshal(cleanedFolders)
 
-	row := a.db.QueryRow(r.Context(), `
+	// Neue Einträge mit Release-ID gehen bei dry-run und on automatisch zur
+	// Discogs-Wantlist (in derselben Transaktion eingereiht).
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to add to wantlist")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	row := tx.QueryRow(r.Context(), `
 		INSERT INTO wantlist_items (
 			user_id, media_type, artist, title, release_year,
 			label, catalog_number, country, format_details,
@@ -180,14 +188,42 @@ func (a *App) handleCreateWantlistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to add to wantlist")
 		return
 	}
+	queued := created.DiscogsReleaseID != nil && *created.DiscogsReleaseID > 0 && a.writeModeAllowsQueue()
+	if queued {
+		if err := enqueueWantAdd(r.Context(), tx, uid, created.ID, *created.DiscogsReleaseID, created.Artist+" – "+created.Title); err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to add to wantlist")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to add to wantlist")
+		return
+	}
+	if queued {
+		a.kickOutbox()
+	}
 	a.kickReleaseQueue(r.Context())
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// wantEditBase: Notizen und Bewertung von Discogs, wie sie beim Öffnen der
+// Bearbeitung waren. Werte aus einem offenen Fenster überschreiben so nie
+// neuere (dieselbe Regel wie discogs_base bei der Sammlung).
+type wantEditBase struct {
+	Notes  *string `json:"discogs_notes"`
+	Rating *int    `json:"discogs_rating"`
 }
 
 func (a *App) handleUpdateWantlistItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	id := r.PathValue("id")
-	var req WantlistItem
+	var req struct {
+		WantlistItem
+		// Notizen und Bewertung von Discogs (nur wenn mitgeschickt)
+		SetDiscogsNotes  *string       `json:"set_discogs_notes"`
+		SetDiscogsRating *int          `json:"set_discogs_rating"`
+		DiscogsBase      *wantEditBase `json:"discogs_base"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
@@ -200,8 +236,88 @@ func (a *App) handleUpdateWantlistItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	foldersJSON, _ := json.Marshal(cleanedFolders)
+	if req.SetDiscogsRating != nil && (*req.SetDiscogsRating < 0 || *req.SetDiscogsRating > 5) {
+		writeErrorErr(w, http.StatusBadRequest, "discogs_rating_invalid", errRatingInvalid)
+		return
+	}
 
-	row := a.db.QueryRow(r.Context(), `
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to update wantlist item")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	// Notizen und Bewertung von Discogs: je Feld wie bei der Sammlung.
+	type wantChange struct {
+		kind  string
+		value any
+	}
+	var changes []wantChange
+	if req.SetDiscogsNotes != nil || req.SetDiscogsRating != nil {
+		var curNotes string
+		var curRating int
+		if err := tx.QueryRow(r.Context(), `SELECT COALESCE(discogs_notes,''), COALESCE(discogs_rating,0) FROM wantlist_items
+			WHERE id::text = $1 AND user_id = $2 FOR UPDATE`, id, uid).Scan(&curNotes, &curRating); err != nil {
+			writeError(w, http.StatusNotFound, "wantlist_not_found", "Wantlist item not found")
+			return
+		}
+		base := req.DiscogsBase
+		if base == nil {
+			base = &wantEditBase{}
+		}
+		stale := false
+		var changed []string
+		current := map[string]any{}
+		if req.SetDiscogsNotes != nil {
+			sent, cur := normalizeNotes(*req.SetDiscogsNotes), normalizeNotes(curNotes)
+			switch {
+			case sent == cur || (base.Notes != nil && sent == normalizeNotes(*base.Notes)):
+			case base.Notes == nil:
+				stale = true
+			case normalizeNotes(*base.Notes) == cur:
+				changes = append(changes, wantChange{outboxKindWantNotes, sent})
+			default:
+				changed = append(changed, "discogs_notes")
+				current["discogs_notes"] = cur
+			}
+		}
+		if req.SetDiscogsRating != nil {
+			sent := *req.SetDiscogsRating
+			switch {
+			case sent == curRating || (base.Rating != nil && sent == *base.Rating):
+			case base.Rating == nil:
+				stale = true
+			case *base.Rating == curRating:
+				changes = append(changes, wantChange{outboxKindWantRating, sent})
+			default:
+				changed = append(changed, "discogs_rating")
+				current["discogs_rating"] = curRating
+			}
+		}
+		if stale {
+			writeError(w, http.StatusConflict, "discogs_edit_stale", "Diese Fassung der App ist veraltet. Bitte die Seite neu laden und die Änderung wiederholen.")
+			return
+		}
+		if len(changed) > 0 {
+			writeErrorMsg(w, http.StatusConflict, newMsg("discogs_field_changed",
+				"Notizen oder Bewertung wurden inzwischen geändert. Bitte wählen, welcher Wert gilt.", "fields", changed, "current", current))
+			return
+		}
+		if len(changes) > 0 && !a.writeModeAllowsQueue() {
+			writeErrorErr(w, http.StatusConflict, "discogs_write_off", errDiscogsWriteOff)
+			return
+		}
+	}
+	for _, c := range changes {
+		if _, err := enqueueWantChange(r.Context(), tx, uid, id, c.kind, c.value); err != nil {
+			writeOutboxErr(w, err)
+			return
+		}
+	}
+
+	// Eigene Felder (Preisgrenze, Priorität, Gruppen, Notizen) bleiben lokal.
+	row := tx.QueryRow(r.Context(), `
 		UPDATE wantlist_items
 		SET target_price = $1, priority = $2, folders = $3, notes = $4, updated_at = NOW()
 		WHERE id = $5 AND user_id = $6
@@ -217,20 +333,85 @@ func (a *App) handleUpdateWantlistItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to update wantlist item")
 		return
 	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to update wantlist item")
+		return
+	}
+	if len(changes) > 0 {
+		a.kickOutbox()
+	}
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// handleDeleteWantlistItem: Eintrag in den Papierkorb legen. Steht er auf der
+// Discogs-Wantlist, nur mit ?discogs=1 („Hier und bei Discogs löschen“), dann
+// wird das Entfernen bei Discogs eingereiht. Bei off bleibt er gesperrt.
 func (a *App) handleDeleteWantlistItem(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
 	id := r.PathValue("id")
-	tag, err := a.db.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	defer tx.Rollback(ctx)
+	var rel *int64
+	var synced bool
+	var label string
+	err = tx.QueryRow(ctx, `SELECT discogs_release_id, discogs_synced_at IS NOT NULL, artist || ' – ' || title FROM wantlist_items
+		WHERE id::text = $1 AND user_id = $2 FOR UPDATE`, id, uid).Scan(&rel, &synced, &label)
+	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "wantlist_not_found", "Wantlist item not found")
 		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
+		return
+	}
+	reason := newMsg("reason_manual_delete", "von Hand gelöscht")
+	linked := synced && rel != nil && *rel > 0
+	if linked {
+		if !a.writeModeAllowsQueue() {
+			writeError(w, http.StatusConflict, "want_linked_no_delete", "Dieser Eintrag steht auf der Discogs-Wantlist. Löschen geht, wenn das Schreiben zu Discogs eingeschaltet ist.")
+			return
+		}
+		if r.URL.Query().Get("discogs") != "1" {
+			writeError(w, http.StatusConflict, "want_delete_discogs_confirm", "Dieser Eintrag steht auf der Discogs-Wantlist. Bitte „Hier und bei Discogs löschen“ bestätigen.")
+			return
+		}
+		if err := enqueueWantRemove(ctx, tx, uid, id, *rel, label, nil); err != nil {
+			writeOutboxErr(w, err)
+			return
+		}
+		reason = newMsg("reason_discogs_remove", "hier und bei Discogs gelöscht")
+	} else {
+		// Nur lokal: ein noch nicht gesendetes Hinzufügen wird verworfen; läuft
+		// es gerade, erst den Ausgang klären.
+		running, err := lockWantEntries(ctx, tx, uid, id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
+			return
+		}
+		if running {
+			writeErrorErr(w, http.StatusConflict, "want_add_in_progress", errWantAddBusy)
+			return
+		}
+		if err := cancelWantEntries(ctx, tx, uid, id, newMsg("outbox_removed_local", "lokal gelöscht, nichts gesendet")); err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
+			return
+		}
+	}
+	if err := trashWantItem(ctx, tx, uid, id, reason); err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "wantlist_save_failed", "Failed to remove wantlist item")
+		return
+	}
+	if linked {
+		a.kickOutbox()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
@@ -453,15 +634,43 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queueAdd := want.DiscogsReleaseID != nil && *want.DiscogsReleaseID > 0 && a.writeModeAllowsQueue()
+	var addID int64
 	if queueAdd {
-		if err := enqueueAdd(r.Context(), tx, uid, createdItem.ID, *want.DiscogsReleaseID, 1, createdItem.Artist+" – "+createdItem.Title); err != nil {
+		if addID, err = enqueueAdd(r.Context(), tx, uid, createdItem.ID, *want.DiscogsReleaseID, 1, createdItem.Artist+" – "+createdItem.Title); err != nil {
 			writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
 			return
 		}
 	}
-	if _, err := tx.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid); err != nil {
-		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
-		return
+	// Steht der Eintrag auf der Discogs-Wantlist, wird er dort erst entfernt,
+	// wenn das Hinzufügen zur Sammlung bei Discogs bestätigt ist. Bis dahin
+	// liegt er im Papierkorb; scheitert das Hinzufügen, kommt er zurück.
+	if queueAdd && want.DiscogsSyncedAt != nil {
+		if err := enqueueWantRemove(r.Context(), tx, uid, id, *want.DiscogsReleaseID, want.Artist+" – "+want.Title, &addID); err != nil {
+			writeOutboxErr(w, err)
+			return
+		}
+		if err := trashWantItem(r.Context(), tx, uid, id, newMsg("reason_moved_to_collection", "in die Sammlung übernommen")); err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+			return
+		}
+	} else {
+		running, err := lockWantEntries(r.Context(), tx, uid, id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+			return
+		}
+		if running {
+			writeErrorErr(w, http.StatusConflict, "want_add_in_progress", errWantAddBusy)
+			return
+		}
+		if err := cancelWantEntries(r.Context(), tx, uid, id, newMsg("outbox_moved_local", "in die Sammlung übernommen, nichts gesendet")); err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+			return
+		}
+		if _, err := tx.Exec(r.Context(), `DELETE FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid); err != nil {
+			writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")

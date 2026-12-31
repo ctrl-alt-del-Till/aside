@@ -614,6 +614,8 @@ func writeTrashRestoreError(w http.ResponseWriter, uid string, err error) {
 		writeErrorErr(w, http.StatusConflict, "record_outbox_busy", errOutboxBusy)
 	case errors.Is(err, errTrashInstanceExists):
 		writeErrorErr(w, http.StatusConflict, "trash_instance_exists", errTrashInstanceExists)
+	case errors.Is(err, errTrashWantExists):
+		writeErrorErr(w, http.StatusConflict, "trash_want_exists", errTrashWantExists)
 	case errors.Is(err, errTrashConflict):
 		log.Printf("Papierkorb wiederherstellen (%s): %v", uid, err)
 		writeErrorErr(w, http.StatusConflict, "trash_restore_conflict", errTrashConflict)
@@ -691,10 +693,32 @@ func restoreTrashItem(ctx context.Context, tx pgx.Tx, uid, trashID string) error
 			_, err = tx.Exec(ctx, `INSERT INTO item_photos SELECT * FROM jsonb_populate_recordset(NULL::item_photos, $1::jsonb)`, string(ph))
 		}
 	case "wantlist_item":
+		// War das Entfernen bei Discogs eingereiht und noch nicht gesendet:
+		// verwerfen, der Eintrag bleibt mit Discogs verknüpft. Sonst nur lokal.
+		// Steht das Release schon auf der Wantlist, kein zweiter Eintrag.
+		var want struct {
+			ReleaseID *int64 `json:"discogs_release_id"`
+		}
+		_ = json.Unmarshal(d.Item, &want)
+		keepLink := false
+		if want.ReleaseID != nil && *want.ReleaseID > 0 {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wantlist_items WHERE user_id = $1 AND discogs_release_id = $2)`,
+				uid, *want.ReleaseID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return errTrashWantExists
+			}
+			if keepLink, err = restoreWantRemoveState(ctx, tx, uid, *want.ReleaseID); err != nil {
+				return err
+			}
+		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO wantlist_items SELECT * FROM jsonb_populate_record(NULL::wantlist_items,
-				$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_synced_at', NULL, 'updated_at', NOW()))`,
-			string(d.Item), uid)
+				$1::jsonb || jsonb_build_object('user_id', $2::text, 'updated_at', NOW())
+					|| CASE WHEN $3 THEN '{}'::jsonb ELSE jsonb_build_object('discogs_synced_at', NULL) END)`,
+			string(d.Item), uid, keepLink)
 	default:
 		err = errors.New("unbekannte Art")
 	}

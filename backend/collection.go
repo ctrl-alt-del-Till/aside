@@ -616,7 +616,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if queueAdd {
-		if err := enqueueAdd(r.Context(), tx, uid, item.ID, *req.DiscogsReleaseID, addFolder, item.Artist+" – "+item.Title); err != nil {
+		if _, err := enqueueAdd(r.Context(), tx, uid, item.ID, *req.DiscogsReleaseID, addFolder, item.Artist+" – "+item.Title); err != nil {
 			writeErrorErr(w, http.StatusInternalServerError, "record_save_failed", err)
 			return
 		}

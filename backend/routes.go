@@ -142,6 +142,7 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("DELETE /api/wantlist/{id}", a.handleDeleteWantlistItem)
 	rt.auth("POST /api/wantlist/{id}/refresh-value", a.handleRefreshWantlistValue)
 	rt.auth("POST /api/wantlist/{id}/move-to-vault", a.handleMoveWantToVault)
+	rt.auth("POST /api/wantlist/{id}/discogs-add", a.handleWantAddToDiscogs)
 	rt.auth("GET /api/playlists", a.handleListPlaylists)
 	rt.auth("POST /api/playlists", a.handleCreatePlaylist)
 	rt.auth("PUT /api/playlists/{id}", a.handleUpdatePlaylist)
