@@ -810,7 +810,7 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL)
 				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW())
 				AND (kind <> 'remove' OR remove_released OR NOT $4)
-				AND (kind <> 'want_remove' OR remove_released OR NOT $5)
+				AND (kind <> 'want_remove' OR depends_on IS NOT NULL OR remove_released OR NOT $5)
 				AND (NOT $3 OR depends_on IS NULL OR NOT EXISTS (
 					SELECT 1 FROM discogs_outbox d WHERE d.id = o.depends_on AND d.state NOT IN ('done','cancelled')))
 				AND NOT EXISTS (
@@ -856,6 +856,9 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 	}
 
 	for redirects := 0; ; redirects++ {
+		if redirects > 0 && a.limiter().busyFor() > 0 {
+			return true // nie unter der Sperre auf das Tempolimit warten; im nächsten Durchgang weiter
+		}
 		page, ok := a.readOutboxRelease(sctx, uid, da, e)
 		if !ok {
 			return false // pausiert
@@ -929,6 +932,9 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 			}
 			rt.resume(uid)
 			e.State, e.VerifyChecks = outboxVerifying, 0
+			if a.limiter().busyFor() > 0 {
+				return true // Tempolimit belegt: Sperre freigeben, im nächsten Durchgang nachlesen
+			}
 			a.verifyOutbox(ctx, sctx, uid, da, e, spec)
 			return true
 		case code == http.StatusTooManyRequests:
@@ -1442,7 +1448,8 @@ func (a *App) handleOutboxStatus(w http.ResponseWriter, r *http.Request) {
 		var unreleased int
 		if err == nil {
 			err = a.db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
-			WHERE o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released`, uid, kind).Scan(&unreleased)
+			WHERE o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released
+				AND o.depends_on IS NULL`, uid, kind).Scan(&unreleased)
 		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
@@ -1689,6 +1696,14 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		id, newMsg("outbox_cancelled_user", "von Hand verworfen").jsonOrNull()); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
+	}
+	if kind == outboxKindAdd {
+		// Kam das Exemplar aus der Wantlist, bleibt der Eintrag dort und kommt
+		// aus dem Papierkorb zurück (in derselben Transaktion).
+		if err := keepWantsForCancelledAdds(ctx, tx, uid); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
 	}
 	if want != nil && (kind == outboxKindWantNotes || kind == outboxKindWantRating) {
 		if err := revertWantValue(ctx, tx, uid, *want, kind, epoch, id, base); err != nil {

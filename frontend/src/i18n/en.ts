@@ -1450,5 +1450,7 @@ export const en: Record<MessageKey, string> = {
   'srv.want_delete_discogs_confirm': "This entry is on the Discogs wantlist. Please confirm “Delete here and at Discogs”.",
   'srv.want_linked_no_delete': "This entry is on the Discogs wantlist. Deleting works once writing to Discogs is switched on.",
   'srv.want_not_on_discogs': "This entry is not (yet) on the Discogs wantlist. Discogs notes and rating can only be changed afterwards.",
+  'srv.outbox_want_other_changed': "Discogs also changed the other field (notes or rating).",
+  'srv.outbox_paused_internal': "Internal error, queue paused briefly.",
   // @@ENDE
 }

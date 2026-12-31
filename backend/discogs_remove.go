@@ -90,12 +90,14 @@ func enqueueRemove(ctx context.Context, tx pgx.Tx, uid, itemID string) error {
 
 // removeCounts: offene Entfernungen der aktuellen epoch und in 24 Stunden
 // gesendete, je Art (Sammlung: remove, Wantlist: want_remove).
+// Entfernen von der Wantlist nach „In die Sammlung übernehmen“ (depends_on)
+// zählt nicht: Es folgt immer auf ein einzeln bestätigtes Hinzufügen.
 // Ein Datenbankfehler wird gemeldet, nie als 0/0 („nicht gesperrt“).
 func removeCounts(ctx context.Context, db dbConn, uid, kind string) (open, sent int, err error) {
 	err = db.QueryRow(ctx, `
 		SELECT (SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
-				WHERE o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+`),
-			(SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND kind = $2 AND state = 'done' AND sent_at > NOW() - INTERVAL '24 hours')`,
+				WHERE o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND o.depends_on IS NULL),
+			(SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND kind = $2 AND depends_on IS NULL AND state = 'done' AND sent_at > NOW() - INTERVAL '24 hours')`,
 		uid, kind).Scan(&open, &sent)
 	return
 }
@@ -129,6 +131,9 @@ func loadRemovesInFlight(ctx context.Context, db dbConn, uid string) (map[int64]
 func (a *App) processRemoveOnce(ctx, sctx context.Context, uid string, da discogsAuth, e outboxEntry, sending bool) bool {
 	rt := a.outboxRT()
 	for redirects := 0; ; redirects++ {
+		if redirects > 0 && a.limiter().busyFor() > 0 {
+			return true // nie unter der Sperre auf das Tempolimit warten
+		}
 		page, ok := a.readOutboxRelease(sctx, uid, da, e)
 		if !ok {
 			return false

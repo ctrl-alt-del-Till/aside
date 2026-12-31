@@ -1450,6 +1450,8 @@ export const de = {
   'srv.want_delete_discogs_confirm': "Dieser Eintrag steht auf der Discogs-Wantlist. Bitte „Hier und bei Discogs löschen“ bestätigen.",
   'srv.want_linked_no_delete': "Dieser Eintrag steht auf der Discogs-Wantlist. Löschen geht, wenn das Schreiben zu Discogs eingeschaltet ist.",
   'srv.want_not_on_discogs': "Dieser Eintrag steht (noch) nicht auf der Discogs-Wantlist. Notizen und Bewertung von Discogs lassen sich erst danach ändern.",
+  'srv.outbox_want_other_changed': "Discogs hat das andere Feld (Notizen oder Bewertung) mitgeändert.",
+  'srv.outbox_paused_internal': "Interner Fehler, Warteschlange kurz pausiert.",
   // @@ENDE
 }
 

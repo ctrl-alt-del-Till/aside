@@ -76,9 +76,14 @@ type fakeDiscogs struct {
 	// wantEmptyApplies: Wantlist wie laut Forum: rating 0 und leere Notizen
 	// nimmt Discogs an (2xx), setzt sie aber nicht um. true: sie wirken.
 	wantEmptyApplies bool
+	// wantMissingDefaults: POST /wants/{r} ohne notes oder rating setzt das
+	// fehlende Feld auf den Standardwert ("" bzw. 0), wie es die Doku nahelegt.
+	wantMissingDefaults bool
 	// wantReadFault: Fehler für die nächsten Lesezugriffe auf die Wantlist
-	wantReadFault      string
-	wantReadFaultCount int
+	// zeroRemainingOnWrite: Antwort auf Schreibanfragen meldet ein volles Fenster
+	zeroRemainingOnWrite bool
+	wantReadFault        string
+	wantReadFaultCount   int
 }
 
 type delayedWrite struct {
@@ -491,11 +496,22 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var wantReply *dcWant
+	if f.zeroRemainingOnWrite {
+		w.Header().Set("X-Discogs-Ratelimit-Remaining", "0")
+	}
 	if wp := "/users/" + f.user + "/wants/"; strings.HasPrefix(r.URL.Path, wp) {
 		// Wantlist: PUT hinzufügen, POST Notizen/Bewertung, DELETE entfernen
 		rid, _ = strconv.ParseInt(strings.TrimPrefix(r.URL.Path, wp), 10, 64)
 		idx := slices.IndexFunc(f.wants, func(w dcWant) bool { return w.Basic.ID == rid })
 		setFields := func(wn *dcWant) {
+			if f.wantMissingDefaults && r.Method == http.MethodPost {
+				if _, ok := body["notes"]; !ok {
+					wn.Notes = ""
+				}
+				if _, ok := body["rating"]; !ok {
+					wn.Rating = 0
+				}
+			}
 			if v, ok := body["notes"].(string); ok && (v != "" || f.wantEmptyApplies) {
 				wn.Notes = v
 			}

@@ -335,21 +335,58 @@ func wantSatisfied(e outboxEntry, w *dcWant) (ok bool, cur any) {
 	return false, nil
 }
 
-// wantRequest: Methode, Pfad und Inhalt der Schreibanfrage.
-func wantRequest(user string, e outboxEntry) (string, string, map[string]any) {
+// wantRequest: Methode, Pfad und Inhalt der Schreibanfrage. Notizen und
+// Bewertung gehen immer zusammen: Laut Doku ist rating sonst 0, ein POST nur
+// mit notes könnte die Bewertung löschen. Das jeweils andere Feld trägt den
+// gerade gelesenen Stand von Discogs (w).
+func wantRequest(user string, e outboxEntry, w *dcWant) (string, string, map[string]any) {
 	path := fmt.Sprintf("/users/%s/wants/%d", url.PathEscape(user), e.ReleaseID)
 	switch e.Kind {
 	case outboxKindWantAdd:
 		return http.MethodPut, path, nil
 	case outboxKindWantRemove:
 		return http.MethodDelete, path, nil
-	case outboxKindWantNotes:
-		var v string
-		_ = json.Unmarshal(e.Value, &v)
-		return http.MethodPost, path, map[string]any{"notes": v}
-	default:
-		return http.MethodPost, path, map[string]any{"rating": jsonInt(e.Value)}
 	}
+	var notes string
+	var rating int
+	if w != nil {
+		notes, rating = w.Notes, w.Rating
+	}
+	if e.Kind == outboxKindWantNotes {
+		_ = json.Unmarshal(e.Value, &notes)
+	} else {
+		rating = jsonInt(e.Value)
+	}
+	return http.MethodPost, path, map[string]any{"notes": notes, "rating": rating}
+}
+
+// wantOtherFieldOK: Nach dem Senden muss das jeweils andere Feld unverändert
+// sein (wie mitgesendet) oder dem Wert eines späteren eigenen Eintrags
+// entsprechen. Sonst hat Discogs es mitgeändert.
+func (a *App) wantOtherFieldOK(ctx context.Context, uid string, e outboxEntry, w *dcWant) bool {
+	if w == nil || (e.Kind != outboxKindWantNotes && e.Kind != outboxKindWantRating) {
+		return true
+	}
+	var sent []byte
+	if err := a.db.QueryRow(ctx, `SELECT dry_run->'body' FROM discogs_outbox WHERE id = $1`, e.ID).Scan(&sent); err != nil || sent == nil {
+		return true
+	}
+	var body struct {
+		Notes  string `json:"notes"`
+		Rating int    `json:"rating"`
+	}
+	_ = json.Unmarshal(sent, &body)
+	other, cur, want := outboxKindWantRating, any(w.Rating), any(body.Rating)
+	if e.Kind == outboxKindWantRating {
+		other, cur, want = outboxKindWantNotes, any(normalizeNotes(w.Notes)), any(normalizeNotes(body.Notes))
+	}
+	if cur == want {
+		return true
+	}
+	var n int
+	_ = a.db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND want_id::text = $2 AND kind = $3 AND epoch = $4
+		AND id > $5 AND state <> 'cancelled' AND value = $6::jsonb`, uid, e.WantID, other, e.Epoch, e.ID, canonAny(cur)).Scan(&n)
+	return n > 0
 }
 
 // processWantOnce bearbeitet einen Eintrag der Wantlist: vorher lesen, nichts
@@ -363,8 +400,7 @@ func (a *App) processWantOnce(ctx, sctx context.Context, uid string, da discogsA
 		switch {
 		case errors.Is(err, pgx.ErrNoRows) || dep == outboxCancelled:
 			// Hinzufügen zur Sammlung nicht erfolgt: Eintrag bleibt bei Discogs.
-			a.keepWantAfterFailedAdd(ctx, uid, e)
-			return true
+			return a.keepWantAfterFailedAdd(ctx, uid, e)
 		case err != nil:
 			return false
 		case dep != outboxDone:
@@ -380,6 +416,9 @@ func (a *App) processWantOnce(ctx, sctx context.Context, uid string, da discogsA
 	}
 	field := e.Kind == outboxKindWantNotes || e.Kind == outboxKindWantRating
 	for redirects := 0; ; redirects++ {
+		if redirects > 0 && a.limiter().busyFor() > 0 {
+			return true // Tempolimit belegt: Sperre freigeben, im nächsten Durchgang nachlesen
+		}
 		wants, ok := a.readOutboxWants(sctx, uid, da)
 		if !ok {
 			return false
@@ -389,6 +428,10 @@ func (a *App) processWantOnce(ctx, sctx context.Context, uid string, da discogsA
 		if e.State == outboxVerifying {
 			if field && w == nil {
 				a.outboxGone(ctx, uid, e)
+				return true
+			}
+			if satisfied && !a.wantOtherFieldOK(ctx, uid, e, w) {
+				a.failOutbox(ctx, uid, e, newMsg("outbox_want_other_changed", "Discogs hat das andere Feld (Notizen oder Bewertung) mitgeändert"))
 				return true
 			}
 			a.verifyStep(ctx, uid, e, satisfied, func() { a.alignWant(ctx, uid, e, w) })
@@ -420,7 +463,7 @@ func (a *App) processWantOnce(ctx, sctx context.Context, uid string, da discogsA
 			info.Conflict = a.isOutboxConflict(ctx, uid, e, curJSON)
 		}
 		info.Outcome = "send"
-		info.Method, info.Path, info.Body = wantRequest(da.DiscogsUser, e)
+		info.Method, info.Path, info.Body = wantRequest(da.DiscogsUser, e, w)
 		if !sending {
 			a.storeDryRun(ctx, e, info)
 			return true
@@ -507,30 +550,82 @@ func (a *App) alignWant(ctx context.Context, uid string, e outboxEntry, w *dcWan
 	}
 }
 
-// keepWantAfterFailedAdd: Das Hinzufügen zur Sammlung wurde verworfen, der
-// Eintrag bleibt auf der Discogs-Wantlist. Das Entfernen wird verworfen und
-// der Wantlist-Eintrag mit allen lokalen Daten aus dem Papierkorb geholt.
-func (a *App) keepWantAfterFailedAdd(ctx context.Context, uid string, e outboxEntry) {
-	tx, err := a.db.Begin(ctx)
+// keepWantsForCancelledAdds: Für jedes verworfene Hinzufügen zur Sammlung
+// bleibt der Eintrag auf der Discogs-Wantlist. Das abhängige Entfernen wird
+// verworfen und der Wantlist-Eintrag mit allen lokalen Daten aus dem
+// Papierkorb geholt, in der Transaktion des Aufrufers (Verwerfen von „add“,
+// Exemplar gelöscht, „nur lokal“). Ein Datenbankfehler bricht ab.
+func keepWantsForCancelledAdds(ctx context.Context, tx pgx.Tx, uid string) error {
+	rows, err := tx.Query(ctx, `SELECT o.id, o.release_id FROM discogs_outbox o
+		LEFT JOIN discogs_outbox d ON d.id = o.depends_on
+		WHERE o.user_id = $1 AND o.kind = 'want_remove' AND o.depends_on IS NOT NULL AND o.state IN ('pending','failed')
+			AND (d.id IS NULL OR d.state = 'cancelled')
+		FOR UPDATE OF o`, uid)
 	if err != nil {
-		return
+		return err
 	}
-	defer tx.Rollback(ctx)
-	var trashID string
-	err = tx.QueryRow(ctx, `SELECT id::text FROM trash_items WHERE user_id = $1 AND kind = 'wantlist_item'
-		AND data->'item'->>'discogs_release_id' = $2::bigint::text ORDER BY created_at DESC LIMIT 1`, uid, e.ReleaseID).Scan(&trashID)
-	if err == nil {
-		if err := restoreTrashItem(ctx, tx, uid, trashID); err != nil {
-			log.Printf("Warteschlange zu Discogs: Wantlist-Eintrag zurückholen (Eintrag %d): %v", e.ID, err)
+	type dep struct{ id, rid int64 }
+	var list []dep
+	for rows.Next() {
+		var d dep
+		if err := rows.Scan(&d.id, &d.rid); err != nil {
+			rows.Close()
+			return err
 		}
+		list = append(list, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
 	}
 	m := newMsg("outbox_want_kept", "Hinzufügen zur Sammlung nicht erfolgt, der Eintrag bleibt auf der Discogs-Wantlist")
-	if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $2::jsonb, updated_at = NOW() WHERE id = $1`, e.ID, m.jsonOrNull()); err != nil {
-		return
+	for _, d := range list {
+		var trashID string
+		err := tx.QueryRow(ctx, `SELECT id::text FROM trash_items WHERE user_id = $1 AND kind = 'wantlist_item'
+			AND data->'item'->>'discogs_release_id' = $2::bigint::text ORDER BY created_at DESC LIMIT 1`, uid, d.rid).Scan(&trashID)
+		switch {
+		case err == nil:
+			// Lehnt das Zurückholen vor jedem Schreiben ab (Eintrag schon
+			// vorhanden, beschädigt), bleibt er im Papierkorb; das Entfernen
+			// wird trotzdem verworfen. Andere Fehler brechen ab.
+			if err := restoreTrashItem(ctx, tx, uid, trashID); err != nil &&
+				!errors.Is(err, errTrashWantExists) && !errors.Is(err, errTrashCorrupt) && !errors.Is(err, errTrashPhotos) {
+				return err
+			}
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+			d.id, m.jsonOrNull()); err != nil {
+			return err
+		}
 	}
-	if tx.Commit(ctx) == nil {
-		log.Printf("Warteschlange zu Discogs: Eintrag %d verworfen, Hinzufügen zur Sammlung nicht erfolgt", e.ID)
+	return nil
+}
+
+// keepWantAfterFailedAdd: Rückfall im Hintergrundprozess, falls das
+// Hinzufügen auf einem Weg verworfen wurde, der das Entfernen nicht selbst
+// verworfen hat. Bei einem Fehler bleibt alles unverändert und die
+// Warteschlange pausiert kurz (keine Schleife ohne Pause).
+func (a *App) keepWantAfterFailedAdd(ctx context.Context, uid string, e outboxEntry) bool {
+	err := func() error {
+		tx, err := a.db.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		if err := keepWantsForCancelledAdds(ctx, tx, uid); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}()
+	if err != nil {
+		log.Printf("Warteschlange zu Discogs: Eintrag %d: Wantlist-Eintrag zurückholen: %v", e.ID, err)
+		a.outboxRT().pauseFor(uid, time.Now(), outboxBackoffMin, newMsg("outbox_paused_internal", "Interner Fehler, Warteschlange pausiert"))
+		return false
 	}
+	log.Printf("Warteschlange zu Discogs: Eintrag %d verworfen, Hinzufügen zur Sammlung nicht erfolgt", e.ID)
+	return true
 }
 
 // --- HTTP ---

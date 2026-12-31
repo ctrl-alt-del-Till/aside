@@ -354,14 +354,18 @@ Wantlist (3e):
   abrufbar und sagt es nicht ausdrücklich, der Probelauf zeigt die Anfrage). Vor jedem Schreiben wird die
   Wantlist gelesen, danach nachgelesen; Bewertung 0 und leere Notizen, die Discogs annimmt, aber nicht
   umsetzt, enden als „angenommen, aber nicht übernommen“. Nie über `DELETE /releases/{r}/rating/{u}`.
+  `notes` und `rating` gehen immer zusammen (laut Doku ist `rating` sonst 0), das andere Feld mit dem
+  gerade gelesenen Stand; ändert Discogs es trotzdem, meldet das Nachlesen einen Fehler.
   Neue Einträge mit Release-ID werden bei `dry-run`/`on` eingereiht; ohne Release-ID nur lokal mit
   Hinweis; vorhandene nur lokale nur per Knopf „Zu Discogs hinzufügen“. Preisgrenze, Priorität, Gruppen
   und eigene Notizen bleiben lokal. Notizen und Bewertung von Discogs nur für Einträge auf der
   Discogs-Wantlist, mit Ausgangswerten wie `discogs_base` in 3b. Entfernen: „Hier und bei Discogs
   löschen“ mit Rückfrage, Papierkorb, Verwerfen holt den Eintrag zurück, bei `off` gesperrt, eigene
   Schwelle gegen Massenlöschung (Freigabe mit `kind: "want"`). „In die Sammlung übernehmen“: Entfernen
-  von der Wantlist hängt am Hinzufügen zur Sammlung (`depends_on`) und wird erst danach gesendet; wird
-  das Hinzufügen verworfen, bleibt der Eintrag bei Discogs und kommt aus dem Papierkorb zurück. Solange
+  von der Wantlist hängt am Hinzufügen zur Sammlung (`depends_on`) und wird erst danach gesendet; es
+  zählt nicht zur Löschsperre und wird von ihr nicht aufgehalten. Wird das Hinzufügen verworfen (auch
+  durch Löschen des Exemplars oder „nur lokal“), bleibt der Eintrag bei Discogs und kommt in derselben
+  Transaktion aus dem Papierkorb zurück. Solange
   ein Entfernen offen ist, legt der Abgleich den Eintrag nicht wieder an; offene Notizen oder Bewertungen
   überschreibt er nicht.
 

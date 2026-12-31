@@ -505,3 +505,213 @@ func TestNoWantWritesFromSyncReimportDiscardRestoreTrash(t *testing.T) {
 	e.app.discogsSchedulerTick(ctx, time.Now())
 	check("Papierkorb leeren")
 }
+
+// Übernehmen, während die Löschsperre der Wantlist greift: Verwerfen des
+// abgelehnten Hinzufügens holt den Eintrag in derselben Transaktion zurück.
+// Entfernen mit depends_on zählt nicht zur Sperre und wird von ihr nicht
+// aufgehalten.
+func TestWantMoveUnderRemovalBlock(t *testing.T) {
+	e := setupSync(t)
+	e.fake.set(func(f *fakeDiscogs) {
+		for i := int64(1); i <= 7; i++ {
+			f.wants = append(f.wants, fakeWant(4000+i, fmt.Sprintf("W%d", i), "", 0))
+		}
+	})
+	e.mustApply(e.preview(syncModeSync))
+	e.app.cfg.DiscogsWriteMode = discogsWriteOn
+	for i := 1; i <= 6; i++ {
+		wid := e.str(`SELECT id::text FROM wantlist_items WHERE user_id = $1 AND discogs_release_id = $2`, e.uid, 4000+i)
+		if rec := e.deleteWant(wid, true); rec.Code != 200 {
+			t.Fatal(rec.Code)
+		}
+	}
+	moved := e.str(`SELECT id::text FROM wantlist_items WHERE user_id = $1 AND discogs_release_id = 4007`, e.uid)
+	if rec := e.call(e.app.handleMoveWantToVault, "POST", "/", `{}`, "id", moved); rec.Code != http.StatusCreated {
+		t.Fatalf("übernehmen: %d %s", rec.Code, rec.Body.String())
+	}
+	var st struct {
+		WantRemovals map[string]any `json:"want_removals"`
+	}
+	_ = json.Unmarshal(e.call(e.app.handleOutboxStatus, "GET", "/", "").Body.Bytes(), &st)
+	if st.WantRemovals["open"] != float64(6) || st.WantRemovals["unreleased"] != float64(6) {
+		t.Fatalf("Zählung mit abhängigem Entfernen: %+v", st.WantRemovals)
+	}
+	e.mustConfirm()
+	e.fake.set(func(f *fakeDiscogs) { f.writeFault, f.writeFaultCount = "422", 1 })
+	e.drainOutbox()
+	if e.addState() != "failed" {
+		t.Fatalf("Ausgangslage: %q", e.addState())
+	}
+	// Verwerfen: sofort zurück, ohne den Hintergrundprozess.
+	if rec := e.call(e.app.handleOutboxCancel, "POST", "/", "", "entry", e.str(`SELECT id::text FROM discogs_outbox WHERE kind = 'add'`)); rec.Code != 200 {
+		t.Fatalf("verwerfen: %d %s", rec.Code, rec.Body.String())
+	}
+	if e.count(`SELECT COUNT(*) FROM wantlist_items WHERE id::text = $1 AND discogs_synced_at IS NOT NULL`, moved) != 1 ||
+		e.str(`SELECT state FROM discogs_outbox WHERE kind = 'want_remove' AND depends_on IS NOT NULL`) != "cancelled" {
+		t.Fatal("Eintrag nicht in derselben Transaktion zurückgeholt")
+	}
+	// Erneut übernehmen, diesmal klappt es: das abhängige Entfernen geht trotz Sperre hinaus.
+	if rec := e.call(e.app.handleMoveWantToVault, "POST", "/", `{}`, "id", moved); rec.Code != http.StatusCreated {
+		t.Fatalf("übernehmen 2: %d %s", rec.Code, rec.Body.String())
+	}
+	e.mustConfirm()
+	e.drainOutbox()
+	if e.writesWith("DELETE /users/testsammler/wants/4007") != 1 || e.writesWith("DELETE /users/testsammler/wants/") != 1 {
+		t.Fatalf("abhängiges Entfernen: %v", e.fake.writeLines())
+	}
+}
+
+// Hinzufügen auf anderem Weg verworfen (Exemplar gelöscht, „nur lokal“): der
+// Wantlist-Eintrag kommt sofort zurück.
+func TestWantKeptWhenAddCancelledOtherWays(t *testing.T) {
+	for _, way := range []string{"löschen", "nur lokal"} {
+		e, wid := setupWants(t, discogsWriteDryRun)
+		rec := e.call(e.app.handleMoveWantToVault, "POST", "/", `{}`, "id", wid)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("übernehmen: %d", rec.Code)
+		}
+		var it CollectionItem
+		_ = json.Unmarshal(rec.Body.Bytes(), &it)
+		if way == "löschen" {
+			rec = e.deleteItem(it.ID, false)
+		} else {
+			rec = e.call(e.app.handleSetDiscogsStatus, "PUT", "/", `{"status":"local"}`, "id", it.ID)
+		}
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", way, rec.Code, rec.Body.String())
+		}
+		if e.count(`SELECT COUNT(*) FROM wantlist_items WHERE id::text = $1`, wid) != 1 || e.wantStates(outboxKindWantRemove) != "cancelled" {
+			t.Fatalf("%s: Eintrag nicht zurück (%q)", way, e.wantStates(outboxKindWantRemove))
+		}
+	}
+}
+
+// Zurückholen scheitert mit einem Datenbankfehler: nichts ändert sich, kein
+// Erfolg gemeldet, keine Schleife ohne Pause.
+func TestWantKeepAfterAddDBError(t *testing.T) {
+	e, wid := setupWants(t, discogsWriteOn)
+	if rec := e.call(e.app.handleMoveWantToVault, "POST", "/", `{}`, "id", wid); rec.Code != http.StatusCreated {
+		t.Fatal(rec.Code)
+	}
+	ctx := context.Background()
+	// Beschädigter Papierkorb-Eintrag: das Einfügen scheitert in der Datenbank.
+	if _, err := e.pool.Exec(ctx, `UPDATE trash_items SET data = jsonb_set(data, '{item,release_year}', '"kein Jahr"') WHERE kind = 'wantlist_item'`); err != nil {
+		t.Fatal(err)
+	}
+	addID := e.str(`SELECT id::text FROM discogs_outbox WHERE kind = 'add'`)
+	if rec := e.call(e.app.handleOutboxCancel, "POST", "/", "", "entry", addID); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("Verwerfen bei Datenbankfehler: %d %s", rec.Code, rec.Body.String())
+	}
+	if e.addState() != "pending" || e.wantStates(outboxKindWantRemove) != "pending" {
+		t.Fatalf("teilweise geändert: %q %q", e.addState(), e.wantStates(outboxKindWantRemove))
+	}
+	// Rückfall im Hintergrundprozess: kein Erfolg, Pause statt Schleife.
+	if _, err := e.pool.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled' WHERE kind = 'add'`); err != nil {
+		t.Fatal(err)
+	}
+	e.mustConfirm()
+	if e.process() {
+		t.Fatal("Fehler als Erfolg gemeldet")
+	}
+	if e.wantStates(outboxKindWantRemove) != "pending" || e.app.outboxRT().paused(e.uid, time.Now()) == nil {
+		t.Fatalf("nach Fehler: %q, Pause %v", e.wantStates(outboxKindWantRemove), e.app.outboxRT().paused(e.uid, time.Now()))
+	}
+	if e.fake.writeCount() != 0 {
+		t.Fatalf("gesendet: %v", e.fake.writeLines())
+	}
+}
+
+// Notizen und Bewertung gehen immer zusammen, das andere Feld mit dem
+// gelesenen Stand. Auch wenn Discogs fehlende Felder auf den Standardwert
+// setzt, bleibt die Bewertung erhalten. Ändert Discogs das andere Feld doch,
+// meldet das Nachlesen einen Fehler.
+func TestWantNotesAndRatingTogether(t *testing.T) {
+	e, wid := setupWants(t, discogsWriteOn)
+	e.fake.set(func(f *fakeDiscogs) { f.wantMissingDefaults = true })
+	if rec := e.updateWant(wid, map[string]any{"set_discogs_notes": "neu", "discogs_base": map[string]any{"discogs_notes": "alt"}}); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	e.mustConfirm()
+	e.drainOutbox()
+	if b := e.lastBody(); b["notes"] != "neu" || b["rating"] != float64(3) {
+		t.Fatalf("Body Notiz: %v", b)
+	}
+	if w := e.fakeWantOf(wantRID); w.Notes != "neu" || w.Rating != 3 || e.wantStates(outboxKindWantNotes) != "done" {
+		t.Fatalf("Bewertung verloren: %+v %q", w, e.wantStates(outboxKindWantNotes))
+	}
+	if rec := e.updateWant(wid, map[string]any{"set_discogs_rating": 4, "discogs_base": map[string]any{"discogs_rating": 3}}); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	e.mustConfirm()
+	e.drainOutbox()
+	if b := e.lastBody(); b["notes"] != "neu" || b["rating"] != float64(4) {
+		t.Fatalf("Body Bewertung: %v", b)
+	}
+	// Discogs ändert beim Schreiben der Notiz die Bewertung mit.
+	e.fake.set(func(f *fakeDiscogs) {
+		f.beforeReply = func() { e.fake.set(func(f *fakeDiscogs) { f.wants[0].Rating = 1; f.beforeReply = nil }) }
+	})
+	if rec := e.updateWant(wid, map[string]any{"set_discogs_notes": "noch neuer", "discogs_base": map[string]any{"discogs_notes": "neu"}}); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	e.mustConfirm()
+	e.drainOutbox()
+	if !strings.HasSuffix(e.wantStates(outboxKindWantNotes), "failed") || e.lastErrCodeOf(outboxKindWantNotes) != "outbox_want_other_changed" {
+		t.Fatalf("anderes Feld mitgeändert: %q %q", e.wantStates(outboxKindWantNotes), e.lastErrCodeOf(outboxKindWantNotes))
+	}
+}
+
+// Nach dem Senden: Ist das Tempolimit belegt, wird die Sperre freigegeben und
+// im nächsten Durchgang nachgelesen (Wantlist und Sammlung).
+func TestNoWaitUnderLockAfterSend(t *testing.T) {
+	e, wid := setupWants(t, discogsWriteOn)
+	e.fake.set(func(f *fakeDiscogs) {
+		f.instances = []dcInstance{fakeInstance(obIID, obRID, "Band", "Platte", day(2020, 1, 1), "", "", "")}
+	})
+	e.mustApply(e.preview(syncModeSync))
+	id := e.str(`SELECT id::text FROM collection_items WHERE user_id = $1 AND discogs_instance_id = $2`, e.uid, obIID)
+	e.mustSet(id, `{"rating":4}`)
+	if rec := e.updateWant(wid, map[string]any{"set_discogs_notes": "neu", "discogs_base": map[string]any{"discogs_notes": "alt"}}); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	e.mustConfirm()
+	e.fake.set(func(f *fakeDiscogs) { f.zeroRemainingOnWrite = true })
+	unblock := func() {
+		l := e.app.limiter()
+		l.mu.Lock()
+		l.blockedUntil = time.Time{}
+		l.mu.Unlock()
+	}
+	for _, kind := range []string{outboxKindRating, outboxKindWantNotes} {
+		before := len(e.fake.requests)
+		start := time.Now()
+		if !e.process() {
+			t.Fatalf("%s: nicht bearbeitet", kind)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("%s: unter der Sperre gewartet (%v)", kind, d)
+		}
+		if st := e.str(`SELECT state FROM discogs_outbox WHERE kind = $1`, kind); st != "verifying" {
+			t.Fatalf("%s: %q", kind, st)
+		}
+		if n := len(e.fake.requests) - before; n != 2 { // Lesen vor dem Senden, Senden
+			t.Fatalf("%s: %d Anfragen, %v", kind, n, e.fake.requests[before:])
+		}
+		if !e.app.userLock(e.uid).TryLock() {
+			t.Fatalf("%s: Sperre gehalten", kind)
+		}
+		e.app.userLock(e.uid).Unlock()
+		unblock()
+		if kind == outboxKindRating {
+			e.process() // fällige Nachprüfung der Bewertung, jetzt ohne Tempolimit
+			if st := e.str(`SELECT state FROM discogs_outbox WHERE kind = 'rating'`); st != "done" {
+				t.Fatalf("Bewertung nachgelesen: %q", st)
+			}
+		}
+	}
+	e.fake.set(func(f *fakeDiscogs) { f.zeroRemainingOnWrite = false })
+	e.drainOutbox()
+	if e.str(`SELECT string_agg(state, ',' ORDER BY id) FROM discogs_outbox`) != "done,done" {
+		t.Fatalf("nachgelesen: %q", e.states())
+	}
+}

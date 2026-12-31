@@ -105,9 +105,12 @@ func lockAddForItem(ctx context.Context, tx pgx.Tx, uid, itemID string) (bool, e
 // Hinzufügen verwerfen (Exemplar gelöscht oder auf „nur lokal“ gestellt). Es
 // wird nichts gesendet. Vorher mit lockAddForItem geprüft.
 func cancelPendingAdd(ctx context.Context, tx pgx.Tx, uid, itemID string, m msg) error {
-	_, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $3::jsonb, updated_at = NOW()
-		WHERE user_id = $1 AND item_id::text = $2 AND kind = 'add' AND state IN ('pending','failed')`, uid, itemID, m.jsonOrNull())
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $3::jsonb, updated_at = NOW()
+		WHERE user_id = $1 AND item_id::text = $2 AND kind = 'add' AND state IN ('pending','failed')`, uid, itemID, m.jsonOrNull()); err != nil {
+		return err
+	}
+	// Kam das Exemplar aus der Wantlist, bleibt der Eintrag dort.
+	return keepWantsForCancelledAdds(ctx, tx, uid)
 }
 
 // loadAddsInFlight: gesendete Hinzufügen-Einträge je Exemplar mit den vorher
