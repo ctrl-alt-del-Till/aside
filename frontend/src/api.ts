@@ -373,6 +373,9 @@ export const api = {
   backupFile(name: string) {
     return fetchFile(`/api/backup/files/${encodeURIComponent(name)}`, name)
   },
+  deleteBackupFile(name: string) {
+    return request<{ deleted: string[] }>(`/api/backup/files/${encodeURIComponent(name)}`, { method: 'DELETE' })
+  },
   restorePreview(backupJson: string) {
     return request<RestorePreview>('/api/backup/restore/preview', { method: 'POST', body: backupJson })
   },

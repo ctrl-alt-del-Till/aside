@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,10 +23,12 @@ import (
 // Wiederherstellung.
 
 const (
-	backupRetentionDays = 30
+	backupRetentionDays = 14
 	backupKeepMinDaily  = 7
-	backupHour          = 3
-	backupMinute        = 30
+	// Sicherungen vor einer Änderung: nur die neuesten, unabhängig vom Alter
+	backupKeepBefore = 5
+	backupHour       = 3
+	backupMinute     = 30
 )
 
 var backupLocation = mustLoadLocation("Europe/Berlin")
@@ -62,6 +65,14 @@ func classifyBackupName(name string) (kind backupKind, date time.Time, ok bool) 
 		return backupKindPreRestore, d, true
 	}
 	return "", time.Time{}, false
+}
+
+// backupReason: Anlass einer Sicherung für die Anzeige ("daily" oder z. B. "abgleich").
+func backupReason(name string) string {
+	if m := prerestoreBackRe.FindStringSubmatch(name); m != nil {
+		return m[1]
+	}
+	return string(backupKindDaily)
 }
 
 // backupState hält das Ergebnis der letzten Prüfung und des letzten Laufs.
@@ -228,14 +239,21 @@ func (a *App) writeBeforeBackup(ctx context.Context, uid string, now time.Time, 
 		return "", err
 	}
 	log.Printf("Sicherung vor Änderung geschrieben: %s/%s", uid, name)
+	// Gleich aufräumen: nur die 5 neuesten bleiben, die neue immer.
+	if removed, err := pruneBackups(dir, now, name); err != nil {
+		log.Printf("BACKUP FEHLER: Aufräumen %s: %v", uid, err)
+	} else if len(removed) > 0 {
+		log.Printf("Alte Sicherungen gelöscht (%s): %d Dateien", uid, len(removed))
+	}
 	return name, nil
 }
 
-// pruneBackups löscht Sicherungen, die älter als 30 Tage sind.
-// Die 7 neuesten täglichen Sicherungen bleiben immer erhalten, auch wenn sie
-// älter sind. Von den Sicherungen vor einer Wiederherstellung bleibt die
-// neueste immer erhalten. Andere Dateien werden nie angefasst.
-func pruneBackups(dir string, now time.Time) (removed []string, err error) {
+// pruneBackups räumt auf. Tägliche Sicherungen: älter als 14 Tage wird
+// gelöscht, die 7 neuesten Tage (CSV und JSON) bleiben immer. Sicherungen vor
+// einer Änderung: nur die 5 neuesten bleiben, unabhängig vom Alter. keep (z. B.
+// die gerade angelegte Sicherung) bleibt immer. Andere Dateien werden nie
+// angefasst.
+func pruneBackups(dir string, now time.Time, keep string) (removed []string, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -253,7 +271,7 @@ func pruneBackups(dir string, now time.Time) (removed []string, err error) {
 		kind backupKind
 		date time.Time
 	}
-	var files []fileInfo
+	var files, before []fileInfo
 	for _, e := range entries {
 		if !e.Type().IsRegular() {
 			continue
@@ -262,9 +280,13 @@ func pruneBackups(dir string, now time.Time) (removed []string, err error) {
 		if !ok {
 			continue
 		}
-		files = append(files, fileInfo{e.Name(), kind, date})
-		if kind == backupKindDaily {
+		f := fileInfo{e.Name(), kind, date}
+		files = append(files, f)
+		switch kind {
+		case backupKindDaily:
 			dailyDates[date.Format("2006-01-02")] = date
+		case backupKindPreRestore:
+			before = append(before, f)
 		}
 	}
 
@@ -280,28 +302,37 @@ func pruneBackups(dir string, now time.Time) (removed []string, err error) {
 		}
 	}
 
-	var newestPre time.Time
-	for _, f := range files {
-		if f.kind == backupKindPreRestore && f.date.After(newestPre) {
-			newestPre = f.date
+	sort.Slice(before, func(i, j int) bool {
+		if !before[i].date.Equal(before[j].date) {
+			return before[i].date.After(before[j].date)
+		}
+		return before[i].name > before[j].name
+	})
+	keepBefore := map[string]bool{}
+	for i, f := range before {
+		if i < backupKeepBefore {
+			keepBefore[f.name] = true
 		}
 	}
 
 	for _, f := range files {
-		if !f.date.Before(cutoff) {
+		if f.name == keep {
 			continue
 		}
 		switch f.kind {
 		case backupKindDaily:
-			if keepDaily[f.date.Format("2006-01-02")] {
+			if !f.date.Before(cutoff) || keepDaily[f.date.Format("2006-01-02")] {
 				continue
 			}
 		case backupKindPreRestore:
-			if f.date.Equal(newestPre) {
+			if keepBefore[f.name] {
 				continue
 			}
 		}
 		if err := os.Remove(filepath.Join(dir, f.name)); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue // gleichzeitig schon aufgeräumt
+			}
 			return removed, err
 		}
 		removed = append(removed, f.name)
@@ -335,7 +366,7 @@ func (a *App) runDailyBackups(ctx context.Context, now time.Time) {
 				continue
 			}
 			dir, _ := a.userBackupDir(uid)
-			removed, err := pruneBackups(dir, now)
+			removed, err := pruneBackups(dir, now, "")
 			if err != nil {
 				log.Printf("BACKUP FEHLER: Aufräumen %s: %v", uid, err)
 				errs[uid] = msgOf(wrapCode("backup_prune_failed", "Aufräumen alter Sicherungen fehlgeschlagen", err))
@@ -411,6 +442,7 @@ func (a *App) startBackupScheduler(ctx context.Context) {
 type BackupFileInfo struct {
 	Name      string    `json:"name"`
 	Kind      string    `json:"kind"`
+	Reason    string    `json:"reason"`
 	Format    string    `json:"format"`
 	Size      int64     `json:"size"`
 	CreatedAt time.Time `json:"created_at"`
@@ -444,6 +476,7 @@ func (a *App) listUserBackups(uid string) ([]BackupFileInfo, error) {
 		out = append(out, BackupFileInfo{
 			Name:      e.Name(),
 			Kind:      string(kind),
+			Reason:    backupReason(e.Name()),
 			Format:    strings.TrimPrefix(filepath.Ext(e.Name()), "."),
 			Size:      info.Size(),
 			CreatedAt: info.ModTime().UTC(),
@@ -527,6 +560,7 @@ func (a *App) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 		"dir_error":      st.dirErr,
 		"retention_days": backupRetentionDays,
 		"keep_min_daily": backupKeepMinDaily,
+		"keep_before":    backupKeepBefore,
 		"schedule": newMsg("backup_schedule", fmt.Sprintf("täglich %02d:%02d Uhr (Europe/Berlin)", backupHour, backupMinute),
 			"time", fmt.Sprintf("%02d:%02d", backupHour, backupMinute), "zone", "Europe/Berlin"),
 	}
@@ -609,6 +643,95 @@ func (a *App) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
+var (
+	errBackupBusy     = errCode("backup_busy", "Gerade läuft eine Sicherung. Bitte gleich noch einmal versuchen.")
+	errBackupLastJSON = errCode("backup_last_json", "Die letzte JSON-Sicherung lässt sich nicht löschen.")
+)
+
+// handleDeleteBackup löscht eine Sicherung des eigenen Kontos. Bei täglichen
+// Sicherungen werden CSV und JSON des Tages zusammen gelöscht. Die letzte
+// JSON-Sicherung bleibt immer. Nicht während einer Sicherung (runMu) oder
+// einer Wiederherstellung bzw. eines Abgleichs (userLock).
+func (a *App) handleDeleteBackup(w http.ResponseWriter, r *http.Request) {
+	uid := getUserID(r)
+	name := r.PathValue("name")
+	kind, date, ok := classifyBackupName(name)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "filename_invalid", "Ungültiger Dateiname")
+		return
+	}
+	dir, err := a.userBackupDir(uid)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "filename_invalid", "Ungültiger Dateiname")
+		return
+	}
+	lock := a.userLock(uid)
+	if !lockWithin(r.Context(), lock, handlerLockWait) {
+		writeErrorErr(w, http.StatusConflict, "sync_busy", errSyncBusy)
+		return
+	}
+	defer lock.Unlock()
+	st := a.backups()
+	if !st.runMu.TryLock() {
+		writeErrorErr(w, http.StatusConflict, "backup_busy", errBackupBusy)
+		return
+	}
+	defer st.runMu.Unlock()
+
+	// os.Root verhindert, dass ein Pfad oder Symlink den Ordner verlässt.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "file_not_found", "Datei nicht gefunden")
+		return
+	}
+	defer root.Close()
+	regular := func(n string) bool {
+		fi, err := root.Lstat(n)
+		return err == nil && fi.Mode().IsRegular()
+	}
+	if !regular(name) {
+		writeError(w, http.StatusNotFound, "file_not_found", "Datei nicht gefunden")
+		return
+	}
+	targets := []string{name}
+	if kind == backupKindDaily {
+		day := "aside-" + date.Format("2006-01-02")
+		targets = nil
+		for _, n := range []string{day + ".csv", day + ".json"} {
+			if regular(n) {
+				targets = append(targets, n)
+			}
+		}
+	}
+	// Die letzte vorhandene JSON-Sicherung bleibt.
+	files, err := a.listUserBackups(uid)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "backups_read_failed", "Sicherungen konnten nicht gelesen werden")
+		return
+	}
+	jsonLeft := 0
+	for _, f := range files {
+		if f.Format == "json" && !slices.Contains(targets, f.Name) {
+			jsonLeft++
+		}
+	}
+	if jsonLeft == 0 {
+		writeErrorErr(w, http.StatusConflict, "backup_last_json", errBackupLastJSON)
+		return
+	}
+	var deleted []string
+	for _, n := range targets {
+		if err := root.Remove(n); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("BACKUP FEHLER: Löschen %s/%s: %v", uid, n, err)
+			writeError(w, http.StatusInternalServerError, "backup_delete_failed", "Sicherung konnte nicht gelöscht werden")
+			return
+		}
+		deleted = append(deleted, n)
+	}
+	log.Printf("Sicherung gelöscht (%s): %v", uid, deleted)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
 func readRestoreBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {

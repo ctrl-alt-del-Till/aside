@@ -163,9 +163,14 @@ Without `TEST_DATABASE_URL` the database tests are skipped, unless
   wählbar, Standard Semikolon) und JSON-Vollsicherung. Auf dem iPhone die
   Datei laden und dann „Teilen“ tippen.
 - **Automatisch**: täglich 03:30 Uhr (Europe/Berlin) CSV und JSON je Konto
-  nach `./backups/<Konto-ID>/`. Aufbewahrung 30 Tage, die 7 neuesten
-  täglichen Sicherungen bleiben immer erhalten. Ist der Ordner nicht
-  beschreibbar, steht das im Log und in der App.
+  nach `./backups/<Konto-ID>/`. Tägliche Sicherungen bleiben 14 Tage, die
+  7 neuesten immer. Von den Sicherungen vor einer Änderung (Abgleich, Neu
+  einlesen, „Alles verwerfen“, Wiederherstellung) bleiben die 5 neuesten,
+  unabhängig vom Alter. Ist der Ordner nicht beschreibbar, steht das im Log
+  und in der App.
+- **Gespeicherte Sicherungen** lassen sich in der App einzeln herunterladen
+  und löschen (tägliche CSV und JSON zusammen). Die letzte JSON-Sicherung
+  lässt sich nicht löschen.
 - **Wiederherstellung** aus einer JSON-Sicherung mit Vorschau. Ersetzt alle
   lokalen Daten des Kontos; vorher wird der aktuelle Stand als
   `aside-vor-wiederherstellung-….json` gesichert. Es wird nichts an Discogs

@@ -133,6 +133,7 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("GET /api/backup/status", a.handleBackupStatus)
 	rt.auth("GET /api/backup/files", a.handleListBackups)
 	rt.auth("GET /api/backup/files/{name}", a.handleDownloadBackup)
+	rt.auth("DELETE /api/backup/files/{name}", a.handleDeleteBackup)
 	rt.auth("POST /api/backup/restore/preview", a.handleRestorePreview)
 	rt.auth("POST /api/backup/restore", a.handleRestore)
 	rt.auth("GET /api/wantlist", a.handleListWantlist)

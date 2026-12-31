@@ -75,6 +75,7 @@ Vor dem Merge, nachdem die Tests grün sind.
   Exemplare des Release. `POST … {"rating":0}` nimmt Discogs mit 2xx an, setzt es aber nicht um
   (am echten Konto festgestellt 30.12.2026).
 - Exemplar löschen: `DELETE .../folders/{f}/releases/{r}/instances/{i}`
+  Hinzufügen und Löschen am echten Konto getestet (31.12.2026): beides klappt.
 - Felder auflisten: `GET /users/{u}/collection/fields`
 - Feld schreiben: `POST .../instances/{i}/fields/{field_id}` mit `value`. Bei Auswahlfeldern muss der Wert exakt einer Option entsprechen.
   Am echten Konto bestätigt (30.12.2026): JSON-Body `{"value": …}` wird für Zustand Platte, Zustand Hülle
@@ -100,6 +101,10 @@ Kommt zuerst, damit vor jedem Schreibzugriff eine Sicherung existiert.
 - JSON-Export als vollständige Sicherung samt Wantlist, Playlists, Standorten und eigenen Feldern.
 - Wiederherstellung aus JSON mit Vorschau. Sie ändert nur lokale Daten und sendet nichts an Discogs.
 - Täglich automatisch CSV und JSON in einen eigenen Ordner schreiben. 30 Tage aufheben.
+  Geändert (31.12.2026): tägliche Sicherungen 14 Tage, mindestens die 7 neuesten; Sicherungen vor einer
+  Änderung nur die 5 neuesten, unabhängig vom Alter, aufgeräumt auch direkt nach dem Anlegen (die neue
+  bleibt immer). Sicherungen lassen sich einzeln löschen (`DELETE /api/backup/files/{name}`, tägliche CSV
+  und JSON zusammen); die letzte JSON-Sicherung nie.
 - Auf dem iPhone: Knopf „Sammlung exportieren“, der das Teilen-Menü öffnet.
 
 Fertig, wenn Export, Leeren einer Testdatenbank und Wiederherstellung denselben Stand ergeben.

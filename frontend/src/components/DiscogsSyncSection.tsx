@@ -1,6 +1,7 @@
 import { CSSProperties, ReactNode, useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, ExternalLink, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '../api'
+import { Collapsible } from './Collapsible'
 import type { DetailStatus, SyncFieldChange, SyncLocalSummary, SyncMode, SyncPlan, SyncStatus, TrashItem } from '../types'
 import { fmtDateTime, hasKey, t, tm, tp, type MessageKey } from '../i18n'
 import { DiscogsAttribution } from './DiscogsAttribution'
@@ -622,11 +623,15 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
           )}
 
           {/* Papierkorb */}
-          <details style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem', minHeight: 32 }}>
-              <Trash2 size={14} style={{ verticalAlign: '-2px' }} /> {t('sync.trash.title', { n: trash.length })}
-            </summary>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+          <Collapsible
+            testId="trash"
+            title={
+              <>
+                <Trash2 size={14} style={{ verticalAlign: '-2px' }} /> {t('sync.trash.title', { n: trash.length })}
+              </>
+            }
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={muted}>{t('sync.trash.text')}</div>
               {trash.map((item) => (
                 <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
@@ -645,7 +650,7 @@ export function DiscogsSyncSection({ onChanged }: { onChanged?: () => void }) {
                 </div>
               ))}
             </div>
-          </details>
+          </Collapsible>
 
           {/* Komplett neu einlesen */}
           <details style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
