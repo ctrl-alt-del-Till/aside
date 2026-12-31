@@ -20,6 +20,8 @@ import { t } from '../i18n'
 import { BarcodeScanner } from './BarcodeScanner'
 import { ReleaseInspector } from './ReleaseInspector'
 import { LocationPicker } from './LocationPicker'
+import { CustomFieldInputs } from './CustomFields'
+import { buildCustomPatch, useCustomFields, type CustomDraftValue } from '../customFields'
 
 interface Props {
   defaultCurrency: Currency
@@ -136,6 +138,10 @@ export function AddRecordModal({
   const [purchaseCurrency] = useState<Currency>(defaultCurrency)
   const [purchaseDate, setPurchaseDate] = useState('')
   const [shelfLocation, setShelfLocation] = useState('')
+  // Eigene Felder (nur in aside): nur angefasste Felder gehen mit.
+  const { fields: customFields } = useCustomFields()
+  const [customDraft, setCustomDraft] = useState<Record<string, CustomDraftValue>>({})
+  const setCustom = (id: string, v: CustomDraftValue) => setCustomDraft((d) => ({ ...d, [id]: v }))
   const [purchaseSource, setPurchaseSource] = useState('')
   const [estimatedValue, setEstimatedValue] = useState('')
   const [valueCurrency, setValueCurrency] = useState<Currency>(defaultCurrency)
@@ -324,6 +330,7 @@ export function AddRecordModal({
         folders: selectedFolders,
         notes: notes.trim(),
         client_key: saveKey.current,
+        custom_values_patch: buildCustomPatch(customFields, {}, customDraft),
       })
       saveKey.current = newClientKey()
       onAdded(item)
@@ -338,6 +345,7 @@ export function AddRecordModal({
         setLockValue(false)
         setSelectedFolders(defaultFolder ? [defaultFolder] : [])
         setNotes('')
+        setCustomDraft({})
         setMediaCondition('')
         setSleeveCondition('')
         setTab('scan')
@@ -650,6 +658,7 @@ export function AddRecordModal({
                         <label>{t('record.f.locationLabel')}</label>
                         <LocationPicker value={shelfLocation} onChange={setShelfLocation} />
                       </div>
+                      <CustomFieldInputs fields={customFields} draft={customDraft} onChange={setCustom} />
                       {customFolders.length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -1047,6 +1056,7 @@ export function AddRecordModal({
                   <label>{t('record.f.locationLabel')}</label>
                   <LocationPicker value={shelfLocation} onChange={setShelfLocation} />
                 </div>
+                <CustomFieldInputs fields={customFields} draft={customDraft} onChange={setCustom} />
                 <div className="field">
                   <label>{t('add.boughtFromOpt')}</label>
                   <input

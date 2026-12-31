@@ -24,9 +24,11 @@ import { ReleaseInspector } from './ReleaseInspector'
 import { DiscogsDataNotice } from './DiscogsAttribution'
 import { discogsFieldEditable, discogsRawCondition, useDiscogsMeta } from '../discogsMeta'
 import { discogsStatusLabel, editionText, effectiveCountry } from '../versions'
-import type { DiscogsEditBase, ReleaseDetails } from '../types'
+import type { CustomValue, DiscogsEditBase, ReleaseDetails } from '../types'
 import { safeHref } from '../links'
 import { LocationPicker } from './LocationPicker'
+import { CustomFieldInputs, CustomFieldsView } from './CustomFields'
+import { buildCustomPatch, useCustomFields, type CustomDraftValue } from '../customFields'
 import { DiscogsValues } from './DiscogsValues'
 import { refreshOutboxItems, useOutboxItems } from '../outbox'
 
@@ -46,7 +48,7 @@ interface Props {
 // Tracklist wird in der Detailansicht nicht bearbeitet und nicht mitgeschickt:
 // Der Server behält sie, auch wenn die schlanke Liste sie nicht enthält.
 function savableItem(it: CollectionItem): Partial<CollectionItem> {
-  const { tracklist: _t, search_extra: _s, discogs_details: _d, discogs_details_stale: _ds, ...rest } = it
+  const { tracklist: _t, search_extra: _s, discogs_details: _d, discogs_details_stale: _ds, custom_values: _cv, ...rest } = it
   return rest
 }
 
@@ -230,6 +232,11 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
     sleeve_condition: item.sleeve_condition || '',
     notes: item.notes || '',
   }))
+  // Eigene Felder: Stand beim Öffnen der Bearbeitung und angefasste Felder.
+  // Gesendet werden nur geänderte Felder (custom_values_patch).
+  const { fields: customFields } = useCustomFields()
+  const [customInitial, setCustomInitial] = useState<Record<string, CustomValue>>(() => ({ ...(item.custom_values || {}) }))
+  const [customDraft, setCustomDraft] = useState<Record<string, CustomDraftValue>>({})
   // Inzwischen geänderte Felder (409 discogs_field_changed): aktueller Wert je Feld
   const [fieldConflict, setFieldConflict] = useState<Partial<DiscogsEditBase> | null>(null)
 
@@ -239,6 +246,8 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
     setNotes(item.notes)
     setEditBase({ media_condition: item.media_condition || '', sleeve_condition: item.sleeve_condition || '', notes: item.notes || '' })
     setFieldConflict(null)
+    setCustomInitial({ ...(item.custom_values || {}) })
+    setCustomDraft({})
     setEditing(true)
   }
 
@@ -520,6 +529,7 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
         folders,
         notes: notesEditable ? notes.trim() : item.notes,
         ...(linked ? { discogs_base: editBase } : {}),
+        custom_values_patch: buildCustomPatch(customFields, customInitial, customDraft),
       })
       const conditionChanged = mediaCondition !== item.media_condition
       let finalItem = updated
@@ -1461,6 +1471,9 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                 </div>
               )}
 
+              {/* Eigene Felder (nur in aside) */}
+              <CustomFieldsView item={item} fields={customFields} onUpdated={onUpdated} notify={notify} />
+
               {/* Release-Details von Discogs (höchstens sechs Stunden alt) */}
               {item.discogs_release_id && (
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.86rem' }}>
@@ -2320,6 +2333,14 @@ export function RecordDetailModal({ item: listItem, customFolders = [], playlist
                   </div>
                 </div>
               </div>
+
+              {/* Eigene Felder (nur in aside) */}
+              <CustomFieldInputs
+                fields={customFields}
+                initial={customInitial}
+                draft={customDraft}
+                onChange={(id, v) => setCustomDraft((d) => ({ ...d, [id]: v }))}
+              />
 
               {/* Section 3: Signed */}
               <div
