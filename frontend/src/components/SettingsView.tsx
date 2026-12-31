@@ -8,6 +8,7 @@ import { LanguageSwitch } from './LanguageSwitch'
 import { PhotoManagerModal } from './PhotoManagerModal'
 import { BackupSection } from './BackupSection'
 import { LocationManager } from './LocationManager'
+import { CustomFieldManager } from './CustomFieldManager'
 import { DiscogsSyncSection } from './DiscogsSyncSection'
 import { OutboxSection } from './OutboxSection'
 
@@ -408,6 +409,11 @@ export function SettingsView({
       {/* Standorte */}
       <div data-section="locations" style={{ display: 'contents' }}>
         <LocationManager notify={notify} onChanged={onCollectionImported} />
+      </div>
+
+      {/* Eigene Felder (nur in aside) */}
+      <div data-section="custom-fields" style={{ display: 'contents' }}>
+        <CustomFieldManager notify={notify} onChanged={onCollectionImported} />
       </div>
 
       {/* Sicherung: Export, automatische Sicherungen, Wiederherstellung */}

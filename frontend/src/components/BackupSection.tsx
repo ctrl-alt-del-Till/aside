@@ -418,6 +418,16 @@ export function BackupSection() {
                 </span>
               </div>
             )}
+            {(preview.custom_values_lost ?? 0) > 0 && (
+              <div style={errorBox} data-testid="restore-custom-lost">
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{tp('backup.customLost', preview.custom_values_lost ?? 0)}</span>
+              </div>
+            )}
+            {(preview.custom_fields_renamed?.length ?? 0) > 0 && (
+              <div style={mutedText}>{t('backup.customRenamed', { list: (preview.custom_fields_renamed ?? []).join(', ') })}</div>
+            )}
+            {(preview.custom_values_dropped ?? 0) > 0 && <div style={mutedText}>{tp('backup.customDropped', preview.custom_values_dropped ?? 0)}</div>}
             {preview.unknown_columns.length > 0 && (
               <div style={mutedText}>{t('backup.unknownColumns', { list: preview.unknown_columns.join(', ') })}</div>
             )}
