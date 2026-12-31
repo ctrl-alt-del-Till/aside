@@ -390,6 +390,9 @@ aufgebaut. Reihenfolge:
 Fertig, wenn Tests für Netzausfall, 429, Neustart mitten im Lauf, Konflikte und den Neuaufbau grün
 sind.
 
+Stand 31.12.2026: Phase 3 ist abgeschlossen. 3a bis 3e (PR #9 bis #13 und #15, dazu der Fix zum
+Entfernen der Bewertung, PR #10) sind gemergt. Die Wantlist (3e) ist am echten Discogs-Konto getestet.
+
 ## Phase 4: Eigene Felder (nur lokal)
 - In den Einstellungen anlegen, umbenennen, sortieren und löschen.
 - Typen: Text, Auswahl, Ja/Nein, Datum, Zahl.
