@@ -661,7 +661,18 @@ export interface DiscogsEditBase {
   notes: string
 }
 
-export type OutboxKind = 'rating' | 'folder' | 'media' | 'sleeve' | 'notes' | 'add' | 'remove'
+export type OutboxKind =
+  | 'rating'
+  | 'folder'
+  | 'media'
+  | 'sleeve'
+  | 'notes'
+  | 'add'
+  | 'remove'
+  | 'want_add'
+  | 'want_remove'
+  | 'want_notes'
+  | 'want_rating'
 
 export interface OutboxDryRun {
   outcome: 'send' | 'nothing' | 'gone' | 'check'
@@ -670,11 +681,14 @@ export interface OutboxDryRun {
   body?: Record<string, unknown>
   discogs_value?: unknown
   conflict?: boolean
+  // wird erst gesendet, wenn das Hinzufügen zur Sammlung bestätigt ist
+  after_add?: boolean
 }
 
 export interface OutboxEntry {
   id: number
   item_id: string | null
+  want_id?: string | null
   kind: OutboxKind
   label: string
   value: unknown
@@ -712,5 +726,14 @@ export interface OutboxStatus {
   paused: { until: string; reason: ServerMsg } | null
   confirm_fingerprint: string
   // Schutz vor Massenlöschung
-  removals?: { open: number; sent_24h: number; limit: number; unreleased: number; blocked: boolean }
+  removals?: OutboxRemovals
+  want_removals?: OutboxRemovals
+}
+
+export interface OutboxRemovals {
+  open: number
+  sent_24h: number
+  limit: number
+  unreleased: number
+  blocked: boolean
 }

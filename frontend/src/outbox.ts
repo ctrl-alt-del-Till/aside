@@ -7,6 +7,8 @@ import { api } from './api'
 export type WriteState = 'pending' | 'failed'
 
 let current: Record<string, WriteState> = {}
+// Wantlist-Einträge mit offenem Eintrag und der Schreibmodus des Servers
+let wantSnap: { wants: Record<string, WriteState>; mode: string } = { wants: {}, mode: 'off' }
 let loading: Promise<void> | null = null
 let loadedOnce = false
 const listeners = new Set<() => void>()
@@ -17,6 +19,7 @@ export function refreshOutboxItems(): Promise<void> {
       .outboxItems()
       .then((r) => {
         current = r.items || {}
+        wantSnap = { wants: r.wants || {}, mode: r.mode || 'off' }
         loadedOnce = true
         listeners.forEach((l) => l())
       })
@@ -45,4 +48,23 @@ export function useOutboxItems(): Record<string, WriteState> {
     return () => window.clearInterval(id)
   }, [waiting])
   return items
+}
+
+// Status je Wantlist-Eintrag und Schreibmodus (off, dry-run, on).
+export function useOutboxWants(): { wants: Record<string, WriteState>; mode: string } {
+  const snap = useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => wantSnap,
+  )
+  if (!loadedOnce && !loading) void refreshOutboxItems()
+  const waiting = Object.keys(snap.wants).length > 0
+  useEffect(() => {
+    if (!waiting) return
+    const id = window.setInterval(() => void refreshOutboxItems(), 20000)
+    return () => window.clearInterval(id)
+  }, [waiting])
+  return snap
 }

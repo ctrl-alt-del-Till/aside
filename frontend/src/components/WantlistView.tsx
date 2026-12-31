@@ -16,7 +16,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
+import { refreshOutboxItems, useOutboxWants } from '../outbox'
+import { WriteStatePill, ratingText } from './DiscogsValues'
 import { CrateDigModal } from './CrateDigModal'
 import { QuickVaultModal, type QuickVaultValues } from './QuickVaultModal'
 import {
@@ -83,6 +85,16 @@ export function WantlistView({
   const [editFolders, setEditFolders] = useState<string[]>([])
   const [editNotes, setEditNotes] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
+
+  // Notizen und Bewertung von Discogs: nur für Einträge auf der Discogs-Wantlist
+  // und nur bei dry-run oder on. Ausgangswerte beim Öffnen (discogs_base), damit
+  // Werte aus einem offenen Fenster neuere nie überschreiben.
+  const [editDiscogsNotes, setEditDiscogsNotes] = useState('')
+  const [editDiscogsRating, setEditDiscogsRating] = useState(0)
+  const [editBase, setEditBase] = useState<{ discogs_notes: string; discogs_rating: number } | null>(null)
+  const [editConflict, setEditConflict] = useState<{ discogs_notes?: string; discogs_rating?: number } | null>(null)
+  const { wants: wantStates, mode: writeMode } = useOutboxWants()
+  const canWrite = writeMode === 'on' || writeMode === 'dry-run'
 
   // Move to Vault modal
   const [movingItem, setMovingItem] = useState<WantlistItem | null>(null)
@@ -220,6 +232,26 @@ export function WantlistView({
     setEditPriority(it.priority || 'normal')
     setEditFolders(it.folders || [])
     setEditNotes(it.notes || '')
+    setEditDiscogsNotes(it.discogs_notes || '')
+    setEditDiscogsRating(it.discogs_rating || 0)
+    setEditBase({ discogs_notes: it.discogs_notes || '', discogs_rating: it.discogs_rating || 0 })
+    setEditConflict(null)
+  }
+
+  // Konflikt: meinen Wert behalten (Ausgangswert = aktueller Stand) oder den von Discogs übernehmen.
+  function resolveConflict(keepMine: boolean) {
+    if (!editConflict || !editBase) return
+    const next = { ...editBase }
+    if (editConflict.discogs_notes !== undefined) {
+      next.discogs_notes = editConflict.discogs_notes
+      if (!keepMine) setEditDiscogsNotes(editConflict.discogs_notes)
+    }
+    if (editConflict.discogs_rating !== undefined) {
+      next.discogs_rating = editConflict.discogs_rating
+      if (!keepMine) setEditDiscogsRating(editConflict.discogs_rating)
+    }
+    setEditBase(next)
+    setEditConflict(null)
   }
 
   async function handleSaveEdit(e: FormEvent) {
@@ -228,27 +260,52 @@ export function WantlistView({
     setSavingEdit(true)
     try {
       const tp = editTarget.trim() !== '' ? parseFloat(editTarget) : undefined
+      const discogs = editingItem.discogs_synced_at && canWrite && editBase
       await api.updateWantlistItem(editingItem.id, {
         target_price: tp !== undefined && !Number.isNaN(tp) ? tp : undefined,
         priority: editPriority,
         folders: editFolders,
         notes: editNotes.trim(),
+        ...(discogs ? { set_discogs_notes: editDiscogsNotes, set_discogs_rating: editDiscogsRating, discogs_base: editBase } : {}),
       })
       setEditingItem(null)
       onChanged()
+      void refreshOutboxItems()
       notify(t('want.updated'))
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'discogs_field_changed') {
+        setEditConflict((err.params?.current || {}) as { discogs_notes?: string; discogs_rating?: number })
+      }
       notify(err instanceof Error ? err.message : t('settings.saveFailed'))
     } finally {
       setSavingEdit(false)
     }
   }
 
-  async function handleRemove(id: string) {
+  // Steht der Eintrag auf der Discogs-Wantlist: Rückfrage „Hier und bei Discogs
+  // löschen“. Gelöschtes liegt im Papierkorb.
+  async function handleRemove(it: WantlistItem) {
+    const linked = !!it.discogs_synced_at
+    if (linked && !canWrite) {
+      notify(t('want.linkedNoDelete'))
+      return
+    }
+    if (linked && !window.confirm(t('want.deleteDiscogsConfirm', { title: it.title }))) return
     try {
-      await api.deleteWantlistItem(id)
+      await api.deleteWantlistItem(it.id, linked)
       onChanged()
-      notify(t('want.removed'))
+      void refreshOutboxItems()
+      notify(linked ? t('want.removedDiscogs') : t('want.removed'))
+    } catch (err) {
+      notify(err instanceof Error ? err.message : t('srv.wantlist_save_failed'))
+    }
+  }
+
+  async function handleAddToDiscogs(it: WantlistItem) {
+    try {
+      await api.wantAddToDiscogs(it.id)
+      void refreshOutboxItems()
+      notify(writeMode === 'on' ? t('want.addQueued') : t('want.addQueuedDry'))
     } catch (err) {
       notify(err instanceof Error ? err.message : t('srv.wantlist_save_failed'))
     }
@@ -495,6 +552,14 @@ export function WantlistView({
                     {it.discogs_notes && (
                       <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{t('want.discogsNotes', { v: it.discogs_notes })}</div>
                     )}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.74rem', color: 'var(--text-dim)' }}>
+                      {wantStates[it.id] && <WriteStatePill state={wantStates[it.id]} />}
+                      {!it.discogs_release_id ? (
+                        <span data-testid="want-local-hint">{t('want.localNoRelease')}</span>
+                      ) : !it.discogs_synced_at && !wantStates[it.id] ? (
+                        <span data-testid="want-local-hint">{t('want.localOnly')}</span>
+                      ) : null}
+                    </div>
                     {it.notes && (
                       <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{it.notes}</div>
                     )}
@@ -546,7 +611,12 @@ export function WantlistView({
                   >
                     <ShoppingBag size={13} /> {t('want.gotIt')}
                   </button>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {canWrite && it.discogs_release_id && !it.discogs_synced_at && !wantStates[it.id] && (
+                      <button type="button" className="btn btn-secondary btn-sm" data-testid="want-add-discogs" onClick={() => void handleAddToDiscogs(it)}>
+                        <Plus size={13} /> {t('want.addToDiscogs')}
+                      </button>
+                    )}
                     {it.discogs_release_id && (
                       <button
                         type="button"
@@ -572,7 +642,7 @@ export function WantlistView({
                     <button type="button" className="btn btn-secondary btn-sm" title={t('common.edit')} onClick={() => openEdit(it)}>
                       <Pencil size={13} />
                     </button>
-                    <button type="button" className="btn btn-danger btn-sm" title={t('common.delete')} onClick={() => handleRemove(it.id)}>
+                    <button type="button" className="btn btn-danger btn-sm" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => void handleRemove(it)}>
                       <Trash2 size={13} />
                     </button>
                   </div>
@@ -848,9 +918,63 @@ export function WantlistView({
                 </div>
               )}
               <div className="field">
-                <label>{t('field.notes')}</label>
+                <label>{t('want.ownNotes')}</label>
                 <textarea className="textarea" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
               </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{t('want.ownFieldsLocal')}</div>
+              {editingItem.discogs_synced_at && (
+                <div data-testid="want-discogs-fields" style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{t('want.discogsFields')}</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+                    {canWrite ? (writeMode === 'on' ? t('want.discogsEditable') : t('want.discogsEditableDry')) : t('want.discogsReadOnly')}
+                  </div>
+                  <div className="field">
+                    <label>{t('want.discogsNotesLabel')}</label>
+                    <textarea
+                      className="textarea"
+                      value={editDiscogsNotes}
+                      disabled={!canWrite}
+                      onChange={(e) => setEditDiscogsNotes(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>{t('want.discogsRatingLabel')}</label>
+                    <select
+                      className="select"
+                      value={editDiscogsRating}
+                      disabled={!canWrite}
+                      onChange={(e) => setEditDiscogsRating(Number(e.target.value))}
+                    >
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {ratingText(n)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {editConflict && (
+                    <div data-testid="want-conflict" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem' }}>
+                      <div>{t('want.conflictText')}</div>
+                      {editConflict.discogs_notes !== undefined && (
+                        <div>{t('want.conflictNotes', { discogs: editConflict.discogs_notes || '—', mine: editDiscogsNotes || '—' })}</div>
+                      )}
+                      {editConflict.discogs_rating !== undefined && (
+                        <div>
+                          {t('want.conflictRating', { discogs: ratingText(editConflict.discogs_rating), mine: ratingText(editDiscogsRating) })}
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => resolveConflict(true)}>
+                          {t('record.conflict.keepMine')}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => resolveConflict(false)}>
+                          {t('record.conflict.takeCurrent')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingItem(null)}>
                   {t('common.cancel')}

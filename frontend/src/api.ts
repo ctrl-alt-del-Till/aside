@@ -329,14 +329,26 @@ export const api = {
       body: JSON.stringify(item),
     })
   },
-  updateWantlistItem(id: string, patch: Partial<WantlistItem>) {
+  // set_discogs_notes / set_discogs_rating: Notizen und Bewertung von Discogs,
+  // mit den Ausgangswerten beim Öffnen der Bearbeitung (discogs_base).
+  updateWantlistItem(
+    id: string,
+    patch: Partial<WantlistItem> & {
+      set_discogs_notes?: string
+      set_discogs_rating?: number
+      discogs_base?: { discogs_notes: string; discogs_rating: number }
+    },
+  ) {
     return request<WantlistItem>(`/api/wantlist/${id}`, {
       method: 'PUT',
       body: JSON.stringify(patch),
     })
   },
-  deleteWantlistItem(id: string) {
-    return request<{ deleted: boolean }>(`/api/wantlist/${id}`, { method: 'DELETE' })
+  deleteWantlistItem(id: string, discogs = false) {
+    return request<{ deleted: boolean }>(`/api/wantlist/${id}${discogs ? '?discogs=1' : ''}`, { method: 'DELETE' })
+  },
+  wantAddToDiscogs(id: string) {
+    return request<{ queued: boolean }>(`/api/wantlist/${id}/discogs-add`, { method: 'POST' })
   },
   refreshWantlistValue(id: string) {
     return request<WantlistItem>(`/api/wantlist/${id}/refresh-value`, { method: 'POST' })
@@ -431,7 +443,9 @@ export const api = {
     return request<OutboxStatus>('/api/discogs/outbox')
   },
   outboxItems() {
-    return request<{ items: Record<string, 'pending' | 'failed'>; mode: string }>('/api/discogs/outbox/items')
+    return request<{ items: Record<string, 'pending' | 'failed'>; wants?: Record<string, 'pending' | 'failed'>; mode: string }>(
+      '/api/discogs/outbox/items',
+    )
   },
   outboxConfirm(fingerprint: string) {
     return request<{ confirmed: boolean; count: number }>('/api/discogs/outbox/confirm', { method: 'POST', body: JSON.stringify({ fingerprint }) })
@@ -442,8 +456,8 @@ export const api = {
   outboxAdopt(id: number, instanceId: number) {
     return request<{ adopted: boolean }>(`/api/discogs/outbox/${id}/adopt`, { method: 'POST', body: JSON.stringify({ instance_id: instanceId }) })
   },
-  outboxReleaseRemovals(word: string) {
-    return request<{ released: number }>('/api/discogs/outbox/release-removals', { method: 'POST', body: JSON.stringify({ confirm_word: word }) })
+  outboxReleaseRemovals(word: string, kind?: 'want') {
+    return request<{ released: number }>('/api/discogs/outbox/release-removals', { method: 'POST', body: JSON.stringify({ confirm_word: word, kind }) })
   },
   addToDiscogs(id: string) {
     return request<CollectionItem>(`/api/collection/${id}/discogs-add`, { method: 'POST', body: '{}' })
