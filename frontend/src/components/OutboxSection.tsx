@@ -19,7 +19,7 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showAll, setShowAll] = useState(false)
-  const [releaseWord, setReleaseWord] = useState('')
+  const [releaseWord, setReleaseWord] = useState({ collection: '', want: '' })
   const meta = useDiscogsMeta()
   const folders = meta?.folders || {}
 
@@ -111,29 +111,40 @@ export function OutboxSection({ onChanged, notify }: { onChanged?: () => void; n
       <div style={muted}>{t('outbox.counts', { pending: st.counts.pending, failed: st.counts.failed })}</div>
       {st.counts.verifying > 0 && <div style={muted}>{t('outbox.countsVerifying', { n: st.counts.verifying })}</div>}
       {open.length === 0 && <div style={muted}>{t('outbox.empty')}</div>}
-      {st.removals?.blocked && (
-        <div data-testid="removals-blocked" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Notice tone="error">
-            {t('outbox.removals.blocked', { open: st.removals.open, sent: st.removals.sent_24h, limit: st.removals.limit })}
-          </Notice>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
-            {t('outbox.removals.typeWord', { word: t('outbox.removals.word') })}
-            <input className="input" value={releaseWord} onChange={(e) => setReleaseWord(e.target.value)} autoComplete="off" />
-          </label>
-          <button
-            type="button"
-            className="btn btn-sm btn-danger"
-            disabled={busy || releaseWord.trim() !== t('outbox.removals.word')}
-            onClick={() =>
-              void act(async () => {
-                await api.outboxReleaseRemovals(releaseWord.trim())
-                setReleaseWord('')
-              }, t('outbox.removals.released'))
-            }
-          >
-            {t('outbox.removals.release', { n: st.removals.unreleased })}
-          </button>
-        </div>
+      {/* Schutz vor Massenlöschung: Sammlung und Wantlist getrennt gezählt und freigegeben */}
+      {([
+        ['collection', st.removals],
+        ['want', st.want_removals],
+      ] as const).map(([kind, rm]) =>
+        rm?.blocked ? (
+          <div key={kind} data-testid={kind === 'want' ? 'want-removals-blocked' : 'removals-blocked'} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <Notice tone="error">
+              {t(kind === 'want' ? 'outbox.wantRemovals.blocked' : 'outbox.removals.blocked', { open: rm.open, sent: rm.sent_24h, limit: rm.limit })}
+            </Notice>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.84rem' }}>
+              {t('outbox.removals.typeWord', { word: t('outbox.removals.word') })}
+              <input
+                className="input"
+                value={releaseWord[kind]}
+                onChange={(e) => setReleaseWord({ ...releaseWord, [kind]: e.target.value })}
+                autoComplete="off"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={busy || releaseWord[kind].trim() !== t('outbox.removals.word')}
+              onClick={() =>
+                void act(async () => {
+                  await api.outboxReleaseRemovals(releaseWord[kind].trim(), kind === 'want' ? 'want' : undefined)
+                  setReleaseWord({ ...releaseWord, [kind]: '' })
+                }, t('outbox.removals.released'))
+              }
+            >
+              {t(kind === 'want' ? 'outbox.wantRemovals.release' : 'outbox.removals.release', { n: rm.unreleased })}
+            </button>
+          </div>
+        ) : null,
       )}
       {visible.map((e) => (
         <EntryRow
@@ -225,8 +236,9 @@ function EntryRow({
   onAdopt: (instanceId: number) => void
 }) {
   const dr = e.dry_run
-  // Hinzufügen mit unklarem Ausgang lässt sich erst nach dem Nachsehen verwerfen.
-  const cancellable = e.state === 'pending' || e.state === 'failed' || (e.state === 'unclear' && e.kind !== 'add')
+  // Hinzufügen und Löschen mit unklarem Ausgang lassen sich erst nach dem Nachsehen verwerfen.
+  const cancellable =
+    e.state === 'pending' || e.state === 'failed' || (e.state === 'unclear' && e.kind !== 'add' && e.kind !== 'remove' && e.kind !== 'want_remove')
   // Mehrere neue Exemplare bei Discogs: das richtige auswählen
   const candidates =
     e.state === 'failed' && e.error?.code === 'outbox_add_ambiguous'
@@ -243,6 +255,7 @@ function EntryRow({
       </div>
       <div style={{ fontSize: '0.86rem' }}>{changeText(e, folders)}</div>
       {e.error && e.state === 'failed' && <Notice tone="error">{tm(e.error)}</Notice>}
+      {dr?.after_add && showDry && <div style={muted}>{t('outbox.afterAdd')}</div>}
       {(e.state === 'verifying' || (e.state === 'unclear' && e.kind === 'add')) && e.next_check_at && (
         <div style={muted}>{t('outbox.nextCheck', { date: fmtDateTime(e.next_check_at) })}</div>
       )}

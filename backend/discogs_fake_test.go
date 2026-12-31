@@ -73,6 +73,17 @@ type fakeDiscogs struct {
 	// addedIIDs: von POST …/releases/{r} angelegte instance_ids (in Reihenfolge)
 	addedIIDs []int64
 	delayed   []delayedWrite
+	// wantEmptyApplies: Wantlist wie laut Forum: rating 0 und leere Notizen
+	// nimmt Discogs an (2xx), setzt sie aber nicht um. true: sie wirken.
+	wantEmptyApplies bool
+	// wantMissingDefaults: POST /wants/{r} ohne notes oder rating setzt das
+	// fehlende Feld auf den Standardwert ("" bzw. 0), wie es die Doku nahelegt.
+	wantMissingDefaults bool
+	// wantReadFault: Fehler für die nächsten Lesezugriffe auf die Wantlist
+	// zeroRemainingOnWrite: Antwort auf Schreibanfragen meldet ein volles Fenster
+	zeroRemainingOnWrite bool
+	wantReadFault        string
+	wantReadFaultCount   int
 }
 
 type delayedWrite struct {
@@ -183,6 +194,17 @@ func (f *fakeDiscogs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			after = func() { f.afterPage(f, path, page) }
 		}
 	case base + "wants":
+		if fault := takeFault(&f.wantReadFault, &f.wantReadFaultCount); fault != "" {
+			f.mu.Unlock()
+			if fault == "drop-before" {
+				hijackClose(w)
+				return
+			}
+			w.Header().Set("Retry-After", "0")
+			http.Error(w, `{"message":"fehler"}`, faultStatus(fault))
+			return
+		}
+		f.runDelayed()
 		items := make([]any, len(f.wants))
 		for i := range f.wants {
 			items[i] = f.wants[i]
@@ -341,9 +363,8 @@ func (f *fakeDiscogs) matchReleaseInstances(path string) (int64, bool) {
 	return rid, err == nil
 }
 
-// serveReleaseInstances: GET /users/{u}/collection/releases/{r}
-func (f *fakeDiscogs) serveReleaseInstances(w http.ResponseWriter, rid int64) {
-	fault := takeFault(&f.readFault, &f.readFaultCount)
+// runDelayed: verzögerte Schreibanfragen nach weiteren Lesezugriffen umsetzen.
+func (f *fakeDiscogs) runDelayed() {
 	var still []delayedWrite
 	for _, d := range f.delayed {
 		if d.reads <= 0 {
@@ -354,6 +375,12 @@ func (f *fakeDiscogs) serveReleaseInstances(w http.ResponseWriter, rid int64) {
 		still = append(still, d)
 	}
 	f.delayed = still
+}
+
+// serveReleaseInstances: GET /users/{u}/collection/releases/{r}
+func (f *fakeDiscogs) serveReleaseInstances(w http.ResponseWriter, rid int64) {
+	fault := takeFault(&f.readFault, &f.readFaultCount)
+	f.runDelayed()
 	var list []dcInstance
 	for _, in := range f.instances {
 		if in.ID == rid {
@@ -468,6 +495,67 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var wantReply *dcWant
+	if f.zeroRemainingOnWrite {
+		w.Header().Set("X-Discogs-Ratelimit-Remaining", "0")
+	}
+	if wp := "/users/" + f.user + "/wants/"; strings.HasPrefix(r.URL.Path, wp) {
+		// Wantlist: PUT hinzufügen, POST Notizen/Bewertung, DELETE entfernen
+		rid, _ = strconv.ParseInt(strings.TrimPrefix(r.URL.Path, wp), 10, 64)
+		idx := slices.IndexFunc(f.wants, func(w dcWant) bool { return w.Basic.ID == rid })
+		setFields := func(wn *dcWant) {
+			if f.wantMissingDefaults && r.Method == http.MethodPost {
+				if _, ok := body["notes"]; !ok {
+					wn.Notes = ""
+				}
+				if _, ok := body["rating"]; !ok {
+					wn.Rating = 0
+				}
+			}
+			if v, ok := body["notes"].(string); ok && (v != "" || f.wantEmptyApplies) {
+				wn.Notes = v
+			}
+			if v, ok := body["rating"].(float64); ok && (v != 0 || f.wantEmptyApplies) {
+				wn.Rating = int(v)
+			}
+		}
+		switch r.Method {
+		case http.MethodPut:
+			status = http.StatusCreated
+			nw := fakeWant(rid, fmt.Sprintf("Wunsch %d", rid), "", 0)
+			if idx >= 0 {
+				nw = f.wants[idx]
+			}
+			setFields(&nw)
+			wantReply = &nw
+			apply = func() {
+				if i := slices.IndexFunc(f.wants, func(w dcWant) bool { return w.Basic.ID == rid }); i >= 0 {
+					f.wants[i] = nw
+				} else {
+					f.wants = append(f.wants, nw)
+				}
+			}
+		case http.MethodPost:
+			status = http.StatusNotFound
+			if idx >= 0 {
+				status = http.StatusOK
+				nw := f.wants[idx]
+				setFields(&nw)
+				wantReply = &nw
+				apply = func() {
+					if i := slices.IndexFunc(f.wants, func(w dcWant) bool { return w.Basic.ID == rid }); i >= 0 {
+						f.wants[i] = nw
+					}
+				}
+			}
+		case http.MethodDelete:
+			status = http.StatusNotFound
+			if idx >= 0 {
+				status = http.StatusNoContent
+				apply = func() { f.wants = slices.DeleteFunc(f.wants, func(w dcWant) bool { return w.Basic.ID == rid }) }
+			}
+		}
+	}
 	var addedIID int64
 	if n == 1 && r.Method == http.MethodPost && len(parts) == 3 && parts[1] == "releases" {
 		// POST /users/{u}/collection/folders/{f}/releases/{r}: Exemplar hinzufügen
@@ -560,6 +648,11 @@ func (f *fakeDiscogs) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(status)
+	if wantReply != nil {
+		data, _ := json.Marshal(wantReply)
+		_, _ = w.Write(data)
+		return
+	}
 	if addedIID > 0 {
 		_, _ = fmt.Fprintf(w, `{"instance_id": %d, "resource_url": "https://api.discogs.example/users/%s/collection/folders/%d/releases/%d/instances/%d"}`, addedIID, f.user, folder, rid, addedIID)
 		return

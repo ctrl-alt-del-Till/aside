@@ -73,6 +73,7 @@ var expectedRoutes = map[string]routeExpect{
 	"DELETE /api/wantlist/{id}":                           {accessAuth, true},
 	"POST /api/wantlist/{id}/refresh-value":               {accessAuth, true},
 	"POST /api/wantlist/{id}/move-to-vault":               {accessAuth, true},
+	"POST /api/wantlist/{id}/discogs-add":                 {accessAuth, true},
 	"GET /api/playlists":                                  {accessAuth, false},
 	"POST /api/playlists":                                 {accessAuth, false},
 	"PUT /api/playlists/{id}":                             {accessAuth, true},

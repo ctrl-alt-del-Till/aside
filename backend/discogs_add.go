@@ -40,16 +40,17 @@ type addValue struct {
 }
 
 // enqueueAdd reiht das Hinzufügen einer neuen Platte ein (in der Transaktion des Anlegens).
-func enqueueAdd(ctx context.Context, tx pgx.Tx, uid, itemID string, releaseID int64, folder int, label string) error {
+func enqueueAdd(ctx context.Context, tx pgx.Tx, uid, itemID string, releaseID int64, folder int, label string) (int64, error) {
 	var epoch int64
 	if err := tx.QueryRow(ctx, `SELECT discogs_write_epoch FROM users WHERE id = $1 FOR SHARE`, uid).Scan(&epoch); err != nil {
-		return err
+		return 0, err
 	}
-	_, err := tx.Exec(ctx, `
+	var id int64
+	err := tx.QueryRow(ctx, `
 		INSERT INTO discogs_outbox (user_id, item_id, kind, instance_id, release_id, label, value, epoch)
-		VALUES ($1, $2::uuid, 'add', 0, $3, $4, $5::jsonb, $6)`,
-		uid, itemID, releaseID, label, jsonText(addValue{FolderID: folder}), epoch)
-	return err
+		VALUES ($1, $2::uuid, 'add', 0, $3, $4, $5::jsonb, $6) RETURNING id`,
+		uid, itemID, releaseID, label, jsonText(addValue{FolderID: folder}), epoch).Scan(&id)
+	return id, err
 }
 
 // validateAddFolder: Ordner für das Hinzufügen, nie 0, Standard 1.
@@ -104,9 +105,12 @@ func lockAddForItem(ctx context.Context, tx pgx.Tx, uid, itemID string) (bool, e
 // Hinzufügen verwerfen (Exemplar gelöscht oder auf „nur lokal“ gestellt). Es
 // wird nichts gesendet. Vorher mit lockAddForItem geprüft.
 func cancelPendingAdd(ctx context.Context, tx pgx.Tx, uid, itemID string, m msg) error {
-	_, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $3::jsonb, updated_at = NOW()
-		WHERE user_id = $1 AND item_id::text = $2 AND kind = 'add' AND state IN ('pending','failed')`, uid, itemID, m.jsonOrNull())
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $3::jsonb, updated_at = NOW()
+		WHERE user_id = $1 AND item_id::text = $2 AND kind = 'add' AND state IN ('pending','failed')`, uid, itemID, m.jsonOrNull()); err != nil {
+		return err
+	}
+	// Kam das Exemplar aus der Wantlist, bleibt der Eintrag dort.
+	return keepWantsForCancelledAdds(ctx, tx, uid)
 }
 
 // loadAddsInFlight: gesendete Hinzufügen-Einträge je Exemplar mit den vorher

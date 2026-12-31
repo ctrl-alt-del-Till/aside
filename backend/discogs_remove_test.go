@@ -569,7 +569,9 @@ func TestRemoveCountErrorBlocks(t *testing.T) {
 	e.mustDeleteDiscogs(id)
 	e.mustConfirm()
 	orig := countRemoves
-	countRemoves = func(context.Context, dbConn, string) (int, int, error) { return 0, 0, fmt.Errorf("verbindung weg") }
+	countRemoves = func(context.Context, dbConn, string, string) (int, int, error) {
+		return 0, 0, fmt.Errorf("verbindung weg")
+	}
 	t.Cleanup(func() { countRemoves = orig })
 	e.drainOutbox()
 	if e.deletes() != 0 || e.removeState() != "pending" {

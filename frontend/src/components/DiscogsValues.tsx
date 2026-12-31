@@ -21,7 +21,9 @@ export function folderText(v: unknown, folders: Record<number, string>): string 
 }
 
 export function outboxValueText(kind: OutboxKind, v: unknown, folders: Record<number, string>): string {
-  if (kind === 'rating') return ratingText(v)
+  if (kind === 'rating' || kind === 'want_rating') return ratingText(v)
+  if (kind === 'want_add') return v === true ? t('outbox.wantAddValue') : '—'
+  if (kind === 'want_remove') return v === true ? t('outbox.wantRemoveValue') : '—'
   if (kind === 'folder') return folderText(v, folders)
   if (kind === 'remove') return v === true ? t('outbox.removeValue') : '—'
   if (kind === 'add') {

@@ -257,3 +257,57 @@ test('Hier und bei Discogs löschen im Probelauf: Rückfrage, Papierkorb, Anfrag
     }
   }
 })
+
+test('Wantlist im Probelauf: Notiz für Discogs ändern, entfernen mit Rückfrage, Anfragen zeigen', async ({ page, baseURL }) => {
+  const title = psql(`SELECT title FROM wantlist_items WHERE user_id = ${me()} AND discogs_synced_at IS NOT NULL ORDER BY title LIMIT 1`)
+  expect(title).not.toBe('')
+  try {
+    await page.goto('/')
+    await page.locator(nav('nav.wantlist')).click()
+    const card = page.locator('.card').filter({ hasText: title }).first()
+    await expect(card).toBeVisible({ timeout: 20_000 })
+    await card.getByRole('button', { name: tx('common.edit') }).click()
+    const fields = page.getByTestId('want-discogs-fields')
+    await expect(fields).toContainText(tx('want.discogsEditableDry'))
+    await fields.locator('textarea').fill('Nur mit Innenhülle')
+    await expectNoHorizontalScroll(page)
+    await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-wantlist-bearbeiten.png` })
+    await page.locator('.modal-panel').getByRole('button', { name: tx('common.save') }).click()
+    await expect(page.getByText(tx('want.updated')).first()).toBeVisible()
+    await expect(card.locator('.write-pill')).toBeVisible()
+    // Der Hintergrundprozess zeigt die Anfrage: POST mit JSON-Body notes.
+    await expect
+      .poll(() => psql(`SELECT COALESCE(dry_run->>'method' || ' ' || (dry_run->'body'->>'notes'), '') FROM discogs_outbox WHERE kind = 'want_notes' AND user_id = ${me()} ORDER BY id DESC LIMIT 1`), { timeout: 30_000 })
+      .toBe('POST Nur mit Innenhülle')
+
+    // Hier und bei Discogs löschen: Rückfrage nennt den Titel.
+    let question = ''
+    page.once('dialog', (d) => {
+      question = d.message()
+      void d.accept()
+    })
+    await card.getByRole('button', { name: tx('common.delete') }).click()
+    await expect(page.getByText(tx('want.removedDiscogs')).first()).toBeVisible()
+    expect(question).toContain(title)
+
+    await page.locator(nav('nav.settings')).click()
+    const notesEntry = page.getByTestId('outbox-entry').filter({ hasText: tx('outbox.kind.want_notes') })
+    const removeEntry = page.getByTestId('outbox-entry').filter({ hasText: tx('outbox.kind.want_remove') })
+    await expect(removeEntry).toHaveCount(1)
+    await expect(removeEntry.filter({ hasText: tx('outbox.dry.send') })).toHaveCount(1, { timeout: 30_000 })
+    await removeEntry.getByText(tx('outbox.request')).click()
+    await expect(removeEntry.locator('code')).toContainText('DELETE /users/')
+    await expect(removeEntry.locator('code')).toContainText('/wants/')
+    // Die Notiz wurde durch das Entfernen verworfen.
+    await expect(notesEntry).toHaveCount(0)
+    expect(psql(`SELECT state FROM discogs_outbox WHERE kind = 'want_notes' AND user_id = ${me()} ORDER BY id DESC LIMIT 1`)).toBe('cancelled')
+    await expectNoHorizontalScroll(page)
+  } finally {
+    const tid = psql(`SELECT id FROM trash_items WHERE user_id = ${me()} AND kind = 'wantlist_item' AND label LIKE '%${title}' LIMIT 1`)
+    if (tid) {
+      const res = await page.request.post(`/api/trash/${tid}/restore`, { headers: { Origin: baseURL || '' } })
+      expect(res.status()).toBe(200)
+    }
+    psql(`UPDATE wantlist_items SET discogs_notes = '' WHERE user_id = ${me()}`)
+  }
+})

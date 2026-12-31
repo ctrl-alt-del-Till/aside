@@ -77,6 +77,9 @@ type localWant struct {
 	ReleaseID *int64
 	SyncedAt  *time.Time
 	Owned     wantOwned
+	// OpenWrites: Notizen oder Bewertung mit offenem Eintrag (want_notes,
+	// want_rating). Der Abgleich überschreibt sie nicht.
+	OpenWrites map[string]bool
 }
 
 type wantOwned struct {
@@ -561,6 +564,9 @@ type planInput struct {
 	Photos         int
 	// RemovesInFlight: instance_ids mit offenem Entfernen; nicht wieder anlegen.
 	RemovesInFlight map[int64]bool
+	// WantRemovesInFlight: Release-IDs mit offenem Entfernen von der Wantlist;
+	// lokal nicht wieder anlegen.
+	WantRemovesInFlight map[int64]bool
 	// AddsInFlight: gesendetes Hinzufügen je Exemplar mit den vorher bekannten
 	// instance_ids. Ein neues Exemplar dieses Release wird damit verknüpft.
 	AddsInFlight map[string][]int64
@@ -1110,6 +1116,13 @@ func computeWantPlan(in planInput) *wantPlan {
 		if lw, ok := byRelease[rid]; ok {
 			cur := lw.Owned
 			n := wantOwnedFrom(wn, &cur)
+			// Lokale Änderung gewinnt, solange sie zu Discogs unterwegs ist.
+			if lw.OpenWrites[outboxKindWantNotes] {
+				n.Notes = lw.Owned.Notes
+			}
+			if lw.OpenWrites[outboxKindWantRating] {
+				n.Rating = lw.Owned.Rating
+			}
 			ch := diffWant(lw.Owned, n)
 			if len(ch) == 0 && lw.SyncedAt != nil {
 				wp.Unchanged++
@@ -1117,6 +1130,9 @@ func computeWantPlan(in planInput) *wantPlan {
 			}
 			wp.Updates = append(wp.Updates, planWantUpdate{ItemID: lw.ID, Artist: n.Artist, Title: n.Title, Changes: nilSafeChanges(ch), owned: n, match: lw.SyncedAt == nil})
 			continue
+		}
+		if in.WantRemovesInFlight[rid] {
+			continue // Entfernen bei Discogs steht aus: nicht wieder anlegen
 		}
 		n := wantOwnedFrom(wn, nil)
 		wp.Creates = append(wp.Creates, planWantCreate{ReleaseID: rid, Artist: n.Artist, Title: n.Title, owned: n})

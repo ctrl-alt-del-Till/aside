@@ -158,6 +158,11 @@ var outboxKinds = map[string]outboxKind{
 	outboxKindNotes:  fieldKind("notes", "notes", normalizeNotes),
 	outboxKindAdd:    {}, // eigener Ablauf: processAddOnce (discogs_add.go)
 	outboxKindRemove: {}, // eigener Ablauf: processRemoveOnce (discogs_remove.go)
+	// Wantlist: eigener Ablauf processWantOnce (discogs_wants.go)
+	outboxKindWantAdd:    {},
+	outboxKindWantRemove: {},
+	outboxKindWantNotes:  {},
+	outboxKindWantRating: {},
 }
 
 // canonJSON vereinheitlicht JSON-Werte für Vergleiche (4 und 4.0 sind gleich).
@@ -231,10 +236,6 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 	setLocal := func() error {
 		return setLocalValue(ctx, tx, uid, itemID, spec, []byte(newV))
 	}
-	cancel := func(id int64, m msg) error {
-		_, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $2::jsonb, updated_at = NOW() WHERE id = $1`, id, m.jsonOrNull())
-		return err
-	}
 	insert := func(base []byte) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO discogs_outbox (user_id, item_id, kind, instance_id, release_id, label, value, base, epoch, field_id)
@@ -242,14 +243,27 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 			uid, itemID, kind, *inst, *rel, label, newV, nullableJSON(base), epoch, fieldID)
 		return err
 	}
+	return mergeOutboxChange(ctx, tx, uid, "item_id", itemID, kind, epoch, cur, newV, setLocal, insert)
+}
 
+// mergeOutboxChange: gemeinsame Regeln für einen neuen Wert eines Felds
+// (Exemplar: key item_id, Wantlist: key want_id). Zusammenfassen nur mit einem
+// wartenden Eintrag; läuft schon ein Versand, entsteht ein neuer Eintrag;
+// ein fehlgeschlagener wird ersetzt; zurück auf den Stand von Discogs heißt
+// nichts mehr senden.
+func mergeOutboxChange(ctx context.Context, tx pgx.Tx, uid, key, itemID, kind string, epoch int64, cur []byte, newV string,
+	setLocal func() error, insert func(base []byte) error) (bool, error) {
+	cancel := func(oid int64, m msg) error {
+		_, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $2::jsonb, updated_at = NOW() WHERE id = $1`, oid, m.jsonOrNull())
+		return err
+	}
 	// Jüngster laufender Eintrag für dieses Feld
 	var aid int64
 	var astate string
 	var avalue, abase []byte
-	err = tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		SELECT id, state, value, base FROM discogs_outbox
-		WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4 AND (state = 'pending' OR state IN `+outboxRunningStates+`)
+		WHERE user_id = $1 AND `+key+`::text = $2 AND kind = $3 AND epoch = $4 AND (state = 'pending' OR state IN `+outboxRunningStates+`)
 		ORDER BY id DESC LIMIT 1 FOR UPDATE`, uid, itemID, kind, epoch).Scan(&aid, &astate, &avalue, &abase)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
@@ -259,7 +273,7 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 			return false, nil // derselbe Wert ist schon eingereiht
 		}
 		if astate == outboxPending {
-			if abase != nil && canonJSON(abase) == newV && !hasEarlierActive(ctx, tx, uid, itemID, kind, epoch, aid) {
+			if abase != nil && canonJSON(abase) == newV && !hasEarlierActive(ctx, tx, uid, key, itemID, kind, epoch, aid) {
 				// Zurück auf den Stand von Discogs: nichts mehr zu senden.
 				if err := cancel(aid, newMsg("outbox_superseded", "durch neuere Änderung ersetzt")); err != nil {
 					return false, err
@@ -286,7 +300,7 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 	var fbase []byte
 	err = tx.QueryRow(ctx, `
 		SELECT id, base FROM discogs_outbox
-		WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4 AND state = 'failed'
+		WHERE user_id = $1 AND `+key+`::text = $2 AND kind = $3 AND epoch = $4 AND state = 'failed'
 		ORDER BY id DESC LIMIT 1 FOR UPDATE`, uid, itemID, kind, epoch).Scan(&fid, &fbase)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
@@ -294,7 +308,7 @@ func enqueueDiscogsChange(ctx context.Context, tx pgx.Tx, uid, itemID, kind stri
 	if err == nil {
 		base = fbase
 		if _, err := tx.Exec(ctx, `UPDATE discogs_outbox SET state = 'cancelled', last_error_msg = $5::jsonb, updated_at = NOW()
-			WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4 AND state = 'failed'`,
+			WHERE user_id = $1 AND `+key+`::text = $2 AND kind = $3 AND epoch = $4 AND state = 'failed'`,
 			uid, itemID, kind, epoch, newMsg("outbox_superseded", "durch neuere Änderung ersetzt").jsonOrNull()); err != nil {
 			return false, err
 		}
@@ -419,9 +433,9 @@ func setLocalValue(ctx context.Context, tx pgx.Tx, uid, itemID string, spec outb
 	return err
 }
 
-func hasEarlierActive(ctx context.Context, db dbConn, uid, itemID, kind string, epoch, id int64) bool {
+func hasEarlierActive(ctx context.Context, db dbConn, uid, key, itemID, kind string, epoch, id int64) bool {
 	var n int
-	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
+	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND `+key+`::text = $2 AND kind = $3 AND epoch = $4
 		AND id < $5 AND state IN `+outboxRunningStates, uid, itemID, kind, epoch, id).Scan(&n)
 	return n > 0
 }
@@ -477,23 +491,26 @@ func cancelOutboxForGoneItem(ctx context.Context, tx pgx.Tx, uid, itemID string)
 	}
 	rows.Close()
 	for _, g := range list {
-		if err := recordConflict(ctx, tx, uid, itemID, g.id, g.kind, g.label, conflictInstanceGone, g.value, nil, g.base); err != nil {
+		if err := recordConflict(ctx, tx, uid, itemID, "", g.id, g.kind, g.label, conflictInstanceGone, g.value, nil, g.base); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func recordConflict(ctx context.Context, db dbConn, uid, itemID string, outboxID int64, kind, label, reason string, local, discogs, base []byte) error {
-	var item any
-	if itemID != "" {
-		item = itemID
-	}
+func recordConflict(ctx context.Context, db dbConn, uid, itemID, wantID string, outboxID int64, kind, label, reason string, local, discogs, base []byte) error {
 	_, err := db.Exec(ctx, `
-		INSERT INTO discogs_conflicts (user_id, item_id, outbox_id, kind, label, reason, local_value, discogs_value, base_value)
-		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)`,
-		uid, item, outboxID, kind, label, reason, nullableJSON(local), nullableJSON(discogs), nullableJSON(base))
+		INSERT INTO discogs_conflicts (user_id, item_id, want_id, outbox_id, kind, label, reason, local_value, discogs_value, base_value)
+		VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb)`,
+		uid, nullableText(itemID), nullableText(wantID), outboxID, kind, label, reason, nullableJSON(local), nullableJSON(discogs), nullableJSON(base))
 	return err
+}
+
+func nullableText(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // pendingDiscogsWrites: Anzahl ungesendeter oder fehlgeschlagener Einträge der
@@ -695,6 +712,8 @@ func (a *App) outboxTickOnce(ctx context.Context) {
 type outboxEntry struct {
 	ID           int64
 	ItemID       string
+	WantID       string // Wantlist-Eintrag (Phase 3e)
+	DependsOn    *int64 // erst nach diesem Eintrag senden („In die Sammlung übernehmen“)
 	Kind         string
 	InstanceID   int64
 	ReleaseID    int64
@@ -711,6 +730,14 @@ type outboxEntry struct {
 	UpdatedAt    time.Time
 }
 
+// key: Spalte und ID, an der die Einträge eines Felds hängen.
+func (e outboxEntry) key() (string, string) {
+	if e.WantID != "" || strings.HasPrefix(e.Kind, "want_") {
+		return "want_id", e.WantID
+	}
+	return "item_id", e.ItemID
+}
+
 // dryRunInfo: was gesendet würde (nur in der App sichtbar).
 type dryRunInfo struct {
 	Outcome      string         `json:"outcome"` // send, nothing, gone
@@ -719,6 +746,8 @@ type dryRunInfo struct {
 	Body         map[string]any `json:"body,omitempty"`
 	DiscogsValue any            `json:"discogs_value,omitempty"`
 	Conflict     bool           `json:"conflict,omitempty"`
+	// AfterAdd: wird erst gesendet, wenn das Hinzufügen zur Sammlung bestätigt ist
+	AfterAdd bool `json:"after_add,omitempty"`
 }
 
 // processOutboxOnce bearbeitet höchstens einen Eintrag. Rückgabe: ob etwas
@@ -751,39 +780,51 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 	}
 	sending := mode == discogsWriteOn && confirmed != nil && *confirmed == epoch
 	// Schutz vor Massenlöschung: nicht freigegebene Entfernungen bleiben liegen.
-	removeBlocked := false
+	removeBlocked, wantRemoveBlocked := false, false
 	if sending {
 		// Ohne verlässliche Zahlen wird keine Löschung gesendet.
-		ro, rs, err := countRemoves(ctx, a.db, uid)
+		ro, rs, err := countRemoves(ctx, a.db, uid, outboxKindRemove)
 		removeBlocked = err != nil || removalsBlocked(ro, rs)
-		if err != nil {
-			log.Printf("Warteschlange zu Discogs: Entfernungen zählen: %v", err)
+		wo, ws, werr := countRemoves(ctx, a.db, uid, outboxKindWantRemove)
+		wantRemoveBlocked = werr != nil || removalsBlocked(wo, ws)
+		if err != nil || werr != nil {
+			log.Printf("Warteschlange zu Discogs: Entfernungen zählen: %v %v", err, werr)
 		}
 	}
 
 	// Nächster Eintrag: fällige Nachprüfung, sonst der nächste wartende. Ohne
 	// Senden (Probelauf, nicht bestätigt) nur wartende ohne aktuelle Vorschau.
 	// Ein Feld, dessen früherer Eintrag noch nachgelesen wird, wartet.
+	// Abhängige Einträge (Entfernen von der Wantlist nach „In die Sammlung
+	// übernehmen“) werden erst gesendet, wenn das Hinzufügen erledigt oder
+	// verworfen ist; im Probelauf zeigt die Vorschau sie trotzdem.
 	var e outboxEntry
-	var item *string
+	var item, want *string
 	var known []byte
 	err := a.db.QueryRow(ctx, `
-		SELECT id, item_id::text, kind, instance_id, release_id, label, value, base, state, epoch, attempts, verify_checks, COALESCE(field_id, 0),
+		SELECT id, item_id::text, want_id::text, depends_on, kind, instance_id, release_id, label, value, base, state, epoch, attempts, verify_checks, COALESCE(field_id, 0),
 			known_instances, updated_at
 		FROM discogs_outbox o
 		WHERE user_id = $1 AND epoch = $2 AND (
 			(state = 'verifying' AND next_check_at <= NOW())
 			OR (state IN ('pending','unclear') AND ($3 OR dry_run_at IS NULL)
 				AND (state = 'pending' OR next_check_at IS NULL OR next_check_at <= NOW())
-				AND (kind <> 'remove' OR remove_released OR NOT $4) AND NOT EXISTS (
-				SELECT 1 FROM discogs_outbox p WHERE p.user_id = o.user_id AND p.item_id = o.item_id AND p.kind = o.kind
+				AND (kind <> 'remove' OR remove_released OR NOT $4)
+				AND (kind <> 'want_remove' OR depends_on IS NOT NULL OR remove_released OR NOT $5)
+				AND (NOT $3 OR depends_on IS NULL OR NOT EXISTS (
+					SELECT 1 FROM discogs_outbox d WHERE d.id = o.depends_on AND d.state NOT IN ('done','cancelled')))
+				AND NOT EXISTS (
+				SELECT 1 FROM discogs_outbox p WHERE p.user_id = o.user_id AND (p.item_id = o.item_id OR p.want_id = o.want_id) AND p.kind = o.kind
 					AND p.epoch = o.epoch AND p.id < o.id AND p.state = 'verifying')))
-		ORDER BY id LIMIT 1`, uid, epoch, sending, removeBlocked).Scan(&e.ID, &item, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
+		ORDER BY id LIMIT 1`, uid, epoch, sending, removeBlocked, wantRemoveBlocked).Scan(&e.ID, &item, &want, &e.DependsOn, &e.Kind, &e.InstanceID, &e.ReleaseID, &e.Label, &e.Value, &e.Base, &e.State, &e.Epoch, &e.Attempts, &e.VerifyChecks, &e.FieldID, &known, &e.UpdatedAt)
 	if err != nil {
 		return false
 	}
 	if item != nil {
 		e.ItemID = *item
+	}
+	if want != nil {
+		e.WantID = *want
 	}
 	if known != nil {
 		_ = json.Unmarshal(known, &e.Known)
@@ -806,12 +847,18 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 	if e.Kind == outboxKindRemove {
 		return a.processRemoveOnce(ctx, sctx, uid, da, e, sending)
 	}
+	if strings.HasPrefix(e.Kind, "want_") {
+		return a.processWantOnce(ctx, sctx, uid, da, e, sending)
+	}
 	if e.State == outboxVerifying {
 		// Nur lesen, nie erneut senden.
 		return a.verifyOutbox(ctx, sctx, uid, da, e, spec)
 	}
 
 	for redirects := 0; ; redirects++ {
+		if redirects > 0 && a.limiter().busyFor() > 0 {
+			return true // nie unter der Sperre auf das Tempolimit warten; im nächsten Durchgang weiter
+		}
 		page, ok := a.readOutboxRelease(sctx, uid, da, e)
 		if !ok {
 			return false // pausiert
@@ -885,6 +932,9 @@ func (a *App) processOutboxOnce(ctx context.Context, uid string) bool {
 			}
 			rt.resume(uid)
 			e.State, e.VerifyChecks = outboxVerifying, 0
+			if a.limiter().busyFor() > 0 {
+				return true // Tempolimit belegt: Sperre freigeben, im nächsten Durchgang nachlesen
+			}
 			a.verifyOutbox(ctx, sctx, uid, da, e, spec)
 			return true
 		case code == http.StatusTooManyRequests:
@@ -931,28 +981,37 @@ func (a *App) verifyOutbox(ctx, sctx context.Context, uid string, da discogsAuth
 		return true
 	}
 	curJSON, _ := json.Marshal(spec.current(*inst, e))
-	if canonJSON(curJSON) == canonJSON(e.Value) {
+	a.verifyStep(ctx, uid, e, canonJSON(curJSON) == canonJSON(e.Value), func() { a.alignRelease(ctx, uid, e, page) })
+	return true
+}
+
+// verifyStep: Ergebnis eines Nachlesens. ok: Wert stimmt bei Discogs, dann
+// erledigt (after läuft danach). Sonst überholt, fehlgeschlagen oder nächste
+// Prüfung nach outboxVerifyAfter.
+func (a *App) verifyStep(ctx context.Context, uid string, e outboxEntry, ok bool, after func()) {
+	if ok {
 		if tag, err := a.db.Exec(ctx, `UPDATE discogs_outbox SET state = 'done', last_error_msg = NULL, next_check_at = NULL, updated_at = NOW()
 			WHERE id = $1 AND state = 'verifying'`, e.ID); err != nil || tag.RowsAffected() == 0 {
-			return true
+			return
 		}
 		log.Printf("Warteschlange zu Discogs: Eintrag %d done", e.ID)
-		a.alignRelease(ctx, uid, e, page)
-		return true
+		if after != nil {
+			after()
+		}
+		return
 	}
-	if e.ItemID != "" && newerOutboxEntry(ctx, a.db, uid, e.ItemID, e.Kind, e.Epoch, e.ID) {
+	if k, id := e.key(); id != "" && newerOutboxEntry(ctx, a.db, uid, k, id, e.Kind, e.Epoch, e.ID) {
 		a.failOutbox(ctx, uid, e, msg{})
-		return true
+		return
 	}
 	if e.VerifyChecks >= len(outboxVerifyAfter) {
 		a.failOutbox(ctx, uid, e, newMsg("outbox_not_applied", "Discogs hat die Änderung angenommen, aber nicht übernommen"))
-		return true
+		return
 	}
 	if _, err := a.db.Exec(ctx, `UPDATE discogs_outbox SET verify_checks = $2, next_check_at = COALESCE(sent_at, NOW()) + make_interval(secs => $3),
 		updated_at = NOW() WHERE id = $1 AND state = 'verifying'`, e.ID, e.VerifyChecks+1, outboxVerifyAfter[e.VerifyChecks].Seconds()); err != nil {
 		log.Printf("Warteschlange zu Discogs: Eintrag %d: %v", e.ID, err)
 	}
-	return true
 }
 
 // alignRelease: Nach dem Schreiben den gelesenen Stand übernehmen. Die Bewertung gilt bei Discogs je Release und Nutzer. Nach dem
@@ -1001,36 +1060,43 @@ func findInstance(page []dcInstance, iid int64) *dcInstance {
 	return nil
 }
 
-// readOutboxRelease liest alle Exemplare des Release bei Discogs. Rückgabe
-// ok=false: Die Warteschlange wurde pausiert. Leere Liste: kein Exemplar.
-func (a *App) readOutboxRelease(ctx context.Context, uid string, da discogsAuth, e outboxEntry) ([]dcInstance, bool) {
+// outboxGet: Leseanfrage für die Warteschlange. ok=false: Die Warteschlange
+// wurde pausiert (Netz, 429, 401, 5xx, unerwartete Antwort). 404 ist ok.
+func (a *App) outboxGet(ctx context.Context, uid string, da discogsAuth, endpoint string) ([]byte, int, bool) {
 	rt := a.outboxRT()
-	endpoint := fmt.Sprintf("%s/users/%s/collection/releases/%d", discogsAPIBase, url.PathEscape(da.DiscogsUser), e.ReleaseID)
 	body, code, err := a.discogsDo(ctx, http.MethodGet, endpoint, nil, da)
 	switch {
 	case err != nil:
 		rt.pauseFor(uid, time.Now(), 0, newMsg("outbox_paused_network", "Discogs nicht erreichbar, Warteschlange pausiert"))
-		return nil, false
+		return nil, code, false
 	case code == http.StatusTooManyRequests:
 		rt.pauseFor(uid, time.Now(), a.limiter().busyFor()+time.Second, newMsg("outbox_paused_rate", "Discogs bremst (429), Warteschlange pausiert"))
-		return nil, false
+		return nil, code, false
 	case code == http.StatusUnauthorized:
 		rt.pauseFor(uid, time.Now(), outboxTokenPause, newMsg("outbox_paused_token", "Discogs lehnt das Token ab (401). Bitte das Token in den Einstellungen prüfen."))
-		return nil, false
-	case code >= 500:
-		rt.pauseFor(uid, time.Now(), 0, newMsg("outbox_paused_server", "Discogs meldet einen Serverfehler, Warteschlange pausiert", "status", code))
-		return nil, false
+		return nil, code, false
 	case code == http.StatusNotFound:
-		return nil, true
+		return nil, code, true
 	case code != http.StatusOK:
 		rt.pauseFor(uid, time.Now(), 0, newMsg("outbox_paused_server", "Discogs meldet einen Serverfehler, Warteschlange pausiert", "status", code))
-		return nil, false
+		return nil, code, false
+	}
+	return body, code, true
+}
+
+// readOutboxRelease liest alle Exemplare des Release bei Discogs. Rückgabe
+// ok=false: Die Warteschlange wurde pausiert. Leere Liste: kein Exemplar.
+func (a *App) readOutboxRelease(ctx context.Context, uid string, da discogsAuth, e outboxEntry) ([]dcInstance, bool) {
+	endpoint := fmt.Sprintf("%s/users/%s/collection/releases/%d", discogsAPIBase, url.PathEscape(da.DiscogsUser), e.ReleaseID)
+	body, code, ok := a.outboxGet(ctx, uid, da, endpoint)
+	if !ok || code == http.StatusNotFound {
+		return nil, ok
 	}
 	var page struct {
 		Releases []dcInstance `json:"releases"`
 	}
 	if err := json.Unmarshal(body, &page); err != nil {
-		rt.pauseFor(uid, time.Now(), 0, newMsg("outbox_paused_server", "Antwort von Discogs nicht lesbar, Warteschlange pausiert", "status", code))
+		a.outboxRT().pauseFor(uid, time.Now(), 0, newMsg("outbox_paused_server", "Antwort von Discogs nicht lesbar, Warteschlange pausiert", "status", code))
 		return nil, false
 	}
 	return page.Releases, true
@@ -1046,10 +1112,11 @@ func (a *App) isOutboxConflict(ctx context.Context, uid string, e outboxEntry, c
 		return false
 	}
 	var n int
+	key, id := e.key()
 	_ = a.db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND kind = $3
-		AND (item_id::text = $2 OR ($3 = 'rating' AND release_id = $7))
+		AND (`+key+`::text = $2 OR ($3 = 'rating' AND release_id = $7))
 		AND epoch = $4 AND id < $5 AND state <> 'cancelled' AND (value = $6::jsonb OR base = $6::jsonb)`,
-		uid, e.ItemID, e.Kind, e.Epoch, e.ID, c, e.ReleaseID).Scan(&n)
+		uid, id, e.Kind, e.Epoch, e.ID, c, e.ReleaseID).Scan(&n)
 	return n == 0
 }
 
@@ -1076,7 +1143,7 @@ func (a *App) claimOutbox(ctx context.Context, uid string, e outboxEntry, info d
 		return false, nil
 	}
 	if info.Conflict {
-		if err := recordConflict(ctx, tx, uid, e.ItemID, e.ID, e.Kind, e.Label, conflictBothChanged, e.Value, cur, e.Base); err != nil {
+		if err := recordConflict(ctx, tx, uid, e.ItemID, e.WantID, e.ID, e.Kind, e.Label, conflictBothChanged, e.Value, cur, e.Base); err != nil {
 			return false, err
 		}
 	}
@@ -1109,9 +1176,9 @@ func (a *App) finishOutbox(ctx context.Context, id int64, state string, m msg) {
 
 // newerOutboxEntry: Gibt es für dasselbe Feld einen neueren, nicht
 // verworfenen Eintrag derselben epoch (auch erledigt)? Dann ist dieser überholt.
-func newerOutboxEntry(ctx context.Context, db dbConn, uid, itemID, kind string, epoch, id int64) bool {
+func newerOutboxEntry(ctx context.Context, db dbConn, uid, key, itemID, kind string, epoch, id int64) bool {
 	var n int
-	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
+	_ = db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox WHERE user_id = $1 AND `+key+`::text = $2 AND kind = $3 AND epoch = $4
 		AND id > $5 AND state <> 'cancelled'`, uid, itemID, kind, epoch, id).Scan(&n)
 	return n > 0
 }
@@ -1122,13 +1189,13 @@ func newerOutboxEntry(ctx context.Context, db dbConn, uid, itemID, kind string, 
 // überschreiben. Der nächste Eintrag erwartete bei Discogs den Wert dieses
 // Eintrags; da er nicht angekommen ist, übernimmt er dessen Ausgangswert.
 func (a *App) failOutbox(ctx context.Context, uid string, e outboxEntry, m msg) {
-	if e.ItemID != "" && newerOutboxEntry(ctx, a.db, uid, e.ItemID, e.Kind, e.Epoch, e.ID) {
+	if key, id := e.key(); id != "" && newerOutboxEntry(ctx, a.db, uid, key, id, e.Kind, e.Epoch, e.ID) {
 		if _, err := a.db.Exec(ctx, `
 			UPDATE discogs_outbox SET base = $6::jsonb, updated_at = NOW() WHERE id = (
-				SELECT id FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
+				SELECT id FROM discogs_outbox WHERE user_id = $1 AND `+key+`::text = $2 AND kind = $3 AND epoch = $4
 					AND id > $5 AND state <> 'cancelled' ORDER BY id LIMIT 1)
 			AND state IN ('pending','unclear','failed') AND base IS NOT DISTINCT FROM $7::jsonb`,
-			uid, e.ItemID, e.Kind, e.Epoch, e.ID, nullableJSON(e.Base), nullableJSON(e.Value)); err != nil {
+			uid, id, e.Kind, e.Epoch, e.ID, nullableJSON(e.Base), nullableJSON(e.Value)); err != nil {
 			log.Printf("Warteschlange zu Discogs: Eintrag %d: %v", e.ID, err)
 		}
 		a.finishOutbox(ctx, e.ID, outboxCancelled, newMsg("outbox_superseded", "durch neuere Änderung ersetzt"))
@@ -1155,7 +1222,7 @@ func (a *App) outboxGone(ctx context.Context, uid string, e outboxEntry) {
 		e.ID, newMsg("outbox_instance_gone", "Exemplar ist bei Discogs nicht mehr vorhanden").jsonOrNull()); err != nil {
 		return
 	}
-	if err := recordConflict(ctx, tx, uid, e.ItemID, e.ID, e.Kind, e.Label, conflictInstanceGone, e.Value, nil, e.Base); err != nil {
+	if err := recordConflict(ctx, tx, uid, e.ItemID, e.WantID, e.ID, e.Kind, e.Label, conflictInstanceGone, e.Value, nil, e.Base); err != nil {
 		return
 	}
 	if tx.Commit(ctx) == nil {
@@ -1238,6 +1305,12 @@ func writeOutboxErr(w http.ResponseWriter, err error) {
 		writeErrorErr(w, http.StatusConflict, "discogs_field_unmapped", err)
 	case errors.Is(err, errOptionInvalid):
 		writeErrorErr(w, http.StatusBadRequest, "discogs_option_invalid", err)
+	case errors.Is(err, errOutboxBusy):
+		writeErrorErr(w, http.StatusConflict, "record_outbox_busy", err)
+	case errors.Is(err, errWantNotFound):
+		writeErrorErr(w, http.StatusNotFound, "wantlist_not_found", err)
+	case errors.Is(err, errWantNotOnDiscogs):
+		writeErrorErr(w, http.StatusConflict, "want_not_on_discogs", err)
 	default:
 		log.Printf("Warteschlange zu Discogs: Einreihen fehlgeschlagen: %v", err)
 		writeError(w, http.StatusInternalServerError, "outbox_enqueue_failed", "Änderung konnte nicht gespeichert werden")
@@ -1264,6 +1337,7 @@ func (a *App) validateDiscogsValues(ctx context.Context, uid string, rating, fol
 type outboxEntryView struct {
 	ID        int64      `json:"id"`
 	ItemID    *string    `json:"item_id"`
+	WantID    *string    `json:"want_id"`
 	Kind      string     `json:"kind"`
 	Label     string     `json:"label"`
 	Value     any        `json:"value"`
@@ -1368,24 +1442,28 @@ func (a *App) handleOutboxStatus(w http.ResponseWriter, r *http.Request) {
 		"confirm_fingerprint": fp,
 	}
 	// Schutz vor Massenlöschung: Stand für die Freigabe in den Einstellungen.
-	ro, rs, err := countRemoves(r.Context(), a.db, uid)
-	var unreleased int
-	if err == nil {
-		err = a.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
-		WHERE o.user_id = $1 AND o.kind = 'remove' AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released`, uid).Scan(&unreleased)
+	// Sammlung und Wantlist werden getrennt gezählt.
+	for key, kind := range map[string]string{"removals": outboxKindRemove, "want_removals": outboxKindWantRemove} {
+		ro, rs, err := countRemoves(ctx, a.db, uid, kind)
+		var unreleased int
+		if err == nil {
+			err = a.db.QueryRow(ctx, `SELECT COUNT(*) FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+			WHERE o.user_id = $1 AND o.kind = $2 AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+` AND NOT o.remove_released
+				AND o.depends_on IS NULL`, uid, kind).Scan(&unreleased)
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+		resp[key] = map[string]any{"open": ro, "sent_24h": rs, "limit": removeLimit, "unreleased": unreleased,
+			"blocked": unreleased > 0 && removalsBlocked(ro, rs)}
 	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
-		return
-	}
-	resp["removals"] = map[string]any{"open": ro, "sent_24h": rs, "limit": removeLimit, "unreleased": unreleased,
-		"blocked": unreleased > 0 && removalsBlocked(ro, rs)}
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func loadOutboxViews(ctx context.Context, db dbConn, where, uid string, epoch int64) ([]outboxEntryView, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, item_id::text, kind, label, value, base, state, attempts, last_error_msg, dry_run, dry_run_at, created_at, updated_at, sent_at, next_check_at
+		SELECT id, item_id::text, want_id::text, kind, label, value, base, state, attempts, last_error_msg, dry_run, dry_run_at, created_at, updated_at, sent_at, next_check_at
 		FROM discogs_outbox `+where, uid, epoch)
 	if err != nil {
 		return nil, err
@@ -1395,7 +1473,7 @@ func loadOutboxViews(ctx context.Context, db dbConn, where, uid string, epoch in
 	for rows.Next() {
 		var v outboxEntryView
 		var value, base, errMsg, dry []byte
-		if err := rows.Scan(&v.ID, &v.ItemID, &v.Kind, &v.Label, &value, &base, &v.State, &v.Attempts, &errMsg, &dry, &v.DryRunAt, &v.CreatedAt, &v.UpdatedAt, &v.SentAt, &v.NextCheck); err != nil {
+		if err := rows.Scan(&v.ID, &v.ItemID, &v.WantID, &v.Kind, &v.Label, &value, &base, &v.State, &v.Attempts, &errMsg, &dry, &v.DryRunAt, &v.CreatedAt, &v.UpdatedAt, &v.SentAt, &v.NextCheck); err != nil {
 			return nil, err
 		}
 		v.Value, v.Base, v.DryRun, v.Error = rawAny(value), rawAny(base), rawAny(dry), msgFromJSON(errMsg)
@@ -1433,27 +1511,34 @@ func outboxFingerprint(ctx context.Context, db dbConn, uid string, epoch int64, 
 // handleOutboxItems: Status je Platte (nur Exemplare mit offenem Eintrag).
 func (a *App) handleOutboxItems(w http.ResponseWriter, r *http.Request) {
 	uid := getUserID(r)
+	// Exemplare und Wantlist-Einträge getrennt.
 	rows, err := a.db.Query(r.Context(), `
-		SELECT o.item_id::text, BOOL_OR(o.state = 'failed') FROM discogs_outbox o JOIN users u ON u.id = o.user_id
-		WHERE o.user_id = $1 AND o.item_id IS NOT NULL AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+`
-		GROUP BY o.item_id`, uid)
+		SELECT o.item_id IS NULL, COALESCE(o.item_id, o.want_id)::text, BOOL_OR(o.state = 'failed') FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+		WHERE o.user_id = $1 AND (o.item_id IS NOT NULL OR o.want_id IS NOT NULL) AND o.epoch = u.discogs_write_epoch AND o.state IN `+outboxOpenStates+`
+		GROUP BY 1, 2`, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "status_read_failed", "Status konnte nicht gelesen werden")
 		return
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	out, wants := map[string]string{}, map[string]string{}
 	for rows.Next() {
+		var isWant bool
 		var id string
 		var failed bool
-		if rows.Scan(&id, &failed) == nil {
-			out[id] = outboxPending
+		if rows.Scan(&isWant, &id, &failed) == nil {
+			st := outboxPending
 			if failed {
-				out[id] = outboxFailed
+				st = outboxFailed
+			}
+			if isWant {
+				wants[id] = st
+			} else {
+				out[id] = st
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "mode": a.cfg.DiscogsWriteMode})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "wants": wants, "mode": a.cfg.DiscogsWriteMode})
 }
 
 // handleOutboxConfirm: „Senden starten“. Die App schickt die Einträge mit, die
@@ -1537,13 +1622,13 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	var item *string
+	var item, want *string
 	var kind, state string
-	var epoch int64
+	var epoch, releaseID int64
 	var base []byte
 	var instanceID *int64
-	err = tx.QueryRow(ctx, `SELECT item_id::text, kind, state, epoch, base, instance_id FROM discogs_outbox WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, uid).
-		Scan(&item, &kind, &state, &epoch, &base, &instanceID)
+	err = tx.QueryRow(ctx, `SELECT item_id::text, want_id::text, kind, state, epoch, base, instance_id, release_id FROM discogs_outbox WHERE id = $1 AND user_id = $2 FOR UPDATE`, id, uid).
+		Scan(&item, &want, &kind, &state, &epoch, &base, &instanceID, &releaseID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "outbox_not_found", "Eintrag nicht gefunden")
 		return
@@ -1562,18 +1647,25 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trashMissing := false
-	if kind == outboxKindRemove {
+	if kind == outboxKindRemove || kind == outboxKindWantRemove {
 		// Löschen mit unklarem Ausgang: erst bei Discogs nachsehen.
-		if state == outboxUnclear || instanceID == nil {
+		if state == outboxUnclear || (kind == outboxKindRemove && instanceID == nil) {
 			writeErrorErr(w, http.StatusConflict, "record_outbox_busy", errOutboxBusy)
 			return
 		}
-		// Verwerfen holt das Exemplar aus dem Papierkorb zurück, verknüpft und
-		// mit allen lokalen Daten und Fotos. Sonst legte der Abgleich es ohne
-		// diese neu an.
+		// Verwerfen holt das Exemplar bzw. den Wantlist-Eintrag aus dem
+		// Papierkorb zurück, mit allen lokalen Daten (und Fotos). Sonst legte
+		// der Abgleich ihn ohne diese neu an.
+		trashKind, trashField, trashKey := "collection_item", "discogs_instance_id", int64(0)
+		if instanceID != nil {
+			trashKey = *instanceID
+		}
+		if kind == outboxKindWantRemove {
+			trashKind, trashField, trashKey = "wantlist_item", "discogs_release_id", releaseID
+		}
 		var trashID string
-		err := tx.QueryRow(ctx, `SELECT id::text FROM trash_items WHERE user_id = $1 AND kind = 'collection_item'
-			AND data->'item'->>'discogs_instance_id' = $2::bigint::text ORDER BY created_at DESC LIMIT 1`, uid, *instanceID).Scan(&trashID)
+		err := tx.QueryRow(ctx, `SELECT id::text FROM trash_items WHERE user_id = $1 AND kind = $3
+			AND data->'item'->>'`+trashField+`' = $2::bigint::text ORDER BY created_at DESC LIMIT 1`, uid, trashKey, trashKind).Scan(&trashID)
 		switch {
 		case err == nil:
 			if err := restoreTrashItem(ctx, tx, uid, trashID); err != nil {
@@ -1605,10 +1697,24 @@ func (a *App) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
 		return
 	}
+	if kind == outboxKindAdd {
+		// Kam das Exemplar aus der Wantlist, bleibt der Eintrag dort und kommt
+		// aus dem Papierkorb zurück (in derselben Transaktion).
+		if err := keepWantsForCancelledAdds(ctx, tx, uid); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+	}
+	if want != nil && (kind == outboxKindWantNotes || kind == outboxKindWantRating) {
+		if err := revertWantValue(ctx, tx, uid, *want, kind, epoch, id, base); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
+	}
 	if item != nil {
 		spec := outboxKinds[kind]
 		// Den lokalen Wert nur ändern, wenn es keinen neueren Eintrag gibt (auch keinen erledigten).
-		if !newerOutboxEntry(ctx, tx, uid, *item, kind, epoch, id) && spec.column != "" {
+		if !newerOutboxEntry(ctx, tx, uid, "item_id", *item, kind, epoch, id) && spec.column != "" {
 			revert := base
 			var earlier []byte
 			if err := tx.QueryRow(ctx, `SELECT value FROM discogs_outbox WHERE user_id = $1 AND item_id::text = $2 AND kind = $3 AND epoch = $4
@@ -1640,15 +1746,16 @@ func (a *App) handleOutboxRetry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Not found")
 		return
 	}
-	var item *string
+	var item, want *string
 	var kind string
 	var epoch int64
-	if err := a.db.QueryRow(r.Context(), `SELECT o.item_id::text, o.kind, o.epoch FROM discogs_outbox o JOIN users u ON u.id = o.user_id
-		WHERE o.id = $1 AND o.user_id = $2 AND o.state = 'failed' AND o.epoch = u.discogs_write_epoch`, id, uid).Scan(&item, &kind, &epoch); err != nil {
+	if err := a.db.QueryRow(r.Context(), `SELECT o.item_id::text, o.want_id::text, o.kind, o.epoch FROM discogs_outbox o JOIN users u ON u.id = o.user_id
+		WHERE o.id = $1 AND o.user_id = $2 AND o.state = 'failed' AND o.epoch = u.discogs_write_epoch`, id, uid).Scan(&item, &want, &kind, &epoch); err != nil {
 		writeError(w, http.StatusNotFound, "outbox_not_found", "Eintrag nicht gefunden")
 		return
 	}
-	if item != nil && newerOutboxEntry(r.Context(), a.db, uid, *item, kind, epoch, id) {
+	if (item != nil && newerOutboxEntry(r.Context(), a.db, uid, "item_id", *item, kind, epoch, id)) ||
+		(want != nil && newerOutboxEntry(r.Context(), a.db, uid, "want_id", *want, kind, epoch, id)) {
 		writeError(w, http.StatusConflict, "outbox_retry_superseded", "Für dieses Feld gibt es eine neuere Änderung. Der alte Eintrag wird nicht erneut gesendet.")
 		return
 	}

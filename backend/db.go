@@ -439,6 +439,11 @@ ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS remove_released BOOLEAN NOT 
 -- Kein vorausgewählter Zustand beim Hinzufügen: ohne Angabe bleibt er leer.
 ALTER TABLE collection_items ALTER COLUMN media_condition SET DEFAULT '';
 ALTER TABLE collection_items ALTER COLUMN sleeve_condition SET DEFAULT '';
+-- Wantlist zu Discogs (Phase 3e): Einträge der Wantlist und Abhängigkeit
+-- („In die Sammlung übernehmen“: Entfernen von der Wantlist erst nach dem Hinzufügen).
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS want_id UUID REFERENCES wantlist_items(id) ON DELETE SET NULL;
+ALTER TABLE discogs_outbox ADD COLUMN IF NOT EXISTS depends_on BIGINT;
+CREATE INDEX IF NOT EXISTS idx_discogs_outbox_want ON discogs_outbox(want_id, kind);
 -- Konflikte: dasselbe Feld in der App und bei Discogs geändert, oder Exemplar bei Discogs verschwunden.
 CREATE TABLE IF NOT EXISTS discogs_conflicts (
 	id BIGSERIAL PRIMARY KEY,
@@ -455,6 +460,7 @@ CREATE TABLE IF NOT EXISTS discogs_conflicts (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_discogs_conflicts_user ON discogs_conflicts(user_id, resolved_at, id);
+ALTER TABLE discogs_conflicts ADD COLUMN IF NOT EXISTS want_id UUID REFERENCES wantlist_items(id) ON DELETE SET NULL;
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err
