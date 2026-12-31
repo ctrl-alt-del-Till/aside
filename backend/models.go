@@ -97,6 +97,9 @@ type CollectionItem struct {
 	// Phase 2b: lokal angelegt und „wartet auf Discogs“ bzw. dauerhaft „nur lokal“
 	DiscogsPendingSince *time.Time `json:"discogs_pending_since,omitempty"`
 	DiscogsKeepLocal    bool       `json:"discogs_keep_local"`
+	// Eigene Felder (Phase 4), nur lesbar: geschrieben wird nur über
+	// custom_values_patch. Nur aktive Felder mit gültigem Wert.
+	CustomValues map[string]json.RawMessage `json:"custom_values"`
 	// Release-Details von Discogs, nur wenn jünger als sechs Stunden
 	DiscogsDetails      *releaseDetails `json:"discogs_details,omitempty"`
 	DiscogsDetailsStale bool            `json:"discogs_details_stale,omitempty"`

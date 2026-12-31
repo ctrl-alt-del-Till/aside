@@ -45,7 +45,7 @@ func (rt *router) admin(pattern string, h http.HandlerFunc) {
 // und Dateinamen von Sicherungen prüfen ihre Handler selbst.
 func uuidParams(pattern string) []string {
 	var out []string
-	for _, p := range []string{"id", "itemId", "photoId", "mbid"} {
+	for _, p := range []string{"id", "itemId", "photoId", "mbid", "optionId"} {
 		if !strings.Contains(pattern, "{"+p+"}") {
 			continue
 		}
@@ -112,6 +112,15 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("PUT /api/collection/locations/rename", a.handleRenameLocation)
 	rt.auth("PUT /api/collection/locations/order", a.handleOrderLocations)
 	rt.auth("DELETE /api/collection/locations", a.handleDeleteLocation)
+	rt.auth("POST /api/collection/{id}/custom-values", a.handlePatchCustomValues)
+	rt.auth("GET /api/custom-fields", a.handleListCustomFields)
+	rt.auth("POST /api/custom-fields", a.handleCreateCustomField)
+	rt.auth("PUT /api/custom-fields/order", a.handleOrderCustomFields)
+	rt.auth("PUT /api/custom-fields/{id}", a.handleUpdateCustomField)
+	rt.auth("DELETE /api/custom-fields/{id}", a.handleDeleteCustomField)
+	rt.auth("POST /api/custom-fields/{id}/restore", a.handleRestoreCustomField)
+	rt.auth("POST /api/custom-fields/{id}/purge", a.handlePurgeCustomField)
+	rt.auth("DELETE /api/custom-fields/{id}/options/{optionId}", a.handleDeleteCustomOption)
 	rt.auth("POST /api/collection/bulk-update", a.handleBulkUpdateItems)
 	rt.auth("POST /api/collection/auto-detect-surnames", a.handleAutoDetectSurnames)
 	rt.auth("GET /api/collection/auto-detect-surnames-status", a.handleAutoDetectSurnamesStatus)

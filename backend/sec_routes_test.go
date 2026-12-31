@@ -43,6 +43,15 @@ var expectedRoutes = map[string]routeExpect{
 	"PUT /api/collection/locations/rename":                {accessAuth, false},
 	"PUT /api/collection/locations/order":                 {accessAuth, false},
 	"DELETE /api/collection/locations":                    {accessAuth, false},
+	"POST /api/collection/{id}/custom-values":             {accessAuth, true},
+	"GET /api/custom-fields":                              {accessAuth, false},
+	"POST /api/custom-fields":                             {accessAuth, false},
+	"PUT /api/custom-fields/order":                        {accessAuth, false},
+	"PUT /api/custom-fields/{id}":                         {accessAuth, true},
+	"DELETE /api/custom-fields/{id}":                      {accessAuth, true},
+	"POST /api/custom-fields/{id}/restore":                {accessAuth, true},
+	"POST /api/custom-fields/{id}/purge":                  {accessAuth, true},
+	"DELETE /api/custom-fields/{id}/options/{optionId}":   {accessAuth, true},
 	"POST /api/collection/bulk-update":                    {accessAuth, false},
 	"POST /api/collection/auto-detect-surnames":           {accessAuth, false},
 	"GET /api/collection/auto-detect-surnames-status":     {accessAuth, false},
@@ -169,6 +178,8 @@ func TestRouteAccess(t *testing.T) {
 		"backup":     backupName,
 		"releases":   "777001",
 		"admin":      a.uid,
+		// gelöschtes eigenes Feld von A (seedUser)
+		"custom-fields": a.customFieldID,
 	}
 	before := snapshot(t, app.db, a.uid)
 
@@ -185,6 +196,7 @@ func TestRouteAccess(t *testing.T) {
 			"{mbid}", "00000000-0000-0000-0000-000000000000",
 			"{entry}", entryID,
 			"{conflict}", conflictID,
+			"{optionId}", a.customOptionID,
 		)
 		path = r.Replace(path)
 		if strings.Contains(path, "{id}") {

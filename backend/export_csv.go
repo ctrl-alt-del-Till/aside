@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -62,6 +63,8 @@ type csvMeta struct {
 	Lang    string // "en": englische Spaltenköpfe, sonst deutsch
 	Folders map[int]string
 	Fields  []dcField
+	// Eigene Felder (nur aktive), Reihenfolge wie in den Einstellungen
+	Custom []customField
 }
 
 func loadCSVMeta(ctx context.Context, db dbConn, uid string) (csvMeta, error) {
@@ -84,13 +87,32 @@ func loadCSVMeta(ctx context.Context, db dbConn, uid string) (csvMeta, error) {
 	if err != nil {
 		return m, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var f dcField
 		if err := rows.Scan(&f.ID, &f.Name); err != nil {
+			rows.Close()
 			return m, err
 		}
 		m.Fields = append(m.Fields, f)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return m, err
+	}
+	rows, err = db.Query(ctx, `SELECT id::text, name, type, options FROM custom_fields
+		WHERE user_id = $1 AND deleted_at IS NULL ORDER BY position, created_at, id`, uid)
+	if err != nil {
+		return m, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f customField
+		var opts []byte
+		if err := rows.Scan(&f.ID, &f.Name, &f.Type, &opts); err != nil {
+			return m, err
+		}
+		_ = json.Unmarshal(opts, &f.Options)
+		m.Custom = append(m.Custom, f)
 	}
 	return m, rows.Err()
 }
@@ -298,6 +320,62 @@ func csvColumns(decimalComma bool, meta csvMeta) []csvColumn {
 		key := strconv.Itoa(f.ID)
 		cols = append(cols, text("Discogs: "+f.Name, func(it *CollectionItem) string { return it.DiscogsFields[key] }))
 	}
+	// Eine Spalte je eigenem Feld (nur in aside). Heißt ein Feld wie eine
+	// vorhandene Spalte, bekommt die Spalte einen eindeutigen Namen.
+	taken := map[string]bool{}
+	for _, c := range cols {
+		taken[strings.ToLower(c.header)] = true
+	}
+	for i := range meta.Custom {
+		f := meta.Custom[i]
+		header := f.Name
+		if taken[strings.ToLower(header)] {
+			header = f.Name + pick(" (eigenes Feld)", " (custom field)")
+			for n := 2; taken[strings.ToLower(header)]; n++ {
+				header = fmt.Sprintf("%s%s %d", f.Name, pick(" (eigenes Feld)", " (custom field)"), n)
+			}
+		}
+		taken[strings.ToLower(header)] = true
+		col := csvColumn{header: header, text: f.Type == cfText || f.Type == cfSelect}
+		col.value = func(it *CollectionItem) string {
+			raw, ok := it.CustomValues[f.ID]
+			if !ok {
+				return "" // nicht angegeben
+			}
+			switch f.Type {
+			case cfNumber:
+				var v float64
+				if json.Unmarshal(raw, &v) != nil {
+					return ""
+				}
+				s := strconv.FormatFloat(v, 'f', -1, 64)
+				if decimalComma {
+					s = strings.Replace(s, ".", ",", 1)
+				}
+				return s
+			case cfBool:
+				var b bool
+				if json.Unmarshal(raw, &b) != nil {
+					return ""
+				}
+				return yesNo(b)
+			case cfSelect:
+				var id string
+				_ = json.Unmarshal(raw, &id)
+				for _, o := range f.Options {
+					if o.ID == id {
+						return o.Label
+					}
+				}
+				return ""
+			default: // Text, Datum (JJJJ-MM-TT)
+				var s string
+				_ = json.Unmarshal(raw, &s)
+				return s
+			}
+		}
+		cols = append(cols, col)
+	}
 	return cols
 }
 
@@ -313,7 +391,8 @@ func writeCollectionCSV(w io.Writer, items []CollectionItem, sep rune, meta csvM
 
 	header := make([]string, len(cols))
 	for i, c := range cols {
-		header[i] = c.header
+		// Spaltenköpfe stammen teils aus Feldnamen und werden ebenfalls abgesichert.
+		header[i] = csvSafeText(c.header)
 	}
 	if err := cw.Write(header); err != nil {
 		return err
