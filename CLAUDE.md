@@ -399,6 +399,48 @@ Entfernen der Bewertung, PR #10) sind gemergt. Die Wantlist (3e) ist am echten D
 - In Detailansicht, Suche, Filter, Mehrfachbearbeitung und Export verfügbar.
 - Klar anzeigen, welche Felder zu Discogs gehen und welche nur lokal sind.
 
+### Umsetzung (entschieden 31.12.2026)
+In zwei Pull Requests:
+- 4a: Datenmodell, Verwaltung in den Einstellungen (Vorschläge, Optionen, Löschen, Wiederherstellen),
+  Hinzufügen und Detailansicht, Papierkorb, „Alles verwerfen“, Sicherung, CSV. Dazu die Übersetzung der
+  Wantlist-Priorität.
+- 4b: Mehrfachbearbeitung („nicht ändern“, „setzen auf …“, „leeren“ klar getrennt; Datum mit „Heute“),
+  freie Suche (Text und Optionsnamen, kein Präfix), Filter je Typ (Datum: „nicht angegeben“, „vor mehr als
+  … Monaten“, „von – bis“; Ja/Nein: Ja, Nein, nicht angegeben), Sortierung, Smart-Playlists. Nutzt eine
+  Smart-Playlist oder ein gespeicherter Filter ein gelöschtes Feld, nie stillschweigend die ganze Sammlung
+  zeigen, sondern darauf hinweisen, dass das Feld fehlt.
+
+Regeln:
+- Definitionen in `custom_fields` (stabile ID, Name, Typ, Optionen mit ID, Reihenfolge), Werte je
+  Exemplar in `collection_items.custom_values` mit der Feld-ID als Schlüssel; fehlender Schlüssel heißt
+  „nicht angegeben“ (auch für Ja/Nein). Datum als reines `JJJJ-MM-TT`, „Heute“ ist das lokale Datum des
+  Geräts. Nur für die Sammlung, nicht für die Wantlist.
+- Geschrieben wird nur über `custom_values_patch` (Anlegen, Speichern) und
+  `POST /api/collection/{id}/custom-values`, immer nur die geänderten Felder. Das normale Speichern eines
+  Exemplars ändert `custom_values` nie, auch nicht mit einer alten App-Fassung. Beim selben Feld gewinnt
+  die letzte Änderung, ohne Rückfrage.
+- Patch mit gelöschtem Feld oder gelöschter Option: verständlich abgelehnt (409 mit Feldname), nichts
+  gespeichert, die Eingaben bleiben im Fenster. Zahlen mit Komma oder Punkt; im Zweifel („1.234“)
+  abgelehnt statt geraten.
+- Typ ändern nur, solange kein Exemplar einen Wert hat, auch nicht im Papierkorb (sonst 409 mit Hinweis,
+  ein neues Feld anzulegen). Optionen umbenennen behält die Werte; eine benutzte Option löschen nur mit
+  Übertragen auf eine andere Option oder Leeren (auch im Papierkorb).
+- Feld löschen: Rückfrage mit Zahl der Platten, danach 30 Tage unter „Gelöschte Felder“
+  wiederherstellbar (Werte bleiben so lange gespeichert). Endgültig gelöschte Felder und Optionen werden
+  auch im Papierkorb bereinigt; beim Zurückholen werden Werte ohne Definition verworfen. Angezeigt werden
+  nur Werte aktiver Felder mit gültigem Wert.
+- Abgleich und Neu einlesen ändern die Werte nie, der Papierkorb erhält sie. „Alles verwerfen“ löscht die
+  Werte, die Definitionen bleiben.
+- Sicherung: Definitionen (auch gelöschte) und Werte. Eine ältere Sicherung ohne eigene Felder lässt die
+  Definitionen unverändert, die Exemplare haben danach keine Werte; die Vorschau nennt die Zahl. Zwei
+  aktive Felder gleichen Namens in der Datei: das spätere wird umbenannt („Name (2)“), ohne Abbruch; die
+  vorhandenen Definitionen werden wie alle Tabellen ersetzt. Werte ohne Definition werden verworfen.
+- CSV: eine Spalte je Feld, Datum als `JJJJ-MM-TT`, Ja/Nein in der Sprache des Exports, „nicht
+  angegeben“ als leere Zelle. Heißt ein Feld wie eine vorhandene Spalte, bekommt es den Zusatz
+  „(eigenes Feld)“ / „(custom field)“. Spaltenköpfe, Text und Optionsnamen sind gegen Formeln geschützt,
+  Zahlen nicht.
+- Eigene Felder gehen nie zu Discogs und stehen sichtbar getrennt unter „Nur in aside“.
+
 ## Phase 5: iPhone, Scanner, Offline, Suche
 - Scanner auf das Paket `barcode-detector` (ZXing als WebAssembly) umstellen. Die WASM-Datei selbst ausliefern, nicht vom CDN laden.
 - Reserve: Foto aufnehmen und auswerten, Barcode oder Katalognummer eintippen.
