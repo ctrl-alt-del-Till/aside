@@ -1,4 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react'
+import { BulkCustomFields, bulkCustomPatch, bulkCustomClears, type BulkCustomState } from './BulkCustomFields'
+import { useCustomFields } from '../customFields'
+import type { CustomUndoChange } from '../api'
 import { Check, Disc3, Layers, ListMusic, MapPin, Tag, X } from 'lucide-react'
 import { api } from '../api'
 import type { CollectionItem, Playlist } from '../types'
@@ -12,7 +15,7 @@ interface Props {
   items: CollectionItem[]
   customFolders: string[]
   playlists: Playlist[]
-  onApplied: (updatedPlaylists?: Playlist[]) => void
+  onApplied: (updatedPlaylists?: Playlist[], undo?: { changes: CustomUndoChange[]; n: number }) => void
   onClose: () => void
   notify: (msg: string) => void
 }
@@ -51,6 +54,14 @@ export function BulkEditModal({
 
   const [busy, setBusy] = useState(false)
 
+  // Eigene Felder: je Feld „nicht ändern“ (Standard), „setzen auf …“, „Heute“
+  // (Datum) oder „leeren“ (nur nach Rückfrage mit Zahl der Platten).
+  const customFields = useCustomFields().fields
+  const [custom, setCustom] = useState<BulkCustomState>({})
+  const [confirmClear, setConfirmClear] = useState(false)
+  const customPatch = bulkCustomPatch(customFields, custom)
+  const customClears = bulkCustomClears(customFields, custom)
+
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
 
   const hasAnyAction =
@@ -58,7 +69,8 @@ export function BulkEditModal({
     locAction === 'clear' ||
     (circleAction !== 'none' && circleValue !== '') ||
     (playlistAction !== 'none' && playlistId !== '') ||
-    (discogsEditable && (dcFolder !== '' || dcRating !== ''))
+    (discogsEditable && (dcFolder !== '' || dcRating !== '')) ||
+    (customPatch !== null && Object.keys(customPatch).length > 0)
 
   function toggleOne(id: string) {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -66,13 +78,22 @@ export function BulkEditModal({
 
   async function handleApply(e: FormEvent) {
     e.preventDefault()
-    if (selectedIds.length === 0 || !hasAnyAction) return
+    if (selectedIds.length === 0 || !hasAnyAction || customPatch === null) return
+    // Leeren nie ohne Rückfrage.
+    if (customClears.length > 0 && !confirmClear) {
+      setConfirmClear(true)
+      return
+    }
+    setConfirmClear(false)
     setBusy(true)
     try {
       const summaryParts: string[] = []
 
       // 1. Location & Circle bulk update
+      const hasCustom = Object.keys(customPatch).length > 0
+      let undo: { changes: CustomUndoChange[]; n: number } | undefined
       const needsItemUpdate =
+        hasCustom ||
         locAction === 'clear' ||
         (locAction === 'set' && locValue.trim() !== '') ||
         (circleAction !== 'none' && circleValue !== '') ||
@@ -86,7 +107,13 @@ export function BulkEditModal({
           remove_circle: circleAction === 'remove' ? circleValue : undefined,
           discogs_folder_id: discogsEditable && dcFolder !== '' ? Number(dcFolder) : undefined,
           discogs_rating: discogsEditable && dcRating !== '' ? Number(dcRating) : undefined,
+          custom_values_patch: hasCustom ? customPatch : undefined,
         })
+        if (hasCustom) {
+          const changes = res.custom_undo || []
+          undo = { changes, n: new Set(changes.map((c) => c.id)).size }
+          summaryParts.push(tp('bulk.sum.custom', undo.n))
+        }
         if (res.discogs_queued !== undefined && (dcFolder !== '' || dcRating !== '')) {
           summaryParts.push(t('bulk.sum.discogs', { n: res.discogs_queued, skipped: res.discogs_skipped || 0 }))
           void refreshOutboxItems()
@@ -117,7 +144,7 @@ export function BulkEditModal({
       }
 
       notify(tp('bulk.done', selectedIds.length, { list: summaryParts.join(', ') }))
-      onApplied(updatedPlaylists)
+      onApplied(updatedPlaylists, undo)
       onClose()
     } catch (err) {
       notify(err instanceof Error ? err.message : t('bulk.failed'))
@@ -332,6 +359,15 @@ export function BulkEditModal({
             </div>
           )}
 
+          <BulkCustomFields
+            fields={customFields}
+            state={custom}
+            onChange={(next) => {
+              setCustom(next)
+              setConfirmClear(false)
+            }}
+          />
+
           {/* 3. Curated Playlists */}
           {manualPlaylists.length > 0 && (
             <div className="field">
@@ -367,6 +403,20 @@ export function BulkEditModal({
             </div>
           )}
 
+          {confirmClear && (
+            <div role="alert" data-testid="bulk-clear-confirm" className="card" style={{ borderLeft: '3px solid #f87171', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <strong style={{ fontSize: '0.88rem' }}>{t('bulk.clearConfirmTitle')}</strong>
+              {customClears.map((f) => {
+                const n = items.filter((x) => selectedSet.has(x.id) && x.custom_values?.[f.id] !== undefined).length
+                return (
+                  <span key={f.id} style={{ fontSize: '0.84rem' }}>
+                    {tp('bulk.clearConfirmField', n, { name: f.name, total: selectedIds.length })}
+                  </span>
+                )
+              })}
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{t('bulk.clearConfirmHint')}</span>
+            </div>
+          )}
           <div
             style={{
               display: 'flex',
@@ -376,7 +426,7 @@ export function BulkEditModal({
               borderTop: '1px solid var(--border)',
             }}
           >
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={confirmClear ? () => setConfirmClear(false) : onClose}>
               {t('common.cancel')}
             </button>
             <button
@@ -384,7 +434,7 @@ export function BulkEditModal({
               className="btn btn-primary btn-sm"
               disabled={busy || selectedIds.length === 0 || !hasAnyAction}
             >
-              {busy ? t('bulk.applying') : tp('bulk.apply', selectedIds.length)}
+              {busy ? t('bulk.applying') : confirmClear ? t('bulk.clearConfirmApply') : tp('bulk.apply', selectedIds.length)}
             </button>
           </div>
         </form>

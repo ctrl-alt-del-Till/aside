@@ -24,9 +24,11 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
-import { api } from './api'
+import { api, type CustomUndoChange } from './api'
 import { formatBadge, formatMoney, variantLabel, type CollectionItem, type Playlist, type PortfolioStats, type User, type WantlistItem } from './types'
-import { applyVaultFilter, countDrawerFilters, EMPTY_FILTER, extractFilterFacets, type VaultFilter } from './filters'
+import { applyVaultFilter, countDrawerFilters, EMPTY_FILTER, extractFilterFacets, missingCustomRules, type CustomFilterRule, type VaultFilter } from './filters'
+import { useCustomFields } from './customFields'
+import { CustomFilterSection, customRuleLabel } from './components/CustomFilters'
 import { AuthView } from './components/AuthView'
 import { AddRecordModal } from './components/AddRecordModal'
 import { RecordDetailModal } from './components/RecordDetailModal'
@@ -127,6 +129,12 @@ function AuthenticatedApp() {
   const [countryFilter, setCountryFilter] = useState<string>('all')
   const [decadeFilter, setDecadeFilter] = useState<string>('all')
   const [minGradeFilter, setMinGradeFilter] = useState<string>('all')
+  // Filter auf eigene Felder (nicht gemerkt; gespeichert nur in Smart-Playlists)
+  const [customRules, setCustomRules] = useState<CustomFilterRule[]>([])
+  const customFieldList = useCustomFields()
+  const customFields = customFieldList.fields
+  // „Rückgängig“ nach der Mehrfachbearbeitung eigener Felder
+  const [bulkUndo, setBulkUndo] = useState<{ changes: CustomUndoChange[]; n: number } | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   // „Gleiche Alben zusammenfassen“: standardmäßig aus, auf dem Gerät gemerkt
   const [combineAlbums, setCombineAlbums] = useState<boolean>(() => {
@@ -298,6 +306,7 @@ function AuthenticatedApp() {
       signedOnly,
       neverSpunOnly,
       duplicatesOnly,
+      custom: customRules,
     }),
     [
       searchQ,
@@ -315,6 +324,7 @@ function AuthenticatedApp() {
       signedOnly,
       neverSpunOnly,
       duplicatesOnly,
+      customRules,
     ]
   )
 
@@ -348,7 +358,9 @@ function AuthenticatedApp() {
       if (!inAny.has(it.id)) unassigned++
     }
     return { playlistCounts: map, inAnyPlaylistIds: inAny, unassignedPlaylistCount: unassigned }
-  }, [playlists, allItems, items, dupIdSet])
+    // customFields: Treffer neu zählen, sobald sich die eigenen Felder ändern
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playlists, allItems, items, dupIdSet, customFields])
 
   const visibleItems = useMemo(() => {
     let base = applyVaultFilter(items, currentFilter, { dupIds: dupIdSet, skipServerSyncedFields: true })
@@ -364,7 +376,33 @@ function AuthenticatedApp() {
       }
     }
     return base
-  }, [items, currentFilter, dupIdSet, activePlaylistId, activePlaylist, inAnyPlaylistIds])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, currentFilter, dupIdSet, activePlaylistId, activePlaylist, inAnyPlaylistIds, customFields])
+
+  // Fehlende Felder in aktuellem Filter oder aktiver Smart-Playlist: nie
+  // stillschweigend alles zeigen, sondern darauf hinweisen.
+  const missingInFilter = useMemo(
+    () => missingCustomRules(currentFilter),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentFilter, customFields],
+  )
+  const missingInPlaylist = useMemo(
+    () => (activePlaylist?.kind === 'smart' ? missingCustomRules(activePlaylist.filter as Partial<VaultFilter>) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activePlaylist, customFields],
+  )
+  const playlistHasMissing = useCallback(
+    (pl: Playlist) => pl.kind === 'smart' && missingCustomRules(pl.filter as Partial<VaultFilter>).length > 0,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customFields],
+  )
+
+  // Sortierung nach einem Feld, das es nicht mehr gibt: zurück auf Künstler.
+  useEffect(() => {
+    if (!sortBy.startsWith('cf:') || customFieldList.fields.length === 0 && customFieldList.deleted.length === 0) return
+    const id = sortBy.split(':')[1]
+    if (!customFields.some((f) => f.id === id)) setSortBy('artist_asc')
+  }, [sortBy, customFields, customFieldList])
 
   // Zusammenfassen über die Master-ID, ohne Master-ID über die Release-ID
   const stackedGridGroups = useMemo(
@@ -395,6 +433,7 @@ function AuthenticatedApp() {
     setNeverSpunOnly(false)
     setLocationFilter('all')
     setSelectedCircles([])
+    setCustomRules([])
     setActivePlaylistId(null)
   }, [])
 
@@ -591,6 +630,21 @@ function AuthenticatedApp() {
   return (
     <div className="app-shell">
       {toast && <div className="toast">{toast}</div>}
+      {bulkUndo && (
+        <BulkUndoBar
+          undo={bulkUndo}
+          onDone={(msg) => {
+            setBulkUndo(null)
+            if (msg) notify(msg)
+            loadCollection()
+            api
+              .listCollection({ view: 'list' })
+              .then((res) => setAllItems(res.items || []))
+              .catch(() => {})
+          }}
+          onClose={() => setBulkUndo(null)}
+        />
+      )}
 
       {/* Desktop Sidebar */}
       <aside className="sidebar">
@@ -851,7 +905,13 @@ function AuthenticatedApp() {
                     >
                       {pl.kind === 'smart' && <Sparkles size={11} color={active ? '#0c0d10' : '#f59e0b'} />}
                       {pl.name}
-                      <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{cnt}</span>
+                      {playlistHasMissing(pl) ? (
+                        <span data-testid="playlist-missing" style={{ fontSize: '0.78em', color: active ? '#0c0d10' : '#f87171' }}>
+                          ⚠ {t('cff.playlistMissingShort')}
+                        </span>
+                      ) : (
+                        <span style={{ opacity: 0.72, fontSize: '0.78em' }}>{cnt}</span>
+                      )}
                     </button>
                   )
                 })}
@@ -975,6 +1035,18 @@ function AuthenticatedApp() {
                       <option value="value_desc">{t('sort.value_desc')}</option>
                       <option value="played_desc">{t('sort.played_desc')}</option>
                       <option value="plays_desc">{t('sort.plays_desc')}</option>
+                      {customFields.length > 0 && (
+                        <optgroup label={t('sort.customGroup')}>
+                          {customFields.flatMap((f) => [
+                            <option key={`${f.id}-a`} value={`cf:${f.id}:asc`}>
+                              {t('sort.customAsc', { name: f.name })}
+                            </option>,
+                            <option key={`${f.id}-d`} value={`cf:${f.id}:desc`}>
+                              {t('sort.customDesc', { name: f.name })}
+                            </option>,
+                          ])}
+                        </optgroup>
+                      )}
                     </select>
                   </label>
 
@@ -1078,6 +1150,13 @@ function AuthenticatedApp() {
                   chips.push({ key: 'unspun', label: t('filters.neverSpun'), onRemove: () => setNeverSpunOnly(false) })
                 if (duplicatesOnly)
                   chips.push({ key: 'dups', label: t('filters.duplicates'), onRemove: () => setDuplicatesOnly(false) })
+                for (const r of customRules) {
+                  chips.push({
+                    key: `cf-${r.field}`,
+                    label: customRuleLabel(r, customFields.find((f) => f.id === r.field)),
+                    onRemove: () => setCustomRules((prev) => prev.filter((x) => x.field !== r.field)),
+                  })
+                }
                 for (const c of selectedCircles) {
                   chips.push({
                     key: `circle-${c}`,
@@ -1508,6 +1587,13 @@ function AuthenticatedApp() {
                     )
                   })()}
 
+                  <CustomFilterSection
+                    fields={customFields}
+                    rules={customRules}
+                    onChange={setCustomRules}
+                    source={allItems.length > 0 ? allItems : items}
+                  />
+
                   {/* Drawer Footer */}
                   <div
                     style={{
@@ -1547,6 +1633,44 @@ function AuthenticatedApp() {
               )}
             </div>
 
+            {(missingInFilter.length > 0 || missingInPlaylist.length > 0) && (
+              <div
+                role="alert"
+                data-testid="custom-filter-missing"
+                className="card"
+                style={{ borderLeft: '3px solid #f87171', display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}
+              >
+                <strong style={{ fontSize: '0.9rem' }}>{t('cff.missingTitle')}</strong>
+                {missingInFilter.map((r) => (
+                  <div key={`f-${r.field}`} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.84rem' }}>
+                    <span style={{ flex: '1 1 220px' }}>{t('cff.missingText', { name: r.name })}</span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ minHeight: 36 }}
+                      onClick={() => setCustomRules((prev) => prev.filter((x) => x.field !== r.field))}
+                    >
+                      {t('cff.removeMissing')}
+                    </button>
+                  </div>
+                ))}
+                {activePlaylist && missingInPlaylist.length > 0 && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.84rem' }}>
+                    <span style={{ flex: '1 1 220px' }}>
+                      {t('cff.missingPlaylist', { pl: activePlaylist.name, name: missingInPlaylist.map((r) => r.name).join(', ') })}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ minHeight: 36 }}
+                      onClick={() => setPlaylistModal({ open: true, editing: activePlaylist })}
+                    >
+                      {t('cff.editPlaylist')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {loadingList && visibleItems.length === 0 ? (
               <div className="empty-state">{t('collection.loading')}</div>
             ) : visibleItems.length === 0 ? (
@@ -1986,8 +2110,9 @@ function AuthenticatedApp() {
           items={visibleItems}
           customFolders={user.custom_folders || []}
           playlists={playlists}
-          onApplied={(updatedPlaylists) => {
+          onApplied={(updatedPlaylists, undo) => {
             if (updatedPlaylists) setPlaylists(updatedPlaylists)
+            setBulkUndo(undo && undo.changes.length > 0 ? undo : null)
             loadCollection()
             api
               .listCollection({ view: 'list' })
@@ -2061,6 +2186,59 @@ function AuthenticatedApp() {
           notify={notify}
         />
       )}
+    </div>
+  )
+}
+
+// Leiste „Rückgängig“ nach der Mehrfachbearbeitung eigener Felder. Holt je
+// Platte den vorigen Wert zurück, aber nur, wo das Feld seitdem unverändert ist.
+function BulkUndoBar({
+  undo,
+  onDone,
+  onClose,
+}: {
+  undo: { changes: CustomUndoChange[]; n: number }
+  onDone: (msg?: string) => void
+  onClose: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const id = window.setTimeout(onClose, 60000)
+    return () => window.clearTimeout(id)
+  }, [undo, onClose])
+  return (
+    <div
+      role="status"
+      data-testid="bulk-undo"
+      className="toast"
+      style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: 'calc(100vw - 24px)' }}
+    >
+      <span style={{ flex: '1 1 160px' }}>{tp('bulk.customChanged', undo.n)}</span>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        style={{ minHeight: 36 }}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            const res = await api.undoCustomBulk(undo.changes)
+            onDone(
+              res.skipped > 0
+                ? t('bulk.undoPartial', { n: res.restored, skipped: res.skipped })
+                : tp('bulk.undone', res.restored),
+            )
+          } catch (err) {
+            setBusy(false)
+            onDone(err instanceof Error ? err.message : t('bulk.failed'))
+          }
+        }}
+      >
+        {t('cf.undo')}
+      </button>
+      <button type="button" aria-label={t('common.close')} style={{ minHeight: 36, minWidth: 36 }} onClick={onClose}>
+        <X size={16} />
+      </button>
     </div>
   )
 }
