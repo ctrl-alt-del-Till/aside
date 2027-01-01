@@ -441,6 +441,24 @@ Regeln:
   Zahlen nicht.
 - Eigene Felder gehen nie zu Discogs und stehen sichtbar getrennt unter „Nur in aside“.
 
+Umgesetzt 4b (01.01.2027):
+- Mehrfachbearbeitung: je Feld „nicht ändern“ (Standard), „setzen auf …“, „Heute“ (Datum), „leeren“.
+  Leeren erst nach Rückfrage mit Zahl der Platten. Alle Änderungen der Mehrfachbearbeitung (Standort,
+  Gruppen, Discogs-Werte, eigene Felder) in einer Transaktion. Die Antwort enthält je Platte und Feld
+  den vorigen und neuen Wert; „Rückgängig“ (`POST /api/collection/custom-values/undo`) holt den vorigen
+  Wert nur zurück, wo das Feld seitdem unverändert ist, und prüft ihn wie jede Eingabe.
+- Freie Suche: Text und Namen der gewählten Option aktiver Felder, in Server und `filters.ts` gleich
+  (gemeinsame Fälle in `testdata/search_cases.json`). Zahlen, Datum und gelöschte Felder nicht.
+- Filter in `filters.ts` (`VaultFilter.custom`), auch für Smart-Playlists; Zähler in Sammlung, Filter
+  und Smart-Playlist nutzen dieselbe Funktion. Datum „vor mehr als … Monaten“ mit „auch nicht
+  angegeben“ (Standard an), genau n Monate zählt nicht als älter. Filter auf eigene Felder werden nicht
+  auf dem Gerät gemerkt; gespeichert werden sie nur in Smart-Playlists.
+- Fehlt ein Feld, eine Option oder passt der Typ nicht mehr: keine Treffer und ein Hinweis mit dem
+  Feldnamen, nie die ganze Sammlung.
+- Sortierung über den Server (`sort=cf:<id>:asc|desc`), ohne Wert am Ende, Auswahl nach Reihenfolge der
+  Optionen. Gelöschtes Feld: Standardreihenfolge.
+- „Nur in aside“ auch beim Kauf in der Plattenkiste und bei „In die Sammlung übernehmen“.
+
 ## Phase 5: iPhone, Scanner, Offline, Suche
 - Scanner auf das Paket `barcode-detector` (ZXing als WebAssembly) umstellen. Die WASM-Datei selbst ausliefern, nicht vom CDN laden.
 - Reserve: Foto aufnehmen und auswerten, Barcode oder Katalognummer eintippen.
