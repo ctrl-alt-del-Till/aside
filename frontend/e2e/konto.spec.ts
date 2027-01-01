@@ -47,7 +47,7 @@ const sections = (page: Page) => page.locator('[data-section]').evaluateAll((els
 
 test('Reihenfolge mit verbundenem Discogs-Konto', async ({ page }) => {
   await openSettings(page)
-  expect(await sections(page)).toEqual(['sync', 'outbox', 'discogs-account', 'locations', 'backup', 'language'])
+  expect(await sections(page)).toEqual(['sync', 'outbox', 'discogs-account', 'locations', 'custom-fields', 'backup', 'language'])
 })
 
 test('Reihenfolge ohne Discogs-Konto: Konto zuerst', async ({ page }) => {
@@ -58,7 +58,7 @@ test('Reihenfolge ohne Discogs-Konto: Konto zuerst', async ({ page }) => {
     await route.fulfill({ response: res, json: body })
   })
   await openSettings(page)
-  expect(await sections(page)).toEqual(['discogs-account', 'sync', 'outbox', 'locations', 'backup', 'language'])
+  expect(await sections(page)).toEqual(['discogs-account', 'sync', 'outbox', 'locations', 'custom-fields', 'backup', 'language'])
 })
 
 test('Sicherungen: Ausklappfeld, lesbare Namen, einzeln löschen', async ({ page }) => {

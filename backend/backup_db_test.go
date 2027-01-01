@@ -163,9 +163,11 @@ func seedRow(t *testing.T, db dbConn, table string, n int, overrides map[string]
 }
 
 type seeded struct {
-	uid        string
-	itemIDs    []string
-	photoNames []string
+	uid            string
+	itemIDs        []string
+	photoNames     []string
+	customFieldID  string
+	customOptionID string
 }
 
 // seedUser legt ein Konto mit vollständig befüllten Daten in allen gesicherten Tabellen an.
@@ -181,6 +183,13 @@ func seedUser(t *testing.T, db dbConn, n int, uploadsDir string) seeded {
 		"default_folder":   "Lounge",
 	})
 	s := seeded{uid: uid}
+	// Eigenes Feld (gelöscht, damit jede Spalte einen Wert hat) mit einer
+	// Option; die Exemplare tragen deren Wert.
+	s.customFieldID, s.customOptionID = newUUID(), newUUID()
+	seedRow(t, db, "custom_fields", n, map[string]string{
+		"id": s.customFieldID, "user_id": uid, "type": "select",
+		"options": fmt.Sprintf(`[{"id": %q, "label": "=Option"}]`, s.customOptionID),
+	})
 	for i := 0; i < 3; i++ {
 		id := newUUID()
 		s.itemIDs = append(s.itemIDs, id)
@@ -196,6 +205,7 @@ func seedUser(t *testing.T, db dbConn, n int, uploadsDir string) seeded {
 			"disc_plays":     `{"1": 3}`,
 			"shelf_location": "Regal links / Fach 2",
 			"purchase_price": "-1.50",
+			"custom_values":  fmt.Sprintf(`{%q: %q}`, s.customFieldID, s.customOptionID),
 		})
 		photoID := newUUID()
 		photoName := filepath.Join(uid, photoID+".jpg")
@@ -218,7 +228,7 @@ func seedUser(t *testing.T, db dbConn, n int, uploadsDir string) seeded {
 		"id": newUUID(), "user_id": uid, "item_ids": string(ids), "filter_json": `{"q": "rock"}`,
 	})
 	// Alle übrigen gesicherten Tabellen generisch befüllen (neue Tabellen automatisch).
-	special := map[string]bool{"collection_items": true, "item_photos": true, "wantlist_items": true, "playlists": true}
+	special := map[string]bool{"collection_items": true, "item_photos": true, "wantlist_items": true, "playlists": true, "custom_fields": true}
 	for _, tbl := range backupTables {
 		if special[tbl] {
 			continue

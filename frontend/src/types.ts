@@ -190,6 +190,9 @@ export interface CollectionItem {
   discogs_local_only_since?: string
   discogs_pending_since?: string
   discogs_keep_local?: boolean
+  // Eigene Felder (nur in aside): Feld-ID → Wert. Nur lesbar; geschrieben
+  // wird über custom_values_patch.
+  custom_values?: Record<string, CustomValue>
   // Release-Details von Discogs, nur wenn jünger als sechs Stunden
   discogs_details?: ReleaseDetails
   discogs_details_stale?: boolean
@@ -498,6 +501,35 @@ export interface RestorePreview {
   tables: RestoreTablePreview[]
   missing_photos: string[]
   unknown_columns: string[]
+  // Eigene Felder: Exemplare, die ihre Werte verlieren (ältere Sicherung),
+  // umbenannte Felder („alt → neu“), verworfene Werte ohne Definition
+  custom_values_lost?: number
+  custom_fields_renamed?: string[]
+  custom_values_dropped?: number
+}
+
+// Eigene Felder (Phase 4), nur lokal
+export type CustomFieldType = 'text' | 'select' | 'bool' | 'date' | 'number'
+export type CustomValue = string | number | boolean
+export interface CustomOption {
+  id: string
+  label: string
+}
+export interface CustomField {
+  id: string
+  name: string
+  type: CustomFieldType
+  options: CustomOption[]
+  position: number
+  deleted_at?: string
+  purge_at?: string
+  value_count: number
+  trash_value_count: number
+  option_counts?: Record<string, number>
+}
+export interface CustomFieldList {
+  fields: CustomField[]
+  deleted: CustomField[]
 }
 
 // Discogs-Abgleich

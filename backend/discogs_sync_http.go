@@ -180,6 +180,9 @@ func (a *App) discogsSchedulerTick(ctx context.Context, now time.Time) {
 	if _, err := a.db.Exec(ctx, `DELETE FROM trash_items WHERE created_at < $1`, now.Add(-trashRetention)); err != nil {
 		log.Printf("Papierkorb aufräumen: %v", err)
 	}
+	if err := a.purgeExpiredCustomFields(ctx, now); err != nil {
+		log.Printf("Eigene Felder aufräumen: %v", err)
+	}
 	if err := a.cleanupOutbox(ctx, now); err != nil {
 		log.Printf("Warteschlange aufräumen: %v", err)
 	}
@@ -680,13 +683,17 @@ func restoreTrashItem(ctx context.Context, tx pgx.Tx, uid, trashID string) error
 		if keepLink {
 			_, err = tx.Exec(ctx, `
 				INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
-					$1::jsonb || jsonb_build_object('user_id', $2::text, 'updated_at', NOW()))`, string(d.Item), uid)
+					$1::jsonb || jsonb_build_object('user_id', $2::text, 'updated_at', NOW(), 'custom_values', `+trashCustomValuesSQL+`))`, string(d.Item), uid)
 		} else {
 			_, err = tx.Exec(ctx, `
 				INSERT INTO collection_items SELECT * FROM jsonb_populate_record(NULL::collection_items,
-					$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(),
+					$1::jsonb || jsonb_build_object('user_id', $2::text, 'discogs_instance_id', NULL, 'updated_at', NOW(), 'custom_values', `+trashCustomValuesSQL+`,
 						'discogs_local_only_since', CASE WHEN $1::jsonb->>'discogs_instance_id' IS NOT NULL THEN to_jsonb(NOW()) ELSE $1::jsonb->'discogs_local_only_since' END))`,
 				string(d.Item), uid)
+		}
+		if err == nil {
+			// Werte endgültig gelöschter Felder und Optionen verwerfen.
+			err = pruneCustomValues(ctx, tx, uid, itemMeta.ID)
 		}
 		if err == nil && len(d.Photos) > 0 {
 			ph, _ := json.Marshal(d.Photos)

@@ -461,6 +461,23 @@ CREATE TABLE IF NOT EXISTS discogs_conflicts (
 );
 CREATE INDEX IF NOT EXISTS idx_discogs_conflicts_user ON discogs_conflicts(user_id, resolved_at, id);
 ALTER TABLE discogs_conflicts ADD COLUMN IF NOT EXISTS want_id UUID REFERENCES wantlist_items(id) ON DELETE SET NULL;
+-- Eigene Felder (Phase 4), nur lokal: Definitionen mit stabiler ID, Werte je
+-- Exemplar in collection_items.custom_values (Schlüssel = Feld-ID).
+-- Gelöschte Felder (deleted_at) bleiben 30 Tage wiederherstellbar.
+CREATE TABLE IF NOT EXISTS custom_fields (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	type TEXT NOT NULL CHECK (type IN ('text', 'select', 'bool', 'date', 'number')),
+	options JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(options) = 'array'),
+	position INT NOT NULL DEFAULT 0,
+	deleted_at TIMESTAMPTZ,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_fields_name ON custom_fields(user_id, LOWER(name)) WHERE deleted_at IS NULL;
+ALTER TABLE collection_items ADD COLUMN IF NOT EXISTS custom_values JSONB NOT NULL DEFAULT '{}'::jsonb
+	CHECK (jsonb_typeof(custom_values) = 'object');
 `
 	if _, err := pool.Exec(ctx, schema); err != nil {
 		return err

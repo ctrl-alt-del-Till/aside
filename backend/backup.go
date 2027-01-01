@@ -39,7 +39,7 @@ type dbConn interface {
 
 // backupTables: Tabellen mit Spalte user_id, vollständig gesichert.
 // Reihenfolge = Einfügereihenfolge (Eltern zuerst).
-var backupTables = []string{"collection_items", "item_photos", "wantlist_items", "playlists", "discogs_folders", "discogs_fields", "trash_items"}
+var backupTables = []string{"collection_items", "item_photos", "wantlist_items", "playlists", "discogs_folders", "discogs_fields", "trash_items", "custom_fields"}
 
 // backupCoreTables müssen in jeder Sicherung stehen (seit Format 1).
 // Später hinzugekommene Tabellen dürfen fehlen und bleiben dann unverändert.
@@ -53,6 +53,7 @@ var backupTableLabels = map[string]string{
 	"discogs_folders":  "Discogs-Ordner",
 	"discogs_fields":   "Discogs-Felder",
 	"trash_items":      "Papierkorb",
+	"custom_fields":    "Eigene Felder",
 }
 
 // backupUserColumns: Einstellungen aus users, die gesichert und wiederhergestellt werden.
@@ -150,6 +151,8 @@ type parsedBackup struct {
 	file     *BackupFile
 	rows     map[string][]map[string]json.RawMessage
 	settings map[string]json.RawMessage
+	// customRenamed: eigene Felder, die wegen gleichen Namens umbenannt wurden
+	customRenamed []string
 }
 
 func parseBackup(data []byte) (*parsedBackup, error) {
@@ -189,6 +192,12 @@ func parseBackup(data []byte) (*parsedBackup, error) {
 		}
 		pb.rows[t] = rows
 	}
+	// Eigene Felder: gleiche Namen eindeutig machen, ungültige Werte-Objekte leeren.
+	renamed, err := prepareCustomFieldRows(pb)
+	if err != nil {
+		return nil, err
+	}
+	pb.customRenamed = renamed
 	if len(bf.UserSettings) > 0 && string(bf.UserSettings) != "null" {
 		if err := json.Unmarshal(bf.UserSettings, &pb.settings); err != nil {
 			return nil, errCode("backup_settings_corrupt", "Die Einstellungen in der Sicherung sind beschädigt.")
@@ -252,6 +261,12 @@ type RestorePreview struct {
 	Tables         []RestoreTablePreview `json:"tables"`
 	MissingPhotos  []string              `json:"missing_photos"`
 	UnknownColumns []string              `json:"unknown_columns"`
+	// Eigene Felder: Exemplare, die ihre Werte verlieren (ältere Sicherung
+	// ohne eigene Felder), umbenannte Felder (gleicher Name, andere ID) und
+	// Werte ohne Definition, die verworfen werden.
+	CustomValuesLost    int      `json:"custom_values_lost"`
+	CustomFieldsRenamed []string `json:"custom_fields_renamed"`
+	CustomValuesDropped int      `json:"custom_values_dropped"`
 }
 
 func (a *App) previewRestore(ctx context.Context, uid string, pb *parsedBackup) (*RestorePreview, error) {
@@ -261,6 +276,9 @@ func (a *App) previewRestore(ctx context.Context, uid string, pb *parsedBackup) 
 		Tables:         []RestoreTablePreview{},
 		MissingPhotos:  []string{},
 		UnknownColumns: []string{},
+	}
+	if err := a.previewCustomFields(ctx, uid, pb, p); err != nil {
+		return nil, err
 	}
 	for _, t := range backupTables {
 		cols, err := tableColumns(ctx, a.db, t)
@@ -400,6 +418,10 @@ func (a *App) restoreBackup(ctx context.Context, uid string, pb *parsedBackup) (
 	}
 	if err := stripForeignPlaylistItems(ctx, tx, uid); err != nil {
 		return nil, err
+	}
+	// Werte ohne Definition verwerfen (auch, wenn die Datei keine eigenen Felder enthält).
+	if err := pruneCustomValues(ctx, tx, uid, ""); err != nil {
+		return nil, fmt.Errorf("Eigene Felder prüfen: %w", err)
 	}
 
 	if len(pb.settings) > 0 {

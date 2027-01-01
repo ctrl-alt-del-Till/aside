@@ -167,7 +167,7 @@ func normalizeCondition(c string) string {
 
 func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 	var item CollectionItem
-	var genresJSON, stylesJSON, tracklistJSON, foldersJSON, discPlaysJSON, discogsFieldsJSON []byte
+	var genresJSON, stylesJSON, tracklistJSON, foldersJSON, discPlaysJSON, discogsFieldsJSON, customValuesJSON []byte
 	var purchaseDate *time.Time
 
 	err := rows.Scan(
@@ -193,6 +193,7 @@ func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 		&item.DiscogsInstanceID, &item.DiscogsFolderID, &item.DiscogsRating, &item.DiscogsDateAdded,
 		&discogsFieldsJSON, &item.DiscogsSyncedAt, &item.DiscogsLocalOnlySince,
 		&item.DiscogsPendingSince, &item.DiscogsKeepLocal,
+		&customValuesJSON,
 	)
 	if err != nil {
 		return nil, err
@@ -221,6 +222,8 @@ func scanCollectionRow(rows pgx.Row) (*CollectionItem, error) {
 	}
 	item.DiscogsFields = map[string]string{}
 	_ = json.Unmarshal(discogsFieldsJSON, &item.DiscogsFields)
+	item.CustomValues = map[string]json.RawMessage{}
+	_ = json.Unmarshal(customValuesJSON, &item.CustomValues)
 	computeProfitLoss(&item)
 	item.DiscogsURL = safeDiscogsURL(item.DiscogsURL)
 	return &item, nil
@@ -248,7 +251,8 @@ const selectItemCols = `
 	COALESCE(notes,''), created_at, updated_at,
 	discogs_instance_id, discogs_folder_id, discogs_rating, discogs_date_added,
 	COALESCE(discogs_fields, '{}'::jsonb), discogs_synced_at, discogs_local_only_since,
-	discogs_pending_since, COALESCE(discogs_keep_local, FALSE)
+	discogs_pending_since, COALESCE(discogs_keep_local, FALSE),
+	` + customValuesSelectSQL + `
 `
 
 func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
@@ -450,7 +454,8 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	// dieselbe Pressung (neuer Vorgang, neuer Schlüssel) ergibt zwei.
 	var body struct {
 		CollectionItem
-		ClientKey string `json:"client_key"`
+		ClientKey         string                     `json:"client_key"`
+		CustomValuesPatch map[string]json.RawMessage `json:"custom_values_patch"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
@@ -462,6 +467,13 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
 		return
 	}
+	// Eigene Felder nur über custom_values_patch, nie über custom_values.
+	customPatch, err := buildCustomPatch(r.Context(), a.db, uid, body.CustomValuesPatch)
+	if err != nil {
+		writeCustomError(w, err)
+		return
+	}
+	customJSON, _ := json.Marshal(customPatch.set)
 	// Neue Platte mit Release-ID: zum Hinzufügen zu Discogs einreihen (nur bei
 	// dry-run und on), außer „nur lokal“. Ordner nie 0, Standard 1.
 	queueAdd := req.DiscogsReleaseID != nil && *req.DiscogsReleaseID > 0 && !req.DiscogsKeepLocal && a.writeModeAllowsQueue()
@@ -569,7 +581,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			value_currency, value_source, value_updated_at,
 			is_signed, signed_by, lock_value, folders, notes,
 			community_have, community_want, original_year, shelf_location,
-			discogs_pending_since, discogs_keep_local, create_key
+			discogs_pending_since, discogs_keep_local, create_key, custom_values
 		) VALUES (
 			$1, $2, $3, $42, $4, $5, $6,
 			$7, $8, $9, $10,
@@ -582,7 +594,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			$34, $35, $36,
 			$37, $38, $39, $40, $41,
 			$43, $44, $45, $46,
-			CASE WHEN $21::bigint > 0 AND NOT $47 THEN NOW() END, $47, $48
+			CASE WHEN $21::bigint > 0 AND NOT $47 THEN NOW() END, $47, $48, $49::jsonb
 		) ON CONFLICT (user_id, create_key) WHERE create_key IS NOT NULL DO NOTHING
 		RETURNING `+selectItemCols,
 		uid, req.MediaType, req.Artist, req.Title, req.ReleaseYear, req.Label,
@@ -596,7 +608,7 @@ func (a *App) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		req.ValueCurrency, req.ValueSource, valUpdatedAt,
 		req.IsSigned, strings.TrimSpace(req.SignedBy), req.LockValue, foldersJSON, req.Notes, req.ArtistSort,
 		req.CommunityHave, req.CommunityWant, req.OriginalYear, a.canonicalLocation(r.Context(), tx, uid, req.ShelfLocation),
-		req.DiscogsKeepLocal, keyArg,
+		req.DiscogsKeepLocal, keyArg, string(customJSON),
 	)
 
 	item, err := scanCollectionRow(row)
@@ -648,7 +660,8 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	// Fenster nie für eine Änderung gehalten.
 	var body struct {
 		CollectionItem
-		DiscogsBase *discogsEditBase `json:"discogs_base"`
+		DiscogsBase       *discogsEditBase           `json:"discogs_base"`
+		CustomValuesPatch map[string]json.RawMessage `json:"custom_values_patch"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
@@ -789,6 +802,15 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Eigene Felder: nur die mitgeschickten Änderungen (custom_values_patch).
+	// custom_values aus dem Exemplar (auch von einer alten App-Fassung) wird
+	// nie geschrieben.
+	customPatch, err := buildCustomPatch(r.Context(), a.db, uid, body.CustomValuesPatch)
+	if err != nil {
+		writeCustomError(w, err)
+		return
+	}
+
 	// Lokale Änderung und Einträge in der Warteschlange in einer Transaktion.
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
@@ -824,6 +846,10 @@ func (a *App) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	var purchaseDate any
 	if req.PurchaseDate != nil && strings.TrimSpace(*req.PurchaseDate) != "" {
 		purchaseDate = strings.TrimSpace(*req.PurchaseDate)
+	}
+	if err := applyCustomPatch(r.Context(), tx, uid, id, customPatch); err != nil {
+		writeCustomError(w, err)
+		return
 	}
 
 	cleanedFolders := make([]string, 0, len(req.Folders))

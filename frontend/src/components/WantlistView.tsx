@@ -794,10 +794,10 @@ export function WantlistView({
                             key={p}
                             type="button"
                             className={`pill ${draftPriority === p ? 'active' : ''}`}
-                            style={{ padding: '6px 12px', textTransform: 'capitalize' }}
+                            style={{ padding: '6px 12px' }}
                             onClick={() => setDraftPriority(p)}
                           >
-                            {p}
+                            {t(`want.prio.${p}`)}
                           </button>
                         ))}
                       </div>
@@ -883,10 +883,10 @@ export function WantlistView({
                         key={p}
                         type="button"
                         className={`pill ${editPriority === p ? 'active' : ''}`}
-                        style={{ padding: '5px 10px', textTransform: 'capitalize' }}
+                        style={{ padding: '5px 10px' }}
                         onClick={() => setEditPriority(p)}
                       >
-                        {p}
+                        {t(`want.prio.${p}`)}
                       </button>
                     ))}
                   </div>

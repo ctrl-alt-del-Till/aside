@@ -20,7 +20,7 @@ import type {
   ReleaseDetail,
   User,
   UserPhoto,
-  WantlistItem, DiscogsEditBase } from './types'
+  WantlistItem, DiscogsEditBase, CustomFieldList, CustomFieldType, CustomOption, CustomValue } from './types'
 import { getLocale, t, tm } from './i18n'
 
 // Fehler vom Server: Text in der gewählten Sprache anhand des Codes,
@@ -93,6 +93,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return data as T
 }
+
+// Änderung eigener Felder: Feld-ID → neuer Wert, null leert.
+export type CustomPatch = Record<string, CustomValue | null>
 
 export const api = {
   // Auth
@@ -183,14 +186,14 @@ export const api = {
     return request<CollectionItem>(`/api/collection/${encodeURIComponent(id)}`)
   },
   // client_key: einmal je Speichern-Vorgang; doppeltes Antippen legt nur ein Exemplar an
-  createItem(item: Partial<CollectionItem> & { client_key?: string }) {
+  createItem(item: Partial<CollectionItem> & { client_key?: string; custom_values_patch?: CustomPatch }) {
     return request<CollectionItem>('/api/collection', {
       method: 'POST',
       body: JSON.stringify(item),
     })
   },
   // discogs_base: Zustand und Notizen beim Öffnen der Bearbeitung (verknüpfte Exemplare)
-  updateItem(id: string, item: Partial<CollectionItem> & { discogs_base?: DiscogsEditBase }) {
+  updateItem(id: string, item: Partial<CollectionItem> & { discogs_base?: DiscogsEditBase; custom_values_patch?: CustomPatch }) {
     return request<CollectionItem>(`/api/collection/${id}`, {
       method: 'PUT',
       body: JSON.stringify(item),
@@ -210,6 +213,39 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ artist, artist_sort: artistSort }),
     })
+  },
+  // Eigene Felder (nur in aside)
+  listCustomFields() {
+    return request<CustomFieldList>('/api/custom-fields')
+  },
+  createCustomField(payload: { name: string; type: CustomFieldType; options?: Array<{ label: string }> }) {
+    return request<CustomFieldList & { id: string }>('/api/custom-fields', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  updateCustomField(id: string, payload: { name?: string; type?: CustomFieldType; options?: Array<Partial<CustomOption> & { label: string }> }) {
+    return request<CustomFieldList>(`/api/custom-fields/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) })
+  },
+  orderCustomFields(ids: string[]) {
+    return request<CustomFieldList>('/api/custom-fields/order', { method: 'PUT', body: JSON.stringify({ ids }) })
+  },
+  deleteCustomField(id: string) {
+    return request<CustomFieldList & { value_count: number }>(`/api/custom-fields/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
+  restoreCustomField(id: string, name?: string) {
+    return request<CustomFieldList>(`/api/custom-fields/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify(name ? { name } : {}) })
+  },
+  purgeCustomField(id: string) {
+    return request<CustomFieldList>(`/api/custom-fields/${encodeURIComponent(id)}/purge`, { method: 'POST' })
+  },
+  // Benutzte Option: Werte nach moveTo übertragen oder leeren (clear).
+  deleteCustomOption(fieldId: string, optionId: string, opts: { moveTo?: string; clear?: boolean } = {}) {
+    const q = opts.moveTo ? `?move_to=${encodeURIComponent(opts.moveTo)}` : opts.clear ? '?clear=1' : ''
+    return request<CustomFieldList & { value_count: number }>(
+      `/api/custom-fields/${encodeURIComponent(fieldId)}/options/${encodeURIComponent(optionId)}${q}`,
+      { method: 'DELETE' },
+    )
+  },
+  patchCustomValues(itemId: string, patch: CustomPatch) {
+    return request<CollectionItem>(`/api/collection/${encodeURIComponent(itemId)}/custom-values`, { method: 'POST', body: JSON.stringify({ patch }) })
   },
   listLocations() {
     return request<LocationList>('/api/collection/locations')
