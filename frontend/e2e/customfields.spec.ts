@@ -74,6 +74,7 @@ test('Einstellungen: Vorschläge mit einem Tipp, Auswahl mit Option, löschen un
   await mgr.getByRole('combobox', { name: tx('cf.typeLabel'), exact: true }).selectOption('select')
   await mgr.getByRole('button', { name: tx('cf.add') }).click()
   const sel = mgr.locator('[data-testid="custom-field-row-settings"][data-field="Waschmittel"]')
+  await sel.getByTestId('custom-field-toggle').click()
   await sel.getByRole('textbox', { name: tx('cf.optionAdd', { name: 'Waschmittel' }) }).fill('Mild')
   await sel.getByRole('button', { name: tx('cf.optionAddShort') }).click()
   await expect(sel.getByTestId('custom-option')).toContainText('Mild')
@@ -82,6 +83,7 @@ test('Einstellungen: Vorschläge mit einem Tipp, Auswahl mit Option, löschen un
 
   // Löschen mit Rückfrage, dann wiederherstellen
   const wash = mgr.locator(`[data-testid="custom-field-row-settings"][data-field="${tx('cf.suggest.washed')}"]`)
+  await wash.getByTestId('custom-field-toggle').click()
   await wash.getByRole('button', { name: tx('cf.delete'), exact: true }).click()
   await expect(wash.getByTestId('custom-delete-confirm')).toHaveText(tx('cf.deleteUnused', { name: tx('cf.suggest.washed') }))
   await wash.getByRole('button', { name: tx('cf.delete'), exact: true }).click()
