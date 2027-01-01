@@ -223,6 +223,7 @@ export function CrateDigModal({
           community_have: detail.community_have || 0,
           community_want: detail.community_want || 0,
           folders: vals.folders,
+          custom_values_patch: vals.custom_values_patch,
           client_key: vaultKey.current,
         })
         vaultKey.current = newClientKey()

@@ -2,6 +2,9 @@ import { FormEvent, ReactNode, useState } from 'react'
 import { Check, ShoppingBag, X } from 'lucide-react'
 import { CONDITIONS, currencySymbol, type Currency } from '../types'
 import { t } from '../i18n'
+import type { CustomPatch } from '../api'
+import { CustomFieldInputs } from './CustomFields'
+import { buildCustomPatch, useCustomFields, type CustomDraftValue } from '../customFields'
 
 export interface QuickVaultValues {
   purchase_price?: number
@@ -9,6 +12,8 @@ export interface QuickVaultValues {
   media_condition: string
   sleeve_condition: string
   folders: string[]
+  // Eigene Felder (nur in aside), nur angefasste Felder
+  custom_values_patch?: CustomPatch
 }
 
 interface Props {
@@ -47,6 +52,8 @@ export function QuickVaultModal({
   const [mediaCond, setMediaCond] = useState('')
   const [sleeveCond, setSleeveCond] = useState('')
   const [folders, setFolders] = useState<string[]>(initialFolders)
+  const customFields = useCustomFields().fields
+  const [customDraft, setCustomDraft] = useState<Record<string, CustomDraftValue>>({})
 
   const toggleCircle = (name: string) => {
     setFolders((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]))
@@ -61,6 +68,7 @@ export function QuickVaultModal({
       media_condition: mediaCond,
       sleeve_condition: sleeveCond,
       folders,
+      custom_values_patch: buildCustomPatch(customFields, {}, customDraft),
     })
   }
 
@@ -165,6 +173,7 @@ export function QuickVaultModal({
               </div>
             </div>
           )}
+          <CustomFieldInputs fields={customFields} draft={customDraft} onChange={(id, v) => setCustomDraft((d) => ({ ...d, [id]: v }))} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>
               {t('common.cancel')}
