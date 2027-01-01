@@ -461,8 +461,15 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 		SleeveCondition string    `json:"sleeve_condition"`
 		PurchaseSource  string    `json:"purchase_source"`
 		Folders         *[]string `json:"folders"`
+		// Eigene Felder des neuen Exemplars (nur in aside)
+		CustomValuesPatch map[string]json.RawMessage `json:"custom_values_patch"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	customP, err := buildCustomPatch(r.Context(), a.db, uid, body.CustomValuesPatch)
+	if err != nil {
+		writeCustomError(w, err)
+		return
+	}
 
 	row := a.db.QueryRow(r.Context(), `SELECT `+selectWantCols+` FROM wantlist_items WHERE id = $1 AND user_id = $2`, id, uid)
 	want, err := scanWantRow(row)
@@ -632,6 +639,17 @@ func (a *App) handleMoveWantToVault(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "wantlist_move_failed", "Failed to move item to collection")
 		return
+	}
+	if !customP.empty() {
+		if err := applyCustomPatch(r.Context(), tx, uid, createdItem.ID, customP); err != nil {
+			writeCustomError(w, err)
+			return
+		}
+		createdItem.CustomValues = map[string]json.RawMessage{}
+		for k, v := range customP.set {
+			b, _ := json.Marshal(v)
+			createdItem.CustomValues[k] = b
+		}
 	}
 	queueAdd := want.DiscogsReleaseID != nil && *want.DiscogsReleaseID > 0 && a.writeModeAllowsQueue()
 	var addID int64

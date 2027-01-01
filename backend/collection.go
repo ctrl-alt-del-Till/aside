@@ -358,7 +358,8 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 					EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(folders,'[]'::jsonb) || COALESCE(genres,'[]'::jsonb) || COALESCE(styles,'[]'::jsonb)) v WHERE v ILIKE $N) OR
 					EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(tracklist,'[]'::jsonb)) t WHERE t->>'title' ILIKE $N) OR
 					EXISTS (SELECT 1 FROM discogs_releases dr WHERE dr.release_id = collection_items.discogs_release_id
-						AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.search_text ILIKE $N)
+						AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.search_text ILIKE $N) OR
+					`+customSearchSQL+`
 				)`, "$N", "$"+strconv.Itoa(argIdx)))
 				args = append(args, like)
 				argIdx++
@@ -393,6 +394,14 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 		orderClause = "play_count DESC, last_played_at DESC NULLS LAST, " + sortArtist + " ASC"
 	case "demand_desc":
 		orderClause = `CASE WHEN COALESCE(community_have, 0) > 0 THEN community_want::float / community_have::float WHEN COALESCE(community_want, 0) > 0 THEN 99.0 ELSE -1.0 END DESC, COALESCE(community_want, 0) DESC, ` + sortArtist + ` ASC`
+	}
+
+	// Eigenes Feld: sort=cf:<id>:asc|desc. Ohne Wert stehen Platten am Ende.
+	// Unbekanntes oder gelöschtes Feld: Standardreihenfolge.
+	if order, arg, ok := a.customSortClause(r.Context(), uid, sortBy, argIdx, sortArtist); ok {
+		orderClause = order
+		args = append(args, arg...)
+		argIdx += len(arg)
 	}
 
 	query := fmt.Sprintf(`
@@ -1128,6 +1137,8 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 		// Discogs-Werte (nur verknüpfte Exemplare, werden eingereiht)
 		DiscogsRating   *int `json:"discogs_rating"`
 		DiscogsFolderID *int `json:"discogs_folder_id"`
+		// Eigene Felder: nur die genannten Felder; null heißt leeren.
+		CustomValuesPatch map[string]json.RawMessage `json:"custom_values_patch"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
@@ -1138,10 +1149,15 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "no_items_selected", "No items selected")
 		return
 	}
+	if len(ids) > 10000 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON payload")
+		return
+	}
 	addCircle := strings.TrimSpace(req.AddCircle)
 	removeCircle := strings.TrimSpace(req.RemoveCircle)
 	discogsChange := req.DiscogsRating != nil || req.DiscogsFolderID != nil
-	if req.ShelfLocation == nil && addCircle == "" && removeCircle == "" && !discogsChange {
+	customChange := len(req.CustomValuesPatch) > 0
+	if req.ShelfLocation == nil && addCircle == "" && removeCircle == "" && !discogsChange && !customChange {
 		writeError(w, http.StatusBadRequest, "no_change_selected", "Select at least one change to apply")
 		return
 	}
@@ -1155,17 +1171,28 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var customP *customPatch
+	if customChange {
+		p, err := buildCustomPatch(r.Context(), a.db, uid, req.CustomValuesPatch)
+		if err != nil {
+			writeCustomError(w, err)
+			return
+		}
+		customP = p
+	}
+
+	// Alle Änderungen in einer Transaktion: scheitert eine, bleibt alles beim Alten.
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+		return
+	}
+	defer tx.Rollback(r.Context())
 
 	updated := 0
 	discogsQueued, discogsSkipped := 0, 0
 	if discogsChange {
-		// Alle Änderungen in einer Transaktion; nicht verknüpfte Exemplare werden übersprungen.
-		tx, err := a.db.Begin(r.Context())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
-			return
-		}
-		defer tx.Rollback(r.Context())
+		// Nicht verknüpfte Exemplare werden übersprungen.
 		rows, err := tx.Query(r.Context(), `SELECT id::text, discogs_instance_id IS NOT NULL FROM collection_items WHERE user_id = $1 AND id::text = ANY($2) ORDER BY id`, uid, ids)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
@@ -1184,6 +1211,10 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+			return
+		}
 		for _, id := range linkedIDs {
 			if err := enqueueItemDiscogs(r.Context(), tx, uid, id, req.DiscogsRating, req.DiscogsFolderID); err != nil {
 				writeOutboxErr(w, err)
@@ -1191,16 +1222,11 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 			}
 			discogsQueued++
 		}
-		if err := tx.Commit(r.Context()); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "Fehler")
-			return
-		}
-		a.kickOutbox()
 		updated = discogsQueued
 	}
 	if req.ShelfLocation != nil {
-		norm := a.canonicalLocation(r.Context(), a.db, uid, *req.ShelfLocation)
-		tag, err := a.db.Exec(r.Context(), `
+		norm := a.canonicalLocation(r.Context(), tx, uid, *req.ShelfLocation)
+		tag, err := tx.Exec(r.Context(), `
 			UPDATE collection_items
 			SET shelf_location = $1, updated_at = NOW()
 			WHERE user_id = $2 AND id::text = ANY($3)
@@ -1213,7 +1239,7 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if addCircle != "" || removeCircle != "" {
-		rows, err := a.db.Query(r.Context(), `
+		rows, err := tx.Query(r.Context(), `
 			SELECT id, COALESCE(folders, '[]'::jsonb)
 			FROM collection_items
 			WHERE user_id = $1 AND id::text = ANY($2)
@@ -1252,21 +1278,54 @@ func (a *App) handleBulkUpdateItems(w http.ResponseWriter, r *http.Request) {
 			fUpdates = append(fUpdates, fUpd{id: id, folders: next})
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			writeError(w, http.StatusInternalServerError, "groups_read_failed", "Failed to read item circles")
+			return
+		}
 
 		circleUpdated := 0
 		for _, u := range fUpdates {
 			b, _ := json.Marshal(u.folders)
-			if _, err := a.db.Exec(r.Context(), `
+			if _, err := tx.Exec(r.Context(), `
 				UPDATE collection_items SET folders = $1::jsonb, updated_at = NOW()
 				WHERE id = $2 AND user_id = $3
-			`, string(b), u.id, uid); err == nil {
-				circleUpdated++
+			`, string(b), u.id, uid); err != nil {
+				writeError(w, http.StatusInternalServerError, "groups_read_failed", "Failed to read item circles")
+				return
 			}
+			circleUpdated++
 		}
 		if circleUpdated > updated {
 			updated = circleUpdated
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"updated": updated, "discogs_queued": discogsQueued, "discogs_skipped": discogsSkipped})
+	var undo []customUndoChange
+	if customP != nil && !customP.empty() {
+		n, changes, err := applyCustomPatchBulk(r.Context(), tx, uid, ids, customP)
+		if err != nil {
+			writeCustomError(w, err)
+			return
+		}
+		undo = changes
+		if n > updated {
+			updated = n
+		}
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "Fehler")
+		return
+	}
+	if discogsQueued > 0 {
+		a.kickOutbox()
+	}
+	resp := map[string]any{"updated": updated, "discogs_queued": discogsQueued, "discogs_skipped": discogsSkipped}
+	if customP != nil {
+		if undo == nil {
+			undo = []customUndoChange{}
+		}
+		resp["custom_undo"] = undo
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

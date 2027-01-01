@@ -113,6 +113,7 @@ func (a *App) routes() (http.Handler, []routeInfo) {
 	rt.auth("PUT /api/collection/locations/order", a.handleOrderLocations)
 	rt.auth("DELETE /api/collection/locations", a.handleDeleteLocation)
 	rt.auth("POST /api/collection/{id}/custom-values", a.handlePatchCustomValues)
+	rt.auth("POST /api/collection/custom-values/undo", a.handleUndoCustomBulk)
 	rt.auth("GET /api/custom-fields", a.handleListCustomFields)
 	rt.auth("POST /api/custom-fields", a.handleCreateCustomField)
 	rt.auth("PUT /api/custom-fields/order", a.handleOrderCustomFields)
