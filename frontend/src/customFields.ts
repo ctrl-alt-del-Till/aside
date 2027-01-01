@@ -2,6 +2,10 @@ import { useSyncExternalStore } from 'react'
 import { api, type CustomPatch } from './api'
 import { fmtDate, fmtNumber, getLocale, t } from './i18n'
 import type { CustomField, CustomFieldList, CustomValue } from './types'
+import { parseISODate } from './customDates'
+import { setFilterCustomFields } from './filters'
+
+export { monthsBeforeISO, parseISODate, todayISO } from './customDates'
 
 // Gemeinsame Liste der eigenen Felder (nur in aside) für Verwaltung,
 // Detailansicht und Hinzufügen. Nach jeder Änderung liefert der Server die
@@ -15,6 +19,7 @@ const listeners = new Set<() => void>()
 export function setCustomFieldList(list: CustomFieldList) {
   current = { fields: list.fields || [], deleted: list.deleted || [] }
   loaded = true
+  setFilterCustomFields(current.fields)
   listeners.forEach((l) => l())
 }
 
@@ -41,21 +46,6 @@ export function useCustomFields(): CustomFieldList {
   )
   if (!loaded && !loading) void refreshCustomFields()
   return list
-}
-
-// Reines Datum des Geräts als JJJJ-MM-TT, ohne Verschiebung durch die
-// Zeitzone (nie toISOString, das rechnet in UTC).
-export function todayISO(d: Date = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-
-// JJJJ-MM-TT als lokales Datum (Mitternacht), für die Anzeige.
-export function parseISODate(s: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!m) return null
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return d.getMonth() === Number(m[2]) - 1 ? d : null
 }
 
 // Anzeige eines Werts; leer heißt „nicht angegeben“.

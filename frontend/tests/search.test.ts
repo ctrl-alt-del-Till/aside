@@ -1,8 +1,8 @@
 // Gemeinsame Suchfälle mit dem Server (backend: TestSearchSharedCases).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { matchesTextQuery } from '../src/filters'
-import type { CollectionItem } from '../src/types'
+import { matchesTextQuery, setFilterCustomFields } from '../src/filters'
+import type { CollectionItem, CustomField } from '../src/types'
 
 interface CaseFile {
   items: Array<{
@@ -17,11 +17,16 @@ interface CaseFile {
     genres: string[]
     tracklist: string[]
     release_year: number
+    custom_values: Record<string, string | number>
   }>
+  custom_fields: Array<CustomField & { deleted?: boolean }>
   cases: Array<{ q: string; expect: string[]; why: string }>
 }
 
 const data: CaseFile = JSON.parse(readFileSync(new URL('../../testdata/search_cases.json', import.meta.url), 'utf8'))
+
+// Wie im Server: nur aktive Felder zählen.
+setFilterCustomFields(data.custom_fields.filter((f) => !f.deleted))
 
 const items = data.items.map(
   (x) =>

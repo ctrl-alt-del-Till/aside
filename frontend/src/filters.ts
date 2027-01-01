@@ -1,5 +1,39 @@
-import { type CollectionItem } from './types'
+import { type CollectionItem, type CustomField } from './types'
 import { editionText, effectiveCountry } from './versions'
+import { monthsBeforeISO, todayISO } from './customDates'
+
+// Filter auf ein eigenes Feld. name ist der Feldname beim Anlegen des Filters:
+// Fehlt das Feld später, nennt der Hinweis ihn.
+//   unset     nicht angegeben (jeder Typ)
+//   contains  Text enthält text
+//   anyOf     Auswahl: eine der options, mit includeUnset auch „nicht angegeben“
+//   yes / no  Ja/Nein
+//   olderThan Datum vor mehr als months Monaten, mit includeUnset (Standard an)
+//             auch Platten ohne Datum
+//   between   Datum oder Zahl von from bis to (beide einschließlich, je optional)
+export type CustomFilterOp = 'unset' | 'contains' | 'anyOf' | 'yes' | 'no' | 'olderThan' | 'between'
+
+export interface CustomFilterRule {
+  field: string
+  name: string
+  op: CustomFilterOp
+  text?: string
+  options?: string[]
+  months?: number
+  includeUnset?: boolean
+  from?: string
+  to?: string
+}
+
+// Aktive eigene Felder für Suche und Filter. customFields.ts setzt sie, sobald
+// die Liste geladen ist oder sich ändert.
+let filterFields: CustomField[] = []
+let filterFieldsLoaded = false
+
+export function setFilterCustomFields(fields: CustomField[]) {
+  filterFields = fields
+  filterFieldsLoaded = true
+}
 
 export interface VaultFilter {
   q: string
@@ -17,6 +51,7 @@ export interface VaultFilter {
   signedOnly: boolean
   neverSpunOnly: boolean
   duplicatesOnly: boolean
+  custom?: CustomFilterRule[]
 }
 
 export const EMPTY_FILTER: VaultFilter = {
@@ -35,6 +70,7 @@ export const EMPTY_FILTER: VaultFilter = {
   signedOnly: false,
   neverSpunOnly: false,
   duplicatesOnly: false,
+  custom: [],
 }
 
 const GRADE_RANK: Record<string, number> = {
@@ -105,6 +141,22 @@ export function parseSearchQuery(rawQ: string): Array<{ field: string; value: st
   return out
 }
 
+// Text und Optionsnamen aktiver eigener Felder (wie customSearchSQL im Server).
+function customSearchTexts(it: CollectionItem): string[] {
+  const vals = it.custom_values
+  if (!vals) return []
+  const out: string[] = []
+  for (const f of filterFields) {
+    const v = vals[f.id]
+    if (f.type === 'text' && typeof v === 'string') out.push(v)
+    else if (f.type === 'select' && typeof v === 'string') {
+      const o = f.options.find((x) => x.id === v)
+      if (o) out.push(o.label)
+    }
+  }
+  return out
+}
+
 function searchHaystack(it: CollectionItem): string {
   const d = it.discogs_details
   return [
@@ -130,6 +182,7 @@ function searchHaystack(it: CollectionItem): string {
     ...(d?.formats || []).flatMap((f) => [f.name, ...(f.descriptions || [])]),
     ...(d?.labels || []).flatMap((l) => [l.name, l.catno]),
     ...(d?.identifiers || []).flatMap((i) => [i.value, i.value.replace(/[^0-9]/g, '')]),
+    ...customSearchTexts(it),
   ]
     .filter(Boolean)
     .join('\n')
@@ -194,12 +247,85 @@ export function matchesVinylFormat(it: CollectionItem, fmt: string): boolean {
   }
 }
 
+const RULE_TYPES: Record<CustomFilterOp, string[]> = {
+  unset: ['text', 'select', 'bool', 'date', 'number'],
+  contains: ['text'],
+  anyOf: ['select'],
+  yes: ['bool'],
+  no: ['bool'],
+  olderThan: ['date'],
+  between: ['date', 'number'],
+}
+
+// missingCustomRules: Regeln, deren Feld (oder Option) es nicht mehr gibt
+// oder deren Art nicht mehr zum Typ passt. Solange die Felder noch nicht
+// geladen sind, gilt keine Regel als fehlend.
+export function missingCustomRules(f: Partial<VaultFilter> | null | undefined): CustomFilterRule[] {
+  const rules = f?.custom || []
+  if (!filterFieldsLoaded || rules.length === 0) return []
+  return rules.filter((r) => {
+    const fd = filterFields.find((x) => x.id === r.field)
+    if (!fd || !(RULE_TYPES[r.op] || []).includes(fd.type)) return true
+    if (r.op === 'anyOf') return (r.options || []).some((o) => !fd.options.some((x) => x.id === o))
+    return false
+  })
+}
+
+function parseRuleNumber(s: string | undefined): number | undefined {
+  if (s === undefined || s.trim() === '') return undefined
+  const n = Number(s.trim().replace(',', '.'))
+  return Number.isFinite(n) ? n : undefined
+}
+
+export function matchesCustomRule(it: CollectionItem, r: CustomFilterRule, today: string = todayISO()): boolean {
+  const v = it.custom_values?.[r.field]
+  const unset = v === undefined || v === null
+  switch (r.op) {
+    case 'unset':
+      return unset
+    case 'contains':
+      return typeof v === 'string' && v.toLowerCase().includes((r.text || '').trim().toLowerCase())
+    case 'anyOf':
+      return (r.includeUnset === true && unset) || (typeof v === 'string' && (r.options || []).includes(v))
+    case 'yes':
+      return v === true
+    case 'no':
+      return v === false
+    case 'olderThan': {
+      if (unset) return r.includeUnset !== false
+      const cutoff = monthsBeforeISO(today, r.months ?? 6)
+      return typeof v === 'string' && v < cutoff
+    }
+    case 'between': {
+      if (unset) return false
+      if (typeof v === 'number') {
+        const lo = parseRuleNumber(r.from)
+        const hi = parseRuleNumber(r.to)
+        return (lo === undefined || v >= lo) && (hi === undefined || v <= hi)
+      }
+      if (typeof v === 'string') {
+        return (!r.from || v >= r.from) && (!r.to || v <= r.to)
+      }
+      return false
+    }
+  }
+  return false
+}
+
 export function applyVaultFilter(
   items: CollectionItem[],
   f: VaultFilter,
   opts?: { dupIds?: Set<string>; skipServerSyncedFields?: boolean }
 ): CollectionItem[] {
+  const rules = f.custom || []
+  // Fehlt ein Feld, nie stillschweigend alles zeigen: keine Treffer, die
+  // Oberfläche weist auf das fehlende Feld hin.
+  if (rules.length > 0 && (!filterFieldsLoaded || missingCustomRules(f).length > 0)) return []
+  const today = todayISO()
   return items.filter((it) => {
+    for (const r of rules) {
+      if (!matchesCustomRule(it, r, today)) return false
+    }
     if (!opts?.skipServerSyncedFields) {
       if (f.q && !matchesTextQuery(it, f.q)) return false
       if (f.media !== 'all' && it.media_type !== f.media) return false
@@ -350,6 +476,7 @@ export function countDrawerFilters(f: VaultFilter): number {
   if (f.signedOnly) n++
   if (f.neverSpunOnly) n++
   if (f.duplicatesOnly) n++
+  n += (f.custom || []).length
   return n
 }
 
