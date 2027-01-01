@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react'
-import { ArrowDown, ArrowUp, ListPlus, Lock, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ListPlus, Lock, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { api, ApiError } from '../api'
 import { fmtDate, t, tp } from '../i18n'
 import { customFieldTypes, setCustomFieldList, useCustomFields } from '../customFields'
@@ -36,6 +36,8 @@ export function CustomFieldManager({ notify, onChanged }: Props) {
   const [newType, setNewType] = useState<CustomFieldType>('text')
   const [newOption, setNewOption] = useState<Record<string, string>>({})
   const [edit, setEdit] = useState<Edit>(null)
+  // Zugeklappt: nur Name, Typ und Anzahl; Knöpfe erst nach dem Antippen.
+  const [openId, setOpenId] = useState<string | null>(null)
   const taken = new Set(fields.map((f) => f.name.toLowerCase()))
 
   async function run<T extends CustomFieldList>(fn: () => Promise<T>, done?: (res: T) => string | null, changed = false) {
@@ -170,6 +172,7 @@ export function CustomFieldManager({ notify, onChanged }: Props) {
           {fields.map((f, i) => {
             const mode = edit?.id === f.id ? edit : null
             const used = f.value_count + f.trash_value_count > 0
+            const isOpen = openId === f.id || edit?.id === f.id
             return (
               <div
                 key={f.id}
@@ -177,208 +180,226 @@ export function CustomFieldManager({ notify, onChanged }: Props) {
                 data-field={f.name}
                 style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px', borderRadius: 10, background: 'var(--bg-input)', border: '1px solid var(--border)' }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 700, fontSize: '0.88rem', overflowWrap: 'anywhere', minWidth: 0 }}>{f.name}</span>
+                <button
+                  type="button"
+                  data-testid="custom-field-toggle"
+                  aria-expanded={isOpen}
+                  onClick={() => {
+                    setOpenId(isOpen ? null : f.id)
+                    if (isOpen) setEdit(null)
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 36, width: '100%', textAlign: 'left', color: 'var(--text)' }}
+                >
+                  {isOpen ? <ChevronDown size={14} style={{ flexShrink: 0 }} /> : <ChevronRight size={14} style={{ flexShrink: 0 }} />}
+                  <span style={{ fontWeight: 700, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{f.name}</span>
                   <span className="pill" style={{ padding: '2px 7px', fontSize: '0.7rem', flexShrink: 0 }}>{typeLabel(f.type)}</span>
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>{tp('cf.records', f.value_count)}</span>
-                  <span style={{ marginLeft: 'auto', display: 'flex', gap: 4, flexShrink: 0 }}>
-                    <button type="button" className="btn btn-secondary btn-sm" aria-label={t('cf.up', { name: f.name })} disabled={busy || i === 0} onClick={() => move(f.id, -1)}>
-                      <ArrowUp size={14} />
-                    </button>
-                    <button type="button" className="btn btn-secondary btn-sm" aria-label={t('cf.down', { name: f.name })} disabled={busy || i === fields.length - 1} onClick={() => move(f.id, 1)}>
-                      <ArrowDown size={14} />
-                    </button>
-                  </span>
-                </div>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginLeft: 'auto', flexShrink: 0 }}>{f.value_count}</span>
+                </button>
 
-                {f.type === 'select' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 4 }}>
-                    {f.options.map((o) => {
-                      const n = f.option_counts?.[o.id] ?? 0
-                      if (mode?.mode === 'option' && mode.optionId === o.id) {
-                        return (
-                          <form
-                            key={o.id}
-                            onSubmit={(e) => {
-                              e.preventDefault()
-                              renameOption(f, o.id, mode.draft)
-                            }}
-                            style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
-                          >
-                            <input
-                              className="input"
-                              autoFocus
-                              maxLength={60}
-                              value={mode.draft}
-                              aria-label={t('cf.optionName')}
-                              onChange={(e) => setEdit({ ...mode, draft: e.target.value })}
-                              style={{ flex: '1 1 140px', minWidth: 0 }}
-                            />
-                            <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !mode.draft.trim()}>
-                              {t('common.save')}
-                            </button>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>
-                              {t('common.cancel')}
-                            </button>
-                          </form>
-                        )
-                      }
-                      if (mode?.mode === 'optionDelete' && mode.optionId === o.id) {
-                        const others = f.options.filter((x) => x.id !== o.id)
-                        return (
-                          <div key={o.id} data-testid="custom-option-delete" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 8, border: '1px dashed var(--border)' }}>
-                            <span style={{ fontSize: '0.82rem' }}>
-                              {n === 0 ? t('cf.optionDeleteUnused', { label: o.label }) : tp('cf.optionDeleteUsed', n, { label: o.label })}
-                            </span>
-                            {n > 0 && others.length > 0 && (
-                              <label style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.82rem' }}>
-                                {t('cf.optionMoveTo')}
-                                <select className="select" value={mode.moveTo} onChange={(e) => setEdit({ ...mode, moveTo: e.target.value })} style={{ flex: '1 1 140px', minWidth: 0 }}>
-                                  <option value="">{t('cf.optionClear')}</option>
-                                  {others.map((x) => (
-                                    <option key={x.id} value={x.id}>
-                                      {x.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(
-                                    () => api.deleteCustomOption(f.id, o.id, mode.moveTo ? { moveTo: mode.moveTo } : { clear: true }),
-                                    () => t('cf.optionDeleted', { label: o.label }),
-                                    true,
-                                  )
-                                }
-                              >
-                                <Trash2 size={13} /> {t('cf.optionDelete')}
+                {isOpen && (
+                  <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>{tp('cf.records', f.value_count)}</span>
+                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 4, flexShrink: 0 }}>
+                      <button type="button" className="btn btn-secondary btn-sm" aria-label={t('cf.up', { name: f.name })} disabled={busy || i === 0} onClick={() => move(f.id, -1)}>
+                        <ArrowUp size={14} />
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" aria-label={t('cf.down', { name: f.name })} disabled={busy || i === fields.length - 1} onClick={() => move(f.id, 1)}>
+                        <ArrowDown size={14} />
+                      </button>
+                    </span>
+                  </div>
+
+                  {f.type === 'select' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 4 }}>
+                      {f.options.map((o) => {
+                        const n = f.option_counts?.[o.id] ?? 0
+                        if (mode?.mode === 'option' && mode.optionId === o.id) {
+                          return (
+                            <form
+                              key={o.id}
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                renameOption(f, o.id, mode.draft)
+                              }}
+                              style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
+                            >
+                              <input
+                                className="input"
+                                autoFocus
+                                maxLength={60}
+                                value={mode.draft}
+                                aria-label={t('cf.optionName')}
+                                onChange={(e) => setEdit({ ...mode, draft: e.target.value })}
+                                style={{ flex: '1 1 140px', minWidth: 0 }}
+                              />
+                              <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !mode.draft.trim()}>
+                                {t('common.save')}
                               </button>
                               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>
                                 {t('common.cancel')}
                               </button>
+                            </form>
+                          )
+                        }
+                        if (mode?.mode === 'optionDelete' && mode.optionId === o.id) {
+                          const others = f.options.filter((x) => x.id !== o.id)
+                          return (
+                            <div key={o.id} data-testid="custom-option-delete" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 8, border: '1px dashed var(--border)' }}>
+                              <span style={{ fontSize: '0.82rem' }}>
+                                {n === 0 ? t('cf.optionDeleteUnused', { label: o.label }) : tp('cf.optionDeleteUsed', n, { label: o.label })}
+                              </span>
+                              {n > 0 && others.length > 0 && (
+                                <label style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.82rem' }}>
+                                  {t('cf.optionMoveTo')}
+                                  <select className="select" value={mode.moveTo} onChange={(e) => setEdit({ ...mode, moveTo: e.target.value })} style={{ flex: '1 1 140px', minWidth: 0 }}>
+                                    <option value="">{t('cf.optionClear')}</option>
+                                    {others.map((x) => (
+                                      <option key={x.id} value={x.id}>
+                                        {x.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run(
+                                      () => api.deleteCustomOption(f.id, o.id, mode.moveTo ? { moveTo: mode.moveTo } : { clear: true }),
+                                      () => t('cf.optionDeleted', { label: o.label }),
+                                      true,
+                                    )
+                                  }
+                                >
+                                  <Trash2 size={13} /> {t('cf.optionDelete')}
+                                </button>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>
+                                  {t('common.cancel')}
+                                </button>
+                              </div>
                             </div>
+                          )
+                        }
+                        return (
+                          <div key={o.id} data-testid="custom-option" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.84rem' }}>
+                            <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>• {o.label}</span>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{n}</span>
+                            <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setEdit({ id: f.id, mode: 'option', optionId: o.id, draft: o.label })}>
+                                {t('cf.rename')}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                aria-label={t('cf.optionDeleteAria', { label: o.label })}
+                                disabled={busy}
+                                onClick={() => setEdit({ id: f.id, mode: 'optionDelete', optionId: o.id, moveTo: '' })}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </span>
                           </div>
                         )
-                      }
-                      return (
-                        <div key={o.id} data-testid="custom-option" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.84rem' }}>
-                          <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>• {o.label}</span>
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{n}</span>
-                          <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-                            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setEdit({ id: f.id, mode: 'option', optionId: o.id, draft: o.label })}>
-                              {t('cf.rename')}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              aria-label={t('cf.optionDeleteAria', { label: o.label })}
-                              disabled={busy}
-                              onClick={() => setEdit({ id: f.id, mode: 'optionDelete', optionId: o.id, moveTo: '' })}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </span>
-                        </div>
-                      )
-                    })}
+                      })}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          addOption(f)
+                        }}
+                        style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
+                      >
+                        <input
+                          className="input"
+                          maxLength={60}
+                          value={newOption[f.id] || ''}
+                          onChange={(e) => setNewOption((m) => ({ ...m, [f.id]: e.target.value }))}
+                          placeholder={t('cf.optionPlaceholder')}
+                          aria-label={t('cf.optionAdd', { name: f.name })}
+                          style={{ flex: '1 1 140px', minWidth: 0 }}
+                        />
+                        <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !(newOption[f.id] || '').trim()}>
+                          <Plus size={13} /> {t('cf.optionAddShort')}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {mode?.mode === 'rename' ? (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault()
-                        addOption(f)
+                        const n = mode.draft.trim()
+                        if (!n || n === f.name) return setEdit(null)
+                        void run(() => api.updateCustomField(f.id, { name: n }), () => t('cf.renamed', { from: f.name, to: n }), true)
                       }}
                       style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
                     >
                       <input
                         className="input"
+                        autoFocus
                         maxLength={60}
-                        value={newOption[f.id] || ''}
-                        onChange={(e) => setNewOption((m) => ({ ...m, [f.id]: e.target.value }))}
-                        placeholder={t('cf.optionPlaceholder')}
-                        aria-label={t('cf.optionAdd', { name: f.name })}
-                        style={{ flex: '1 1 140px', minWidth: 0 }}
+                        value={mode.draft}
+                        aria-label={t('cf.newName')}
+                        onChange={(e) => setEdit({ ...mode, draft: e.target.value })}
+                        style={{ flex: '1 1 150px', minWidth: 0 }}
                       />
-                      <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !(newOption[f.id] || '').trim()}>
-                        <Plus size={13} /> {t('cf.optionAddShort')}
-                      </button>
-                    </form>
-                  </div>
-                )}
-
-                {mode?.mode === 'rename' ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      const n = mode.draft.trim()
-                      if (!n || n === f.name) return setEdit(null)
-                      void run(() => api.updateCustomField(f.id, { name: n }), () => t('cf.renamed', { from: f.name, to: n }), true)
-                    }}
-                    style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
-                  >
-                    <input
-                      className="input"
-                      autoFocus
-                      maxLength={60}
-                      value={mode.draft}
-                      aria-label={t('cf.newName')}
-                      onChange={(e) => setEdit({ ...mode, draft: e.target.value })}
-                      style={{ flex: '1 1 150px', minWidth: 0 }}
-                    />
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !mode.draft.trim()}>
-                      {t('common.save')}
-                    </button>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>
-                      {t('common.cancel')}
-                    </button>
-                  </form>
-                ) : mode?.mode === 'delete' ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: '0.82rem' }} data-testid="custom-delete-confirm">
-                      {f.value_count === 0 ? t('cf.deleteUnused', { name: f.name }) : tp('cf.deleteConfirm', f.value_count, { name: f.name })}
-                    </span>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        disabled={busy}
-                        onClick={() => void run(() => api.deleteCustomField(f.id), () => t('cf.deleted', { name: f.name }), true)}
-                      >
-                        <Trash2 size={13} /> {t('cf.delete')}
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !mode.draft.trim()}>
+                        {t('common.save')}
                       </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>
                         {t('common.cancel')}
                       </button>
+                    </form>
+                  ) : mode?.mode === 'delete' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span style={{ fontSize: '0.82rem' }} data-testid="custom-delete-confirm">
+                        {f.value_count === 0 ? t('cf.deleteUnused', { name: f.name }) : tp('cf.deleteConfirm', f.value_count, { name: f.name })}
+                      </span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          disabled={busy}
+                          onClick={() => void run(() => api.deleteCustomField(f.id), () => t('cf.deleted', { name: f.name }), true)}
+                        >
+                          <Trash2 size={13} /> {t('cf.delete')}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdit(null)}>
+                          {t('common.cancel')}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setEdit({ id: f.id, mode: 'rename', draft: f.name })}>
-                      {t('cf.rename')}
-                    </button>
-                    <select
-                      className="select"
-                      value={f.type}
-                      disabled={busy || used}
-                      title={used ? t('cf.typeLocked') : undefined}
-                      aria-label={t('cf.typeFor', { name: f.name })}
-                      onChange={(e) => changeType(f, e.target.value as CustomFieldType)}
-                      style={{ flex: '0 1 130px', minWidth: 0, minHeight: 32, padding: '4px 8px' }}
-                    >
-                      {customFieldTypes.map((ty) => (
-                        <option key={ty} value={ty}>
-                          {typeLabel(ty)}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => setEdit({ id: f.id, mode: 'delete' })}>
-                      {t('cf.delete')}
-                    </button>
-                    {used && <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', flexBasis: '100%' }}>{t('cf.typeLocked')}</span>}
-                  </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setEdit({ id: f.id, mode: 'rename', draft: f.name })}>
+                        {t('cf.rename')}
+                      </button>
+                      <select
+                        className="select"
+                        value={f.type}
+                        disabled={busy || used}
+                        title={used ? t('cf.typeLocked') : undefined}
+                        aria-label={t('cf.typeFor', { name: f.name })}
+                        onChange={(e) => changeType(f, e.target.value as CustomFieldType)}
+                        style={{ flex: '0 1 130px', minWidth: 0, minHeight: 32, padding: '4px 8px' }}
+                      >
+                        {customFieldTypes.map((ty) => (
+                          <option key={ty} value={ty}>
+                            {typeLabel(ty)}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => setEdit({ id: f.id, mode: 'delete' })}>
+                        {t('cf.delete')}
+                      </button>
+                      {used && <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', flexBasis: '100%' }}>{t('cf.typeLocked')}</span>}
+                    </div>
+                  )}
+                  </>
                 )}
               </div>
             )
