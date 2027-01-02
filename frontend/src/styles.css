@@ -1,24 +1,84 @@
 :root {
+  /* Abstände, Radien, Maße (beide Schemata) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --radius-lg: 20px;
+  --tap: 44px;
+  --nav-h: 64px;
+  --sidebar-w: 240px;
+}
+
+/* Dunkel (Standard). Hell ist bis zum Ende von O4 gesperrt und nur für Tests
+   erreichbar (data-theme="light"). Kontrast je Textfarbe mindestens 4,5:1 auf
+   --bg, --surface und --sheet-bg. */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #0c0d10;
   --bg-elevated: #14161c;
   --bg-card: #191c24;
   --bg-input: #101218;
+  --surface: #191c24;
+  --surface-2: #2a2f3a;
+  --sheet-bg: #15171d;
+  --separator: rgba(255, 255, 255, 0.08);
   --border: #262a36;
   --border-strong: #363c4d;
   --text: #f3f4f6;
   --text-muted: #9ca3af;
-  --text-dim: #6b7280;
+  --text-dim: #8b93a1;
   --accent: #f59e0b;
   --accent-hover: #fbbf24;
+  --accent-text: #f59e0b;
   --accent-soft: rgba(245, 158, 11, 0.14);
+  --on-accent: #0c0d10;
+  --track-off: #3a404d;
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --nav-bg: rgba(12, 13, 16, 0.94);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   --green: #10b981;
   --green-soft: rgba(16, 185, 129, 0.14);
   --red: #ef4444;
+  --red-text: #f87171;
   --red-soft: rgba(239, 68, 68, 0.14);
-  --radius: 14px;
-  --radius-sm: 10px;
-  --nav-h: 68px;
-  --sidebar-w: 240px;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elevated: #f4f5f7;
+  --bg-card: #f1f3f6;
+  --bg-input: #ffffff;
+  --surface: #f1f3f6;
+  --surface-2: #ffffff;
+  --sheet-bg: #ffffff;
+  --separator: rgba(17, 24, 39, 0.1);
+  --border: #dfe2e8;
+  --border-strong: #c5cad3;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --text-dim: #5b6270;
+  --accent: #f59e0b;
+  --accent-hover: #d97706;
+  /* Orange als Text auf Hell nur ca. 2:1, daher dunkler (6,0:1 auf Weiß) */
+  --accent-text: #a14a08;
+  --accent-soft: rgba(245, 158, 11, 0.16);
+  --on-accent: #111827;
+  --track-off: #c5cad3;
+  --backdrop: rgba(17, 24, 39, 0.4);
+  --nav-bg: rgba(255, 255, 255, 0.94);
+  --shadow: 0 10px 30px rgba(17, 24, 39, 0.18);
+  --green: #047857;
+  --green-soft: rgba(4, 120, 87, 0.12);
+  --red: #b91c1c;
+  --red-text: #b91c1c;
+  --red-soft: rgba(185, 28, 28, 0.1);
 }
 
 * {
@@ -101,19 +161,21 @@ a {
   flex-shrink: 0;
 }
 
-/* Bottom Navigation (Mobile) */
+/* Untere Leiste (Handy): Symbole, Beschriftung nur mit Einstellung */
 .bottom-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(var(--nav-h) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
-  background: rgba(18, 20, 26, 0.94);
+  min-height: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--space-2), env(safe-area-inset-left));
+  background: var(--nav-bg);
   backdrop-filter: blur(14px);
-  border-top: 1px solid var(--border);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--separator);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
+  align-items: center;
   z-index: 40;
 }
 
@@ -122,30 +184,48 @@ a {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  margin: 0 auto;
+  padding: var(--space-1) var(--space-2);
   font-size: 11px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text);
   transition: color 0.15s;
 }
 
 .bottom-nav button.active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
-.bottom-nav button.scan-tab {
-  color: #0c0d10;
+.bottom-nav .nav-label {
+  display: none;
+  line-height: 1.2;
 }
 
-.bottom-nav .scan-pill {
-  background: linear-gradient(135deg, #f59e0b, #ea580c);
-  color: #0c0d10;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+.bottom-nav.with-labels .nav-label {
+  display: block;
+}
+
+.bottom-nav .add-pill {
+  background: var(--accent);
+  color: var(--on-accent);
+  width: 52px;
+  height: 48px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
-  box-shadow: 0 4px 18px rgba(245, 158, 11, 0.35);
+}
+
+.bottom-nav button.add-tab {
+  padding: 0;
+}
+
+.bottom-nav button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 12px;
 }
 
 @media (min-width: 900px) {
@@ -153,45 +233,66 @@ a {
     display: flex;
     flex-direction: column;
     width: var(--sidebar-w);
-    background: var(--bg-elevated);
-    border-right: 1px solid var(--border);
-    padding: 24px 16px;
+    background: var(--bg);
+    border-right: 1px solid var(--separator);
+    padding: var(--space-6) var(--space-4);
     position: sticky;
     top: 0;
     height: 100dvh;
-    gap: 8px;
+    gap: var(--space-1);
   }
 
   .sidebar .brand {
-    padding: 4px 10px 20px;
+    padding: var(--space-1) var(--space-3) var(--space-5);
     font-size: 1.25rem;
+  }
+
+  .sidebar .sidebar-add {
+    min-height: var(--tap);
+    margin-bottom: var(--space-3);
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
   }
 
   .nav-item {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 11px 14px;
+    gap: var(--space-3);
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
     border-radius: var(--radius-sm);
-    color: var(--text-muted);
+    color: var(--text);
     font-weight: 500;
+    text-align: left;
     transition: background 0.15s, color 0.15s;
   }
 
   .nav-item:hover {
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--text);
+    background: var(--surface);
+  }
+
+  .nav-count {
+    margin-left: auto;
+    font-size: 0.78rem;
+    color: var(--text-muted);
   }
 
   .nav-item.active {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .nav-item:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
   }
 
   .sidebar-footer {
     margin-top: auto;
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--separator);
   }
 
   .mobile-header,

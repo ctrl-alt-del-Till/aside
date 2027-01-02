@@ -525,5 +525,20 @@ Für später:
 - README: Hinweis auf das Original vinyl-vault von layolayo behalten.
 - Vor dem Umbau zwei bis drei Entwürfe zeigen und auswählen lassen.
 
+### Umsetzung (entschieden 02.01.2027)
+Vorgezogen vor 5b bis 5d. Vorlage: 11 Bildschirme außerhalb des Repos (nicht übernehmen). In dieser
+Reihenfolge, je eigener PR: O1a Grundstil, O1b Sammlung, O2 Platte ansehen und bearbeiten,
+O3 Einstellungen, O4 Hinzufügen, Wantlist, Statistik.
+- Farben und Abstände als CSS-Variablen (`styles.css`), Bausteine in `frontend/src/components/ui/`
+  (`ui.css`). Eine Akzentfarbe (Orange), keine Rahmen um Kacheln, Tippflächen mindestens 44 px,
+  Textkontrast mindestens 4,5:1 in beiden Schemata (Orange als Text auf Hell dunkler).
+- Hell bleibt gesperrt, bis O4 fertig ist: nur dunkel (`data-theme="dark"`), keine Auswahl. Die
+  Testseite `/?bausteine` (nur für Browsertests, nur bei Aufruf geladen) schaltet hell für die
+  Prüfung der Bausteine ein.
+- Farbschema und Anzeige-Einstellungen je Gerät (`displayPrefs.ts`), nicht im Konto.
+- Blatt von unten: Fokus bleibt im Blatt und geht zurück, Esc, Hintergrund und Zurück schließen es
+  (History-Eintrag), der Inhalt dahinter scrollt nicht mit, Anpassung an `visualViewport`.
+- Ab 900 px bleibt die Seitenleiste. Umbau und Aussehen in getrennten Commits.
+
 ## Nicht gewünscht
 Marktplatz, mehrere Benutzer, native App, Zugriff aus dem offenen Internet, Bezahldienste.
