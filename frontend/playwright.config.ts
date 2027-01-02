@@ -56,14 +56,14 @@ export default defineConfig({
       use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: lang === 'de' ? 'de-DE' : 'en-GB', storageState: `./e2e/.auth-${lang}.json` },
     },
     ]),
-    // WebKit (Engine von Safari) für Suche und Breite, ohne Kamera. Braucht
+    // WebKit (Engine von Safari) für Suche, Breite und Bausteine, ohne Kamera. Braucht
     // Systembibliotheken (`npx playwright install --with-deps webkit`), daher
     // nur in CI oder mit E2E_WEBKIT=1.
     ...(process.env.CI || process.env.E2E_WEBKIT
       ? (['de', 'en'] as const).map((lang) => ({
           name: `webkit-390-${lang}`,
-          testMatch: /(search5a|mobile)\.spec\.ts/,
-          grep: /Breite|Seite |Suche/,
+          testMatch: /(search5a|mobile|ui-o1a)\.spec\.ts/,
+          grep: /Breite|Seite |Suche|Bausteine|Blatt|Leiste|Hinweis|Schalter/,
           use: {
             browserName: 'webkit' as const,
             viewport: { width: 390, height: 844 },
