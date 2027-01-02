@@ -576,19 +576,9 @@ type searchHit struct {
 	Stage int
 }
 
-// searchCollection: genaue Treffer über die ganze Sammlung, nach Stufe sortiert
+// searchIndexes: genaue Treffer über die ganze Sammlung, nach Stufe sortiert
 // (bei gleicher Stufe bleibt die Reihenfolge der Eingabe). Gibt es keinen
 // genauen Treffer, tolerante Treffer (mode „fuzzy“).
-func searchCollection(items []CollectionItem, defs []*customField, q parsedSearch) (string, []searchHit) {
-	ids := make([]string, len(items))
-	idxs := make([]*searchIndex, len(items))
-	for i := range items {
-		ids[i] = items[i].ID
-		idxs[i] = buildSearchIndex(&items[i], defs)
-	}
-	return searchIndexes(ids, idxs, q)
-}
-
 func searchIndexes(ids []string, idxs []*searchIndex, q parsedSearch) (string, []searchHit) {
 	run := func(tolerant bool) []searchHit {
 		var hits []searchHit
