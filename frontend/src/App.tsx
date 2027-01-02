@@ -36,6 +36,7 @@ import { PortfolioView } from './components/PortfolioView'
 import { SettingsView } from './components/SettingsView'
 import { AdminView } from './components/AdminView'
 import { CoverWallModal } from './components/CoverWallModal'
+import { FilterChip } from './components/FilterChip'
 import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
@@ -996,21 +997,12 @@ function AuthenticatedApp() {
                   ))}
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      fontSize: '0.8rem',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
+                <div className="fit" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <label className="sort-control">
                     <ArrowUpDown size={14} />
                     <span>{t('sort.label')}</span>
                     <select
                       className="select"
-                      style={{ width: 'auto', padding: '6px 10px', fontSize: '0.84rem' }}
                       value={
                         sortBy === 'orig_year_desc'
                           ? 'year_desc'
@@ -1186,23 +1178,7 @@ function AuthenticatedApp() {
                       )}
                     </span>
                     {chips.map((ch) => (
-                      <button
-                        key={ch.key}
-                        type="button"
-                        className="pill active"
-                        style={{
-                          padding: '3px 9px',
-                          fontSize: '0.76rem',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 5,
-                        }}
-                        onClick={ch.onRemove}
-                        title={t('chip.remove', { v: ch.label })}
-                      >
-                        {ch.label}
-                        <X size={12} />
-                      </button>
+                      <FilterChip key={ch.key} label={ch.label} onRemove={ch.onRemove} />
                     ))}
                     <button
                       type="button"
@@ -1643,7 +1619,7 @@ function AuthenticatedApp() {
                 <strong style={{ fontSize: '0.9rem' }}>{t('cff.missingTitle')}</strong>
                 {missingInFilter.map((r) => (
                   <div key={`f-${r.field}`} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.84rem' }}>
-                    <span style={{ flex: '1 1 220px' }}>{t('cff.missingText', { name: r.name })}</span>
+                    <span className="wrap-any" style={{ flex: '1 1 220px' }}>{t('cff.missingText', { name: r.name })}</span>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -1656,7 +1632,7 @@ function AuthenticatedApp() {
                 ))}
                 {activePlaylist && missingInPlaylist.length > 0 && (
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.84rem' }}>
-                    <span style={{ flex: '1 1 220px' }}>
+                    <span className="wrap-any" style={{ flex: '1 1 220px' }}>
                       {t('cff.missingPlaylist', { pl: activePlaylist.name, name: missingInPlaylist.map((r) => r.name).join(', ') })}
                     </span>
                     <button

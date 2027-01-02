@@ -1289,3 +1289,56 @@ a {
     font-size: 16px !important;
   }
 }
+
+/* Frei lange Texte (eigene Feldnamen, Werte, Orte) dürfen die Seite nie
+   breiter machen als den Bildschirm. .fit darf schrumpfen, .wrap-any bricht
+   auch Wörter ohne Leerzeichen um. */
+.fit {
+  min-width: 0;
+  max-width: 100%;
+}
+.wrap-any {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  min-width: 0;
+  max-width: 100%;
+}
+.sort-control > svg,
+.sort-control > span {
+  flex-shrink: 0;
+}
+.sort-control .select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+/* Etikett eines aktiven Filters: Text mit … gekürzt, das ✕ bleibt sichtbar. */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 9px;
+  font-size: 0.76rem;
+}
+.filter-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-chip > svg {
+  flex-shrink: 0;
+}
