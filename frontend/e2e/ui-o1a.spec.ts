@@ -208,10 +208,13 @@ test.describe('Bausteine', () => {
     await page.getByTestId('gallery-open-sheet').evaluate((el) => (el as HTMLElement).click())
     const sheet = page.getByTestId('gallery-sheet')
     await expect(sheet).toBeVisible()
-    // Wischen/Scrollen auf dem Hintergrund bewegt die Seite nicht
-    await page.mouse.move(20, 20)
-    await page.mouse.wheel(0, 600)
+    // Scrollen der Seite bewegt den Inhalt dahinter nicht (mobiles WebKit kennt
+    // kein Mausrad, daher per scrollBy in allen Engines gleich)
+    const filler = page.getByTestId('gallery-filler')
+    const before = (await filler.boundingBox())!.y
+    await page.evaluate(() => window.scrollBy(0, 600))
     await page.waitForTimeout(200)
+    expect((await filler.boundingBox())!.y).toBe(before)
     const locked = await page.evaluate(() => ({
       overflow: document.body.style.overflow,
       position: document.body.style.position,
