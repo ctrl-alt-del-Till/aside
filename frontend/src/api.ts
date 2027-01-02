@@ -96,6 +96,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 // Änderung eigener Felder: Feld-ID → neuer Wert, null leert.
 export type CustomPatch = Record<string, CustomValue | null>
+// Eine Änderung der Mehrfachbearbeitung (vorher/nachher, null = nicht angegeben)
+export interface CustomUndoChange {
+  id: string
+  field: string
+  before: unknown
+  after: unknown
+}
 
 export const api = {
   // Auth
@@ -244,6 +251,9 @@ export const api = {
       { method: 'DELETE' },
     )
   },
+  undoCustomBulk(changes: CustomUndoChange[]) {
+    return request<{ restored: number; skipped: number }>('/api/collection/custom-values/undo', { method: 'POST', body: JSON.stringify({ changes }) })
+  },
   patchCustomValues(itemId: string, patch: CustomPatch) {
     return request<CollectionItem>(`/api/collection/${encodeURIComponent(itemId)}/custom-values`, { method: 'POST', body: JSON.stringify({ patch }) })
   },
@@ -283,8 +293,9 @@ export const api = {
     remove_circle?: string
     discogs_rating?: number
     discogs_folder_id?: number
+    custom_values_patch?: CustomPatch
   }) {
-    return request<{ updated: number; discogs_queued?: number; discogs_skipped?: number }>('/api/collection/bulk-update', {
+    return request<{ updated: number; discogs_queued?: number; discogs_skipped?: number; custom_undo?: CustomUndoChange[] }>('/api/collection/bulk-update', {
       method: 'POST',
       body: JSON.stringify(payload),
     })
@@ -397,6 +408,7 @@ export const api = {
       sleeve_condition?: string
       purchase_source?: string
       folders?: string[]
+      custom_values_patch?: CustomPatch
     }
   ) {
     return request<CollectionItem>(`/api/wantlist/${id}/move-to-vault`, {

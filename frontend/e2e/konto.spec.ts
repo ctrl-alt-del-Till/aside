@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tx } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // Konto-Bereich: Reihenfolge der Bereiche, gespeicherte Sicherungen im
 // Ausklappfeld (gruppiert, lesbare Namen, einzeln löschen) und Papierkorb, bei
@@ -32,10 +33,6 @@ function seedBackups(dir: string) {
   }
 }
 
-async function expectNoHorizontalScroll(page: Page) {
-  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, width: window.innerWidth }))
-  expect(w.doc).toBeLessThanOrEqual(w.width)
-}
 
 async function openSettings(page: Page) {
   await page.goto('/')

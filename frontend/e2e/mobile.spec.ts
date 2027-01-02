@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { lang, rx, tx, txp } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // iPhone-Breiten 375 und 390 px, je auf Deutsch und Englisch: kein waagerechtes
 // Scrollen auf den Hauptseiten, Suchfeld breit genug, Scan-Knopf antippbar,
@@ -11,20 +12,6 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-${name}.png`, fullPage: false })
 }
 
-async function expectNoHorizontalScroll(page: Page) {
-  const m = await page.evaluate(() => ({
-    doc: document.documentElement.scrollWidth,
-    body: document.body.scrollWidth,
-    width: window.innerWidth,
-    widest: Array.from(document.querySelectorAll('body *'))
-      .map((el) => ({ el, r: el.getBoundingClientRect() }))
-      .filter(({ r }) => r.right > window.innerWidth + 1 && r.width > 0)
-      .slice(0, 5)
-      .map(({ el, r }) => `${el.tagName.toLowerCase()}.${(el as HTMLElement).className?.toString().slice(0, 40)} rechts=${Math.round(r.right)}`),
-  }))
-  expect(m.doc, `Seite breiter als ${m.width}px: ${m.widest.join('; ')}`).toBeLessThanOrEqual(m.width)
-  expect(m.body, `Body breiter als ${m.width}px: ${m.widest.join('; ')}`).toBeLessThanOrEqual(m.width)
-}
 
 async function expectTappable(page: Page, selector: string) {
   const btn = page.locator(selector)

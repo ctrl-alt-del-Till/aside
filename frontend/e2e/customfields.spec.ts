@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { rx, tx, txp } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // Eigene Felder (nur in aside): Verwaltung mit Vorschlägen, Bereich „Nur in
 // aside“ in Detailansicht und Hinzufügen, „Heute“ mit einem Tipp und
@@ -31,10 +32,6 @@ const fieldID = (name: string) => psql(`SELECT id FROM custom_fields WHERE user_
 const valueOf = (title: string, name: string) =>
   psql(`SELECT COALESCE(MAX(custom_values->>'${fieldID(name)}'), '') FROM collection_items WHERE user_id = ${me()} AND title = '${title}'`)
 
-async function expectNoHorizontalScroll(page: Page) {
-  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, width: window.innerWidth }))
-  expect(w.doc).toBeLessThanOrEqual(w.width)
-}
 
 async function openRecord(page: Page, title: string) {
   await page.locator('.search-box input').fill(title)
@@ -74,6 +71,7 @@ test('Einstellungen: Vorschläge mit einem Tipp, Auswahl mit Option, löschen un
   await mgr.getByRole('combobox', { name: tx('cf.typeLabel'), exact: true }).selectOption('select')
   await mgr.getByRole('button', { name: tx('cf.add') }).click()
   const sel = mgr.locator('[data-testid="custom-field-row-settings"][data-field="Waschmittel"]')
+  await sel.getByTestId('custom-field-toggle').click()
   await sel.getByRole('textbox', { name: tx('cf.optionAdd', { name: 'Waschmittel' }) }).fill('Mild')
   await sel.getByRole('button', { name: tx('cf.optionAddShort') }).click()
   await expect(sel.getByTestId('custom-option')).toContainText('Mild')
@@ -82,6 +80,7 @@ test('Einstellungen: Vorschläge mit einem Tipp, Auswahl mit Option, löschen un
 
   // Löschen mit Rückfrage, dann wiederherstellen
   const wash = mgr.locator(`[data-testid="custom-field-row-settings"][data-field="${tx('cf.suggest.washed')}"]`)
+  await wash.getByTestId('custom-field-toggle').click()
   await wash.getByRole('button', { name: tx('cf.delete'), exact: true }).click()
   await expect(wash.getByTestId('custom-delete-confirm')).toHaveText(tx('cf.deleteUnused', { name: tx('cf.suggest.washed') }))
   await wash.getByRole('button', { name: tx('cf.delete'), exact: true }).click()

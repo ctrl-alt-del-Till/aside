@@ -718,12 +718,18 @@ func TestSearchSharedCases(t *testing.T) {
 	var data struct {
 		Items []struct {
 			ID, Artist, Title, Label, Country, Notes string
-			CatalogNumber                            string   `json:"catalog_number"`
-			ShelfLocation                            string   `json:"shelf_location"`
-			Genres                                   []string `json:"genres"`
-			Tracklist                                []string `json:"tracklist"`
-			ReleaseYear                              int      `json:"release_year"`
+			CatalogNumber                            string          `json:"catalog_number"`
+			ShelfLocation                            string          `json:"shelf_location"`
+			Genres                                   []string        `json:"genres"`
+			Tracklist                                []string        `json:"tracklist"`
+			ReleaseYear                              int             `json:"release_year"`
+			CustomValues                             json.RawMessage `json:"custom_values"`
 		}
+		CustomFields []struct {
+			ID, Name, Type string
+			Options        json.RawMessage
+			Deleted        bool
+		} `json:"custom_fields"`
 		Cases []struct {
 			Q      string
 			Expect []string
@@ -737,6 +743,12 @@ func TestSearchSharedCases(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, username, password_hash) VALUES ($1, 'suche@example.invalid', 's', 'x')`, uid); err != nil {
 		t.Fatal(err)
 	}
+	for i, f := range data.CustomFields {
+		if _, err := pool.Exec(ctx, `INSERT INTO custom_fields (id, user_id, name, type, options, position, deleted_at)
+			VALUES ($1, $2, $3, $4, $5::jsonb, $6, CASE WHEN $7 THEN NOW() END)`, f.ID, uid, f.Name, f.Type, string(f.Options), i, f.Deleted); err != nil {
+			t.Fatal(err)
+		}
+	}
 	idMap := map[string]string{}
 	for _, it := range data.Items {
 		var tracks []Track
@@ -747,9 +759,9 @@ func TestSearchSharedCases(t *testing.T) {
 		gj, _ := json.Marshal(it.Genres)
 		var id string
 		if err := pool.QueryRow(ctx, `
-			INSERT INTO collection_items (user_id, artist, title, label, catalog_number, country, notes, shelf_location, genres, tracklist, release_year)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11) RETURNING id::text`,
-			uid, it.Artist, it.Title, it.Label, it.CatalogNumber, it.Country, it.Notes, it.ShelfLocation, string(gj), string(tj), it.ReleaseYear).Scan(&id); err != nil {
+			INSERT INTO collection_items (user_id, artist, title, label, catalog_number, country, notes, shelf_location, genres, tracklist, release_year, custom_values)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb) RETURNING id::text`,
+			uid, it.Artist, it.Title, it.Label, it.CatalogNumber, it.Country, it.Notes, it.ShelfLocation, string(gj), string(tj), it.ReleaseYear, string(it.CustomValues)).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		idMap[id] = it.ID

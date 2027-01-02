@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { rx, tx } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // Standort als Auswahl: Detailansicht, Mehrfachbearbeitung, Hinzufügen und
 // Verwaltung in den Einstellungen, bei 375 und 390 px in beiden Sprachen.
@@ -13,10 +14,6 @@ function cleanup() {
   execFileSync('psql', [db, '-q', '-c', "UPDATE collection_items SET shelf_location = '' WHERE shelf_location ILIKE 'Testregal%' OR shelf_location ILIKE 'Aaa-Regal%'; UPDATE users SET custom_locations = '[]'::jsonb"])
 }
 
-async function expectNoHorizontalScroll(page: Page) {
-  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, width: window.innerWidth }))
-  expect(w.doc).toBeLessThanOrEqual(w.width)
-}
 
 async function openRecord(page: Page, title: string) {
   await page.locator('.search-box input').fill(title)

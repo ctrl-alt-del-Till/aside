@@ -44,6 +44,7 @@ var expectedRoutes = map[string]routeExpect{
 	"PUT /api/collection/locations/order":                 {accessAuth, false},
 	"DELETE /api/collection/locations":                    {accessAuth, false},
 	"POST /api/collection/{id}/custom-values":             {accessAuth, true},
+	"POST /api/collection/custom-values/undo":             {accessAuth, false},
 	"GET /api/custom-fields":                              {accessAuth, false},
 	"POST /api/custom-fields":                             {accessAuth, false},
 	"PUT /api/custom-fields/order":                        {accessAuth, false},

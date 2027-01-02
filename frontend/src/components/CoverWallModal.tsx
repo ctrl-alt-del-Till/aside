@@ -9,6 +9,7 @@ import {
   extractFilterFacets,
   type VaultFilter,
 } from '../filters'
+import { FilterChip } from './FilterChip'
 import { type CollectionItem } from '../types'
 import { t } from '../i18n'
 import { tn } from '../i18n/rich'
@@ -382,16 +383,7 @@ export function CoverWallModal({ items, ownerName, customFolders = [], initialFi
             return (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {chips.map((ch) => (
-                  <button
-                    key={ch.key}
-                    type="button"
-                    className="pill active"
-                    style={{ padding: '3px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                    onClick={ch.onRemove}
-                  >
-                    {ch.label}
-                    <X size={12} />
-                  </button>
+                  <FilterChip key={ch.key} label={ch.label} onRemove={ch.onRemove} small />
                 ))}
                 <button
                   type="button"
