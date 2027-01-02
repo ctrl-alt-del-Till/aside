@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpDown,
   Copy,
@@ -45,7 +45,17 @@ import { WriteStatePill } from './components/DiscogsValues'
 import { useOutboxItems, type WriteState } from './outbox'
 
 
+// Testseite der Bausteine (nur Browsertests), nur bei Aufruf geladen.
+const Gallery = lazy(() => import('./components/ui/Gallery'))
+
 export function App() {
+  if (new URLSearchParams(window.location.search).has('bausteine')) {
+    return (
+      <Suspense fallback={null}>
+        <Gallery />
+      </Suspense>
+    )
+  }
   return <AuthenticatedApp />
 }
 

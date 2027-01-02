@@ -1,0 +1,479 @@
+/* Bausteine der neuen Optik (O1a). Farben nur über Variablen aus styles.css,
+   damit dunkel und hell gleich funktionieren. Keine Rahmen um Kacheln,
+   Tippflächen mindestens 44 px. */
+
+/* Kopf einer Seite */
+.ui-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: env(safe-area-inset-top);
+}
+
+.ui-page-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ui-page-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 28px;
+  line-height: 1.25;
+  min-height: var(--tap);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  padding-top: 6px;
+}
+
+.ui-page-meta {
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.ui-page-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ui-icon-btn {
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--text);
+}
+
+.ui-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--tap);
+  margin-left: -6px;
+  padding-right: var(--space-2);
+  align-self: flex-start;
+  color: var(--accent-text);
+  font-size: 16px;
+}
+
+/* Zeile */
+.ui-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ui-section-title {
+  margin: var(--space-5) 0 var(--space-1);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) 0;
+  text-align: left;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.ui-row-button {
+  cursor: pointer;
+}
+
+.ui-row-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.ui-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ui-row-label {
+  overflow-wrap: anywhere;
+}
+
+.ui-row-desc {
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ui-row-value {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 50%;
+  color: var(--text-muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-row-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.ui-danger {
+  color: var(--red-text);
+}
+
+/* Schalter */
+.ui-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 46px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--track-off);
+  transition: background 0.15s;
+}
+
+.ui-switch.on {
+  background: var(--accent);
+}
+
+.ui-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+
+.ui-switch.on .ui-switch-knob {
+  transform: translateX(18px);
+}
+
+/* Segmentwahl */
+.ui-segmented {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.ui-segment {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.ui-segment.on {
+  background: var(--surface-2);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+/* Chip: Tippfläche 44 px hoch, sichtbar 34 px */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: var(--tap);
+  max-width: 100%;
+}
+
+.ui-chip-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* Antippbarer Chip: Tippfläche oben und unten auf 44 px erweitert */
+button.ui-chip-body {
+  position: relative;
+}
+
+button.ui-chip-body::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  bottom: -5px;
+}
+
+.ui-chip.removable .ui-chip-body {
+  padding-right: 34px;
+}
+
+.ui-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-chip-remove {
+  flex-shrink: 0;
+  width: var(--tap);
+  height: var(--tap);
+  margin-left: -40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+
+.ui-chip-row {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ui-chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hinweis mit Rückgängig */
+.ui-undo {
+  position: fixed;
+  left: max(var(--space-3), env(safe-area-inset-left));
+  right: max(var(--space-3), env(safe-area-inset-right));
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3));
+  z-index: 90;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 15px;
+}
+
+[data-theme='light'] .ui-undo {
+  background: #1f2430;
+  color: #f3f4f6;
+}
+
+.ui-undo-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-2) 0;
+}
+
+.ui-undo-action {
+  min-height: var(--tap);
+  padding: 0 var(--space-3);
+  color: var(--accent);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ui-undo-close {
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+@media (min-width: 900px) {
+  .ui-undo {
+    bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+    left: calc(var(--sidebar-w) + var(--space-6));
+  }
+}
+
+/* Blatt von unten */
+.ui-sheet-backdrop {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--backdrop);
+}
+
+.ui-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100% - env(safe-area-inset-top) - var(--space-4));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--sheet-bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  outline: none;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.ui-sheet-handle {
+  width: 36px;
+  height: 5px;
+  margin: var(--space-2) auto 0;
+  border-radius: 999px;
+  background: var(--track-off);
+  flex-shrink: 0;
+}
+
+.ui-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) 0 var(--space-5);
+  flex-shrink: 0;
+}
+
+.ui-sheet-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ui-sheet-close {
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ui-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-2) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom));
+}
+
+.ui-sheet-footer {
+  flex-shrink: 0;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--separator);
+}
+
+@media (min-width: 720px) {
+  .ui-sheet-backdrop {
+    align-items: center;
+    padding: var(--space-6);
+  }
+
+  .ui-sheet {
+    border-radius: var(--radius-lg);
+    max-height: calc(100% - 2 * var(--space-6));
+  }
+}
+
+/* Schaltflächen im neuen Stil */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: 0 var(--space-4);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ui-btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ui-input {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.ui-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-3) 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* Fokus sichtbar in beiden Schemata */
+.ui-row-button:focus-visible,
+.ui-segment:focus-visible,
+.ui-chip button:focus-visible,
+.ui-undo button:focus-visible,
+.ui-sheet button:focus-visible,
+.ui-back:focus-visible,
+.ui-icon-btn:focus-visible,
+.ui-btn:focus-visible,
+.ui-input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.ui-sheet:focus-visible {
+  outline: none;
+}
