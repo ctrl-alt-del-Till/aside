@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { escapeRe, rx, tx, txp } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // Eigene Felder, Teil 2: Filter mit gleichen Trefferzahlen in Sammlung, Filter
 // und Smart-Playlist, Hinweis bei fehlendem Feld, Mehrfachbearbeitung mit
@@ -54,10 +55,6 @@ function restore(s: { since: string; wants: string }) {
         INSERT INTO wantlist_items SELECT * FROM json_populate_recordset(NULL::wantlist_items, $json$${s.wants}$json$)`)
 }
 
-async function expectNoHorizontalScroll(page: Page) {
-  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, width: window.innerWidth }))
-  expect(w.doc).toBeLessThanOrEqual(w.width)
-}
 
 const browserToday = (page: Page) =>
   page.evaluate(() => {
@@ -304,4 +301,116 @@ test('In die Sammlung übernehmen: eigene Felder gehen mit', async ({ page }) =>
   await page.getByRole('button', { name: tx('add.addToCollection') }).click()
   const today = await browserToday(page)
   await expect.poll(() => countWhere(`custom_values->>'${fieldID('Gewaschen-Test')}' = '${today}'`)).toBe(1)
+})
+
+// Frei lange Feldnamen und Werte dürfen die Seite nie breiter machen als den
+// Bildschirm: ohne Filter, mit Filter, in der Sortierung und in allen Fenstern,
+// die Feldnamen oder Werte zeigen.
+test('Lange Feldnamen: kein waagerechtes Scrollen in Sammlung, Filter und Fenstern', async ({ page }) => {
+  const long = 'Innenhuellenaustauschprotokolleintragsverwaltungsfeldnummer'.padEnd(60, 'x')
+  expect(long.length).toBe(60)
+  const longValue = 'Plattenreinigungsmaschinenprotokoll'.repeat(6)
+  psql(`INSERT INTO custom_fields (user_id, name, type, position, options) VALUES
+        (${me()}, 'Zuletzt gewaschen', 'date', 10, '[]'),
+        (${me()}, 'Innenhülle erneuert', 'bool', 11, '[]'),
+        (${me()}, '${long}', 'text', 12, '[]')`)
+  setValue('Album 3', 'Zuletzt gewaschen', '"2020-01-01"')
+  setValue('Album 3', 'Innenhülle erneuert', 'true')
+  setValue('Album 3', long, `"${longValue}"`)
+  const gone = '77777777-7777-4777-8777-777777777778'
+  psql(`INSERT INTO playlists (user_id, name, kind, filter_json) VALUES (${me()}, 'Test-Lang', 'smart',
+        '{"custom":[{"field":"${gone}","name":"${long}","op":"yes"}]}'::jsonb)`)
+  await page.reload()
+  await expect(page.locator('.record-title').first()).toBeVisible({ timeout: 20_000 })
+  const close = () => page.locator('.modal-panel').last().locator(`[aria-label="${tx('common.close')}"]`).first().click()
+  const inView = async (loc: ReturnType<Page['locator']>) => {
+    const box = (await loc.boundingBox())!
+    const width = page.viewportSize()!.width
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+  }
+
+  // Ohne Filter, mit der längsten Sortier-Option
+  await expectNoHorizontalScroll(page)
+  const sortSel = page.getByRole('combobox', { name: tx('sort.aria') })
+  await sortSel.selectOption(`cf:${fieldID('Innenhülle erneuert')}:asc`)
+  await expectNoHorizontalScroll(page)
+  await sortSel.selectOption(`cf:${fieldID(long)}:desc`)
+  await expectNoHorizontalScroll(page)
+
+  // Hinweis „Feld fehlt“ mit langem Namen
+  const pill = page.getByRole('button', { name: /Test-Lang/ })
+  await pill.click()
+  await expect(page.getByTestId('custom-filter-missing')).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await pill.click()
+
+  // Filter „vor mehr als 6 Monaten oder nicht angegeben“ und Text mit langem Namen
+  const row = await openCustomFilter(page, 'Zuletzt gewaschen')
+  await row.getByRole('button', { name: tx('cff.older') }).click()
+  await expect(row.getByRole('checkbox', { name: tx('cff.includeUnset') })).toBeChecked()
+  await expectNoHorizontalScroll(page)
+  const lrow = page.getByTestId('custom-filters').locator(`[data-testid="custom-filter-row"][data-field="${long}"]`)
+  await lrow.getByRole('button', { expanded: false }).click()
+  await expectNoHorizontalScroll(page)
+  await lrow.getByRole('textbox').first().fill(longValue.slice(0, 80))
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: tx('common.done') }).click()
+  const chip = page.getByRole('button', { name: rx('cff.olderOrUnsetValue', { n: 6 }) })
+  await expect(chip).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await inView(chip)
+  await inView(chip.locator('svg'))
+  await shot(page, 'lange-feldnamen-filter')
+
+  // Fenster mit aktivem Filter
+  await page.getByRole('button', { name: tx('filters.saveSmart') }).click()
+  await expect(page.locator('.modal-panel')).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await close()
+
+  await page.getByRole('button', { name: rx('filters.bulk') }).first().click()
+  await expect(page.getByTestId('bulk-custom')).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await page.getByTestId('bulk-custom').getByRole('combobox', { name: tx('bulk.customActionFor', { name: long }) }).selectOption('set')
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'lange-feldnamen-mehrfach')
+  await close()
+
+  await page.locator('.record-title', { hasText: 'Album 3' }).first().click()
+  const modal = page.locator('.modal-panel')
+  await expect(modal.getByTestId('custom-fields-view')).toContainText(long)
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'lange-feldnamen-detail')
+  await modal.getByRole('button', { name: tx('common.edit'), exact: true }).click()
+  await expect(modal.getByTestId('custom-fields-edit')).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await close()
+
+  // Cover-Wand mit aktivem Filter. Sie ist nur über die Seitenleiste
+  // erreichbar (ab 900 px): breit öffnen, dann auf Handybreite prüfen.
+  const vp = page.viewportSize()!
+  await page.setViewportSize({ width: 1000, height: vp.height })
+  await page.getByRole('button', { name: tx('nav.coverWall') }).click()
+  await page.setViewportSize(vp)
+  await expect(page.locator('.modal-panel')).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await close()
+
+  // Das ✕ am Filter-Etikett entfernt den Filter.
+  await chip.click()
+  await expect(chip).toHaveCount(0)
+  await expectNoHorizontalScroll(page)
+
+  // Plattenkiste: Kauf mit „Nur in aside“
+  await page.locator(nav('nav.wantlist')).click()
+  await page.getByRole('button', { name: tx('dig.short') }).click()
+  await page.getByPlaceholder(tx('dig.searchPlaceholder')).fill('#100015')
+  await page.getByPlaceholder(tx('dig.searchPlaceholder')).press('Enter')
+  await page.locator('.modal-panel').last().getByRole('button', { name: tx('dig.bought') }).click({ timeout: 20_000 })
+  const edit = page.getByTestId('custom-fields-edit').last()
+  await expect(edit).toContainText(long)
+  await edit.getByLabel(long).fill(longValue)
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'lange-feldnamen-plattenkiste')
 })

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { tx } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // Probelauf (DISCOGS_WRITE_MODE=dry-run, zweiter Server): Bewertung und Ordner
 // ändern, Warteschlange zeigt die Anfrage, nichts wird gesendet, Verwerfen
@@ -20,10 +21,6 @@ function cleanup() {
         WHERE discogs_instance_id IS NOT NULL`)
 }
 
-async function expectNoHorizontalScroll(page: Page) {
-  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, width: window.innerWidth }))
-  expect(w.doc).toBeLessThanOrEqual(w.width)
-}
 
 async function openRecord(page: Page) {
   await page.goto('/')

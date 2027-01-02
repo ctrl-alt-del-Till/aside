@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { rx, tx, txp } from './lang'
+import { expectNoHorizontalScroll } from './width'
 
 // Eigene Felder (nur in aside): Verwaltung mit Vorschlägen, Bereich „Nur in
 // aside“ in Detailansicht und Hinzufügen, „Heute“ mit einem Tipp und
@@ -31,10 +32,6 @@ const fieldID = (name: string) => psql(`SELECT id FROM custom_fields WHERE user_
 const valueOf = (title: string, name: string) =>
   psql(`SELECT COALESCE(MAX(custom_values->>'${fieldID(name)}'), '') FROM collection_items WHERE user_id = ${me()} AND title = '${title}'`)
 
-async function expectNoHorizontalScroll(page: Page) {
-  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, width: window.innerWidth }))
-  expect(w.doc).toBeLessThanOrEqual(w.width)
-}
 
 async function openRecord(page: Page, title: string) {
   await page.locator('.search-box input').fill(title)
