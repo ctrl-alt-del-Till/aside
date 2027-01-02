@@ -203,15 +203,6 @@ func (a *App) handleUndoCustomBulk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"restored": restored, "skipped": skipped})
 }
 
-// customSearchSQL: Ein Wort der freien Suche ($N) findet Text und den Namen
-// der gewählten Option aktiver eigener Felder (wie filters.ts).
-const customSearchSQL = `EXISTS (SELECT 1 FROM custom_fields cf
-	WHERE cf.user_id = collection_items.user_id AND cf.deleted_at IS NULL AND (
-		(cf.type = 'text' AND jsonb_typeof(collection_items.custom_values -> (cf.id::text)) = 'string'
-			AND collection_items.custom_values ->> (cf.id::text) ILIKE $N) OR
-		(cf.type = 'select' AND EXISTS (SELECT 1 FROM jsonb_array_elements(cf.options) o
-			WHERE o ->> 'id' = collection_items.custom_values ->> (cf.id::text) AND o ->> 'label' ILIKE $N))))`
-
 // customSortClause: ORDER BY für sort=cf:<id>:asc|desc. Der Ausdruck ist je
 // Typ fest; Feld-ID und Optionen gehen als Parameter.
 func (a *App) customSortClause(ctx context.Context, uid, sortBy string, argIdx int, sortArtist string) (string, []any, bool) {

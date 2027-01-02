@@ -20,6 +20,8 @@ type App struct {
 	httpClient *http.Client
 	// backupState: Zustand des Sicherungsdienstes (siehe backup_files.go)
 	backupState *backupState
+	// searchCache: Suchindex je Exemplar (search.go)
+	searchCache searchCacheStore
 	// discogsLimiter: gemeinsames Rate-Limit für alle Discogs-Aufrufe
 	discogsLimiter *discogsLimiter
 	// syncJobs: laufende Abgleiche und Vorschauen je Konto

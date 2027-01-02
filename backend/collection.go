@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,8 +59,8 @@ func wholePartPrefix(p string) bool {
 // Ganzes für dieses Feld.
 // Freier Text wird in Wörter zerlegt: Jedes Wort muss vorkommen, Reihenfolge
 // und Feld sind egal. Ein einzelnes Wort mit Präfix („year:1977“) geht auch.
-// Gleiche Regeln wie matchesTextQuery in frontend/src/filters.ts
-// (gemeinsame Testfälle in testdata/search_cases.json).
+// Für die Suche in der Sammlung gilt parseSearch (search.go), hier nur noch
+// für die Suche bei Discogs.
 func parseCompoundQuery(q string) []parsedSearchTerm {
 	parts := strings.Split(q, ";")
 	out := make([]parsedSearchTerm, 0, len(parts))
@@ -319,54 +320,6 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 		where = append(where, "release_format = 'Box Set'")
 	}
 
-	if q != "" {
-		for _, term := range parseCompoundQuery(q) {
-			switch term.Field {
-			case "artist":
-				where = append(where, fmt.Sprintf("artist ILIKE $%d", argIdx))
-				args = append(args, "%"+term.Value+"%")
-				argIdx++
-			case "label":
-				where = append(where, fmt.Sprintf("label ILIKE $%d", argIdx))
-				args = append(args, "%"+term.Value+"%")
-				argIdx++
-			case "title":
-				where = append(where, fmt.Sprintf("title ILIKE $%d", argIdx))
-				args = append(args, "%"+term.Value+"%")
-				argIdx++
-			case "cat":
-				where = append(where, fmt.Sprintf("catalog_number ILIKE $%d", argIdx))
-				args = append(args, "%"+term.Value+"%")
-				argIdx++
-			case "year":
-				if yr, err := strconv.Atoi(term.Value); err == nil {
-					where = append(where, fmt.Sprintf("release_year = $%d", argIdx))
-					args = append(args, yr)
-					argIdx++
-				}
-			case "country":
-				where = append(where, fmt.Sprintf("(country ILIKE $%d OR EXISTS (SELECT 1 FROM discogs_releases dr WHERE dr.release_id = collection_items.discogs_release_id AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.country ILIKE $%d))", argIdx, argIdx))
-				args = append(args, "%"+term.Value+"%")
-				argIdx++
-			default:
-				// Ein Wort muss in irgendeinem Feld vorkommen (wie filters.ts).
-				like := "%" + term.Value + "%"
-				where = append(where, strings.ReplaceAll(`(
-					artist ILIKE $N OR title ILIKE $N OR label ILIKE $N OR catalog_number ILIKE $N OR
-					matrix_runout ILIKE $N OR barcode ILIKE $N OR format_details ILIKE $N OR signed_by ILIKE $N OR
-					notes ILIKE $N OR shelf_location ILIKE $N OR country ILIKE $N OR
-					EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(folders,'[]'::jsonb) || COALESCE(genres,'[]'::jsonb) || COALESCE(styles,'[]'::jsonb)) v WHERE v ILIKE $N) OR
-					EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(tracklist,'[]'::jsonb)) t WHERE t->>'title' ILIKE $N) OR
-					EXISTS (SELECT 1 FROM discogs_releases dr WHERE dr.release_id = collection_items.discogs_release_id
-						AND dr.fetched_at > NOW() - INTERVAL '6 hours' AND dr.search_text ILIKE $N) OR
-					`+customSearchSQL+`
-				)`, "$N", "$"+strconv.Itoa(argIdx)))
-				args = append(args, like)
-				argIdx++
-			}
-		}
-	}
-
 	sortArtist := `COALESCE(NULLIF(LOWER(artist_sort), ''), REGEXP_REPLACE(LOWER(artist), '^(the|a|an)\s+', ''))`
 	sortTitle := `REGEXP_REPLACE(LOWER(title), '^(the|a|an)\s+', '')`
 
@@ -404,12 +357,39 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 		argIdx += len(arg)
 	}
 
+	// Freie Suche und Präfixe (search.go): erst über die ganze Sammlung
+	// bewerten, dann mit den übrigen Filtern nach Stufe und Sortierung ordnen,
+	// erst danach Limit und Offset.
+	join := ""
+	searchMode := ""
+	if ps := parseSearch(q); !ps.empty {
+		mode, hits, err := a.rankSearch(r.Context(), uid, ps)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "collection_load_failed", "Failed to load collection")
+			return
+		}
+		searchMode = mode
+		if len(hits) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"items": []CollectionItem{}, "count": 0, "search_mode": mode})
+			return
+		}
+		ids := make([]string, len(hits))
+		stages := make([]int32, len(hits))
+		for i, h := range hits {
+			ids[i], stages[i] = h.ID, int32(h.Stage)
+		}
+		join = fmt.Sprintf(" JOIN unnest($%d::uuid[], $%d::int[]) AS srch(sid, sstage) ON srch.sid = collection_items.id", argIdx, argIdx+1)
+		args = append(args, ids, stages)
+		argIdx += 2
+		orderClause = "srch.sstage ASC, " + orderClause
+	}
+
 	query := fmt.Sprintf(`
-		SELECT %s FROM collection_items
+		SELECT %s FROM collection_items%s
 		WHERE %s
 		ORDER BY %s
 		LIMIT $%d OFFSET $%d
-	`, selectItemCols, strings.Join(where, " AND "), orderClause, argIdx, argIdx+1)
+	`, selectItemCols, join, strings.Join(where, " AND "), orderClause, argIdx, argIdx+1)
 	args = append(args, limit, offset)
 
 	rows, err := a.db.Query(r.Context(), query, args...)
@@ -432,10 +412,99 @@ func (a *App) handleListCollection(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("view") == "list" {
 		slimForList(items)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"items": items,
-		"count": len(items),
-	})
+	res := map[string]any{"items": items, "count": len(items)}
+	if searchMode != "" {
+		res["search_mode"] = searchMode
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// rankSearch bewertet die Suche über alle Exemplare des Kontos (ohne die
+// übrigen Filter), damit Server und Browser gleich entscheiden, ob es genaue
+// Treffer gibt. Der Suchindex je Exemplar wird zwischengespeichert; eine
+// Prüfsumme der durchsuchten Spalten (samt frischen Release-Details und
+// eigenen Feldern) erkennt jede Änderung.
+func (a *App) rankSearch(ctx context.Context, uid string, ps parsedSearch) (string, []searchHit, error) {
+	now := time.Now()
+	defs, err := loadCustomFieldDefs(ctx, a.db, uid)
+	if err != nil {
+		return "", nil, err
+	}
+	active := activeCustomDefs(defs)
+	defsJSON, _ := json.Marshal(active)
+	rows, err := a.db.Query(ctx, `
+		SELECT ci.id::text, md5(concat_ws(chr(1), COALESCE(ci.artist,''), COALESCE(ci.title,''), COALESCE(ci.label,''),
+			COALESCE(ci.catalog_number,''), COALESCE(ci.matrix_runout,''), COALESCE(ci.barcode,''), COALESCE(ci.format_details,''),
+			COALESCE(ci.signed_by,''), COALESCE(ci.shelf_location,''), COALESCE(ci.notes,''), COALESCE(ci.folders::text,''),
+			COALESCE(ci.genres::text,''), COALESCE(ci.styles::text,''), COALESCE(ci.tracklist::text,''), COALESCE(ci.country,''),
+			COALESCE(ci.release_year::text,''), COALESCE(ci.custom_values::text,''), COALESCE(ci.discogs_release_id::text,''),
+			COALESCE(dr.fetched_at::text,'')))
+		FROM collection_items ci
+		LEFT JOIN discogs_releases dr ON dr.release_id = ci.discogs_release_id AND dr.fetched_at >= $2
+		WHERE ci.user_id = $1
+		ORDER BY ci.created_at DESC`, uid, now.Add(-releaseMaxAge))
+	if err != nil {
+		return "", nil, err
+	}
+	var ids, stamps []string
+	for rows.Next() {
+		var id, stamp string
+		if err := rows.Scan(&id, &stamp); err != nil {
+			rows.Close()
+			return "", nil, err
+		}
+		ids = append(ids, id)
+		stamps = append(stamps, stamp)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", nil, err
+	}
+
+	cache := a.searchCache.forUser(uid, string(defsJSON))
+	idxs, missing := cache.lookup(ids, stamps)
+	if len(missing) > 0 {
+		need := make([]string, len(missing))
+		for i, m := range missing {
+			need[i] = ids[m]
+		}
+		rows, err := a.db.Query(ctx, `SELECT `+selectItemCols+` FROM collection_items WHERE user_id = $1 AND id = ANY($2::uuid[])`, uid, need)
+		if err != nil {
+			return "", nil, err
+		}
+		loaded := make([]CollectionItem, 0, len(need))
+		for rows.Next() {
+			item, err := scanCollectionRow(rows)
+			if err != nil {
+				rows.Close()
+				return "", nil, err
+			}
+			loaded = append(loaded, *item)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return "", nil, err
+		}
+		if err := attachReleaseDetails(ctx, a.db, loaded, now); err != nil {
+			return "", nil, err
+		}
+		byID := make(map[string]*searchIndex, len(loaded))
+		for i := range loaded {
+			byID[loaded[i].ID] = buildSearchIndex(&loaded[i], active)
+		}
+		for _, m := range missing {
+			idx := byID[ids[m]]
+			if idx == nil { // inzwischen gelöscht: nicht auffindbar
+				idx = &searchIndex{tokens: map[string]bool{}}
+			} else {
+				cache.store(ids[m], stamps[m], idx)
+			}
+			idxs[m] = idx
+		}
+	}
+	cache.prune(ids)
+	mode, hits := searchIndexes(ids, idxs, ps)
+	return mode, hits, nil
 }
 
 func (a *App) handleGetItem(w http.ResponseWriter, r *http.Request) {

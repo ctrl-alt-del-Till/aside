@@ -543,24 +543,10 @@ func (a *App) handleReleaseDetailPause(w http.ResponseWriter, r *http.Request) {
 func slimForList(items []CollectionItem) {
 	for i := range items {
 		it := &items[i]
-		var parts []string
-		for _, t := range it.Tracklist {
-			parts = append(parts, t.Title)
-		}
+		parts := searchExtraParts(it)
 		it.Tracklist = []Track{}
 		if d := it.DiscogsDetails; d != nil {
 			dd := *d // Details werden zwischen Duplikaten geteilt: Kopie ändern
-			for _, t := range dd.Tracklist {
-				if t.Type == "" || t.Type == "track" {
-					parts = append(parts, t.Title)
-				}
-			}
-			for _, id := range dd.Identifiers {
-				parts = append(parts, id.Value)
-				if digits := nonDigits.ReplaceAllString(id.Value, ""); len(digits) >= 6 && digits != id.Value {
-					parts = append(parts, digits)
-				}
-			}
 			dd.Tracklist = []relTrack{}
 			dd.Identifiers = []relIdentifier{}
 			it.DiscogsDetails = &dd

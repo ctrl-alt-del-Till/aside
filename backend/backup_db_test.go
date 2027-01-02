@@ -722,7 +722,7 @@ func TestSearchSharedCases(t *testing.T) {
 			ShelfLocation                            string          `json:"shelf_location"`
 			Genres                                   []string        `json:"genres"`
 			Tracklist                                []string        `json:"tracklist"`
-			ReleaseYear                              int             `json:"release_year"`
+			ReleaseYear                              *int            `json:"release_year"`
 			CustomValues                             json.RawMessage `json:"custom_values"`
 		}
 		CustomFields []struct {
@@ -734,6 +734,8 @@ func TestSearchSharedCases(t *testing.T) {
 			Q      string
 			Expect []string
 			Why    string
+			Mode   string
+			Groups [][]string
 		}
 	}
 	if err := json.Unmarshal(raw, &data); err != nil {
@@ -770,17 +772,47 @@ func TestSearchSharedCases(t *testing.T) {
 		req := httptest.NewRequest("GET", "/api/collection?q="+url.QueryEscape(c.Q), nil)
 		rec := httptest.NewRecorder()
 		app.handleListCollection(rec, authed(req, uid))
-		var res struct{ Items []CollectionItem }
+		var res struct {
+			Items      []CollectionItem
+			SearchMode string `json:"search_mode"`
+		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &res)
 		var got []string
 		for _, it := range res.Items {
 			got = append(got, idMap[it.ID])
 		}
+		ordered := append([]string(nil), got...)
 		sort.Strings(got)
 		want := append([]string(nil), c.Expect...)
 		sort.Strings(want)
 		if strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Errorf("Suche %q (%s): erhalten %v, erwartet %v", c.Q, c.Why, got, want)
+		}
+		wantMode := c.Mode
+		if wantMode == "" {
+			wantMode = "exact"
+		}
+		gotMode := res.SearchMode
+		if gotMode == "" { // leere Suche
+			gotMode = "exact"
+		}
+		if gotMode != wantMode {
+			t.Errorf("Suche %q: search_mode %q, erwartet %q", c.Q, gotMode, wantMode)
+		}
+		pos := 0
+		for _, g := range c.Groups {
+			if pos+len(g) > len(ordered) {
+				t.Errorf("Suche %q: Reihenfolge %v passt nicht zu %v", c.Q, ordered, c.Groups)
+				break
+			}
+			part := append([]string(nil), ordered[pos:pos+len(g)]...)
+			sort.Strings(part)
+			exp := append([]string(nil), g...)
+			sort.Strings(exp)
+			if strings.Join(part, ",") != strings.Join(exp, ",") {
+				t.Errorf("Suche %q: Reihenfolge %v passt nicht zu %v", c.Q, ordered, c.Groups)
+			}
+			pos += len(g)
 		}
 	}
 }
