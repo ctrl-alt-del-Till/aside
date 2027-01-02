@@ -4,25 +4,20 @@ import {
   Copy,
   Disc3,
   Download,
-  Heart,
   Images,
   Layers,
   LayoutGrid,
-  Library,
   List,
   ListMusic,
   MapPin,
   Pencil,
   PenTool,
   Plus,
-  ScanBarcode,
   Search,
-  Settings,
   Shield,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
-  TrendingUp,
   X,
 } from 'lucide-react'
 import { api, ApiError, type CustomUndoChange } from './api'
@@ -41,13 +36,14 @@ import { FilterChip } from './components/FilterChip'
 import { BulkEditModal } from './components/BulkEditModal'
 import { PlaylistModal } from './components/PlaylistModal'
 import { WantlistView } from './components/WantlistView'
+import { BottomNav, Sidebar, type ViewTab } from './components/shell/AppNav'
+import { BulkUndoBar } from './components/shell/BulkUndoBar'
 import { albumKey, discogsStatusLabel, groupByAlbum, groupSummary, locationsText, versionLabel } from './versions'
 import { getLocale, isLocale, setLocale, t, tp, useI18n } from './i18n'
 import { DiscogsDataNotice } from './components/DiscogsAttribution'
 import { WriteStatePill } from './components/DiscogsValues'
 import { useOutboxItems, type WriteState } from './outbox'
 
-type ViewTab = 'collection' | 'wantlist' | 'portfolio' | 'settings' | 'admin'
 
 export function App() {
   return <AuthenticatedApp />
@@ -680,69 +676,16 @@ function AuthenticatedApp() {
       )}
 
       {/* Desktop Sidebar */}
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-icon">
-            <Disc3 size={20} />
-          </div>
-          {t('app.name')}
-        </div>
-
-        <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setAddModalTab('scan')}>
-          <ScanBarcode size={18} /> {t('nav.scanAdd')}
-        </button>
-
-        <button
-          className={`nav-item ${activeTab === 'collection' ? 'active' : ''}`}
-          onClick={() => setActiveTab('collection')}
-        >
-          <Library size={18} /> {t('nav.collection')}
-        </button>
-        <button
-          className={`nav-item ${activeTab === 'wantlist' ? 'active' : ''}`}
-          onClick={() => setActiveTab('wantlist')}
-        >
-          <Heart size={18} /> {t('nav.wantlist')}
-          {wantlistItems.length > 0 && (
-            <span style={{ marginLeft: 'auto', fontSize: '0.74rem', opacity: 0.78 }}>{wantlistItems.length}</span>
-          )}
-        </button>
-        <button
-          className={`nav-item ${activeTab === 'portfolio' ? 'active' : ''}`}
-          onClick={() => setActiveTab('portfolio')}
-        >
-          <TrendingUp size={18} /> {t('nav.stats')}
-        </button>
-        {(allItems.length > 0 || items.length > 0) && (
-          <button
-            className="nav-item"
-            onClick={() => setCoverWallOpen(true)}
-          >
-            <LayoutGrid size={18} /> {t('nav.coverWall')}
-          </button>
-        )}
-        <button
-          className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-          onClick={() => setActiveTab('settings')}
-        >
-          <Settings size={18} /> {t('nav.settings')}
-        </button>
-        {user.is_admin && (
-          <button
-            className={`nav-item ${activeTab === 'admin' ? 'active' : ''}`}
-            onClick={() => setActiveTab('admin')}
-          >
-            <Shield size={18} /> {t('nav.admin')}
-          </button>
-        )}
-
-        <div className="sidebar-footer">
-          <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{user.username}</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-            {stats ? `${tp('collection.items', stats.total_items)} · ${formatMoney(stats.total_estimated_value, stats.currency)}` : user.email}
-          </div>
-        </div>
-      </aside>
+      <Sidebar
+        activeTab={activeTab}
+        onTab={setActiveTab}
+        onAdd={() => setAddModalTab('scan')}
+        wantlistCount={wantlistItems.length}
+        showCoverWall={allItems.length > 0 || items.length > 0}
+        onCoverWall={() => setCoverWallOpen(true)}
+        user={user}
+        stats={stats}
+      />
 
       {/* Main Content */}
       <main className="main-content">
@@ -2017,29 +1960,7 @@ function AuthenticatedApp() {
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="bottom-nav">
-        <button aria-label={t('nav.collection')} className={activeTab === 'collection' ? 'active' : ''} onClick={() => setActiveTab('collection')}>
-          <Library size={21} />
-          <span>{t('nav.collection')}</span>
-        </button>
-        <button aria-label={t('nav.wantlist')} className={activeTab === 'wantlist' ? 'active' : ''} onClick={() => setActiveTab('wantlist')}>
-          <Heart size={21} />
-          <span>{t('nav.wantlist')}</span>
-        </button>
-        <button className="scan-tab" aria-label={t('nav.scanAdd')} onClick={() => setAddModalTab('scan')}>
-          <div className="scan-pill">
-            <ScanBarcode size={22} />
-          </div>
-        </button>
-        <button aria-label={t('nav.stats')} className={activeTab === 'portfolio' ? 'active' : ''} onClick={() => setActiveTab('portfolio')}>
-          <TrendingUp size={21} />
-          <span>{t('nav.statsShort')}</span>
-        </button>
-        <button aria-label={t('nav.settings')} className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>
-          <Settings size={21} />
-          <span>{t('nav.settingsShort')}</span>
-        </button>
-      </nav>
+      <BottomNav activeTab={activeTab} onTab={setActiveTab} onAdd={() => setAddModalTab('scan')} />
 
       {addModalTab && (
         <AddRecordModal
@@ -2228,59 +2149,6 @@ function AuthenticatedApp() {
           notify={notify}
         />
       )}
-    </div>
-  )
-}
-
-// Leiste „Rückgängig“ nach der Mehrfachbearbeitung eigener Felder. Holt je
-// Platte den vorigen Wert zurück, aber nur, wo das Feld seitdem unverändert ist.
-function BulkUndoBar({
-  undo,
-  onDone,
-  onClose,
-}: {
-  undo: { changes: CustomUndoChange[]; n: number }
-  onDone: (msg?: string) => void
-  onClose: () => void
-}) {
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    const id = window.setTimeout(onClose, 60000)
-    return () => window.clearTimeout(id)
-  }, [undo, onClose])
-  return (
-    <div
-      role="status"
-      data-testid="bulk-undo"
-      className="toast"
-      style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: 'calc(100vw - 24px)' }}
-    >
-      <span style={{ flex: '1 1 160px' }}>{tp('bulk.customChanged', undo.n)}</span>
-      <button
-        type="button"
-        className="btn btn-secondary btn-sm"
-        style={{ minHeight: 36 }}
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true)
-          try {
-            const res = await api.undoCustomBulk(undo.changes)
-            onDone(
-              res.skipped > 0
-                ? t('bulk.undoPartial', { n: res.restored, skipped: res.skipped })
-                : tp('bulk.undone', res.restored),
-            )
-          } catch (err) {
-            setBusy(false)
-            onDone(err instanceof Error ? err.message : t('bulk.failed'))
-          }
-        }}
-      >
-        {t('cf.undo')}
-      </button>
-      <button type="button" aria-label={t('common.close')} style={{ minHeight: 36, minWidth: 36 }} onClick={onClose}>
-        <X size={16} />
-      </button>
     </div>
   )
 }
