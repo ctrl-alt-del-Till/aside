@@ -18,6 +18,7 @@ interface CaseFile {
     genres: string[]
     tracklist: string[]
     release_year?: number
+    original_year?: number
     custom_values: Record<string, string | number>
   }>
   custom_fields: Array<CustomField & { deleted?: boolean }>
