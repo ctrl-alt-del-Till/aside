@@ -100,6 +100,188 @@
       ],
       "release_year": 1995,
       "custom_values": {}
+    },
+    {
+      "id": "pf",
+      "artist": "Pink Floyd",
+      "title": "The Dark Side of the Moon",
+      "label": "Harvest",
+      "catalog_number": "SHVL 804",
+      "country": "UK",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "acdc",
+      "artist": "AC/DC",
+      "title": "Back in Black",
+      "label": "Albert",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "rem",
+      "artist": "R.E.M.",
+      "title": "Automatic for the People",
+      "label": "Warner",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "aha",
+      "artist": "a-ha",
+      "title": "Hunting High and Low",
+      "label": "Warner",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "thethe",
+      "artist": "The The",
+      "title": "Soul Mining",
+      "label": "Some Bizzare",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "muel",
+      "artist": "Müller Chor",
+      "title": "Lieder",
+      "label": "Eigenverlag",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "royk",
+      "artist": "Røyksopp",
+      "title": "Melody A.M.",
+      "label": "Wall of Sound",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "tool",
+      "artist": "Tool",
+      "title": "Ænima",
+      "label": "Zoo",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "aage",
+      "artist": "Åge Aleksandersen",
+      "title": "Levva Livet",
+      "label": "Norsk",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "lona",
+      "artist": "Łona",
+      "title": "Nic dziwnego",
+      "label": "Asfalt",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "dorde",
+      "artist": "Đorđe Balašević",
+      "title": "Rani mraz",
+      "label": "PGP",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "sigur",
+      "artist": "Sigur Rós",
+      "title": "Ágætis byrjun",
+      "label": "Smekkleysa",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "simon",
+      "artist": "Simon & Garfunkel",
+      "title": "Bookends",
+      "label": "Columbia",
+      "catalog_number": "",
+      "country": "",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
+    },
+    {
+      "id": "pf2",
+      "artist": "Pink Floyd",
+      "title": "Animals",
+      "label": "Harvest",
+      "catalog_number": "SHVL8045",
+      "country": "UK",
+      "notes": "",
+      "shelf_location": "",
+      "genres": [],
+      "tracklist": [],
+      "custom_values": {}
     }
   ],
   "cases": [
@@ -110,7 +292,7 @@
         "a155",
         "a56"
       ],
-      "why": "Wörter in beliebigen Feldern, alle müssen vorkommen. Wörter sind Teilstrings: „Album 155“/„Band 155“ enthält „55“, und „Album 56“ von „Band 55“ enthält alle Wörter. Wortgrenzen, Gewichtung und Tippfehler folgen in Phase 5."
+      "why": "Wörter in beliebigen Feldern, alle müssen vorkommen. Wörter sind Teilstrings: „Album 155“/„Band 155“ enthält „55“, und „Album 56“ von „Band 55“ enthält alle Wörter."
     },
     {
       "q": "Album 55 Band 55",
@@ -119,7 +301,7 @@
         "a155",
         "a56"
       ],
-      "why": "Reihenfolge egal. Wörter sind Teilstrings: „Album 155“/„Band 155“ enthält „55“, und „Album 56“ von „Band 55“ enthält alle Wörter. Wortgrenzen, Gewichtung und Tippfehler folgen in Phase 5."
+      "why": "Reihenfolge egal. Wörter sind Teilstrings: „Album 155“/„Band 155“ enthält „55“, und „Album 56“ von „Band 55“ enthält alle Wörter."
     },
     {
       "q": "55 band",
@@ -222,7 +404,21 @@
         "a155",
         "a56",
         "beat",
-        "aerz"
+        "aerz",
+        "pf",
+        "acdc",
+        "rem",
+        "aha",
+        "thethe",
+        "muel",
+        "royk",
+        "tool",
+        "aage",
+        "lona",
+        "dorde",
+        "sigur",
+        "simon",
+        "pf2"
       ],
       "why": "leere Suche findet alles"
     },
@@ -275,9 +471,475 @@
       "q": "55555555",
       "expect": [],
       "why": "die ID einer Option wird nicht gefunden"
+    },
+    {
+      "q": "acdc",
+      "expect": [
+        "acdc"
+      ],
+      "why": "zusammengeschrieben: AC/DC"
+    },
+    {
+      "q": "AC/DC",
+      "expect": [
+        "acdc"
+      ],
+      "why": "mit Schrägstrich"
+    },
+    {
+      "q": "ac dc",
+      "expect": [
+        "acdc"
+      ],
+      "why": "getrennt"
+    },
+    {
+      "q": "rem",
+      "expect": [
+        "rem"
+      ],
+      "why": "zusammengeschrieben: R.E.M."
+    },
+    {
+      "q": "r.e.m.",
+      "expect": [
+        "rem"
+      ],
+      "why": "mit Punkten"
+    },
+    {
+      "q": "aha",
+      "expect": [
+        "aha"
+      ],
+      "why": "zusammengeschrieben: a-ha"
+    },
+    {
+      "q": "bandalbum",
+      "expect": [],
+      "why": "keine Zufallstreffer über Feldgrenzen (Künstler „Band 55“, Titel „Album 55“)"
+    },
+    {
+      "q": "moonharvest",
+      "expect": [],
+      "why": "keine Zufallstreffer über Wort- und Feldgrenzen"
+    },
+    {
+      "q": "the the",
+      "expect": [
+        "beat",
+        "pf",
+        "rem",
+        "thethe"
+      ],
+      "why": "nur „the“: wird nicht ignoriert, „The The“ ist findbar"
+    },
+    {
+      "q": "the the soul",
+      "expect": [
+        "thethe"
+      ],
+      "why": "„the“ ignoriert, weil noch ein Wort bleibt"
+    },
+    {
+      "q": "the beatles",
+      "expect": [
+        "beat"
+      ],
+      "why": "„the“ ignoriert"
+    },
+    {
+      "q": "Die Ärzte",
+      "expect": [
+        "aerz"
+      ],
+      "why": "„die“ ignoriert"
+    },
+    {
+      "q": "die",
+      "expect": [
+        "aerz"
+      ],
+      "why": "nur „die“: wird gesucht"
+    },
+    {
+      "q": "müller",
+      "expect": [
+        "muel"
+      ],
+      "why": "Umlaut"
+    },
+    {
+      "q": "mueller",
+      "expect": [
+        "muel"
+      ],
+      "why": "Umlaut als ue gilt als genau"
+    },
+    {
+      "q": "muller",
+      "expect": [
+        "muel"
+      ],
+      "why": "Umlaut ohne Punkte gilt als genau"
+    },
+    {
+      "q": "aerzte",
+      "expect": [
+        "aerz"
+      ],
+      "why": "Umlaut als ae"
+    },
+    {
+      "q": "arzte",
+      "expect": [
+        "aerz"
+      ],
+      "why": "Umlaut ohne Punkte"
+    },
+    {
+      "q": "røyksopp",
+      "expect": [
+        "royk"
+      ],
+      "why": "ø"
+    },
+    {
+      "q": "royksopp",
+      "expect": [
+        "royk"
+      ],
+      "why": "ø als o"
+    },
+    {
+      "q": "roeyksopp",
+      "expect": [
+        "royk"
+      ],
+      "why": "ø als oe"
+    },
+    {
+      "q": "aenima",
+      "expect": [
+        "tool"
+      ],
+      "why": "æ als ae"
+    },
+    {
+      "q": "ænima",
+      "expect": [
+        "tool"
+      ],
+      "why": "æ"
+    },
+    {
+      "q": "age aleksandersen",
+      "expect": [
+        "aage"
+      ],
+      "why": "å als a"
+    },
+    {
+      "q": "aage",
+      "expect": [
+        "aage"
+      ],
+      "why": "å als aa"
+    },
+    {
+      "q": "lona",
+      "expect": [
+        "lona"
+      ],
+      "why": "ł"
+    },
+    {
+      "q": "dorde balasevic",
+      "expect": [
+        "dorde"
+      ],
+      "why": "đ und Akzente"
+    },
+    {
+      "q": "sigur ros",
+      "expect": [
+        "sigur"
+      ],
+      "why": "Akzent"
+    },
+    {
+      "q": "agaetis",
+      "expect": [
+        "sigur"
+      ],
+      "why": "á und æ"
+    },
+    {
+      "q": "simon and garfunkel",
+      "expect": [
+        "simon"
+      ],
+      "why": "„and“ = „&“"
+    },
+    {
+      "q": "simon & garfunkel",
+      "expect": [
+        "simon"
+      ],
+      "why": "„&“"
+    },
+    {
+      "q": "simon + garfunkel",
+      "expect": [
+        "simon"
+      ],
+      "why": "„+“ = „&“"
+    },
+    {
+      "q": "simon und garfunkel",
+      "expect": [
+        "simon"
+      ],
+      "why": "„und“ = „&“"
+    },
+    {
+      "q": "&",
+      "expect": [
+        "simon",
+        "aha",
+        "a55",
+        "a155",
+        "a56",
+        "aage"
+      ],
+      "why": "„&“ allein ist „and“: ganze Wörter („&“, „and“) vor Teilstring („Band“)",
+      "groups": [
+        [
+          "simon",
+          "aha"
+        ],
+        [
+          "a55",
+          "a155",
+          "a56",
+          "aage"
+        ]
+      ]
+    },
+    {
+      "q": "shvl804",
+      "expect": [
+        "pf",
+        "pf2"
+      ],
+      "why": "Katalognummer ohne Leerzeichen: genau diese vor „SHVL8045“",
+      "groups": [
+        [
+          "pf"
+        ],
+        [
+          "pf2"
+        ]
+      ]
+    },
+    {
+      "q": "SHVL 804",
+      "expect": [
+        "pf",
+        "pf2"
+      ],
+      "why": "Katalognummer mit Leerzeichen: genau diese vor „SHVL8045“",
+      "groups": [
+        [
+          "pf"
+        ],
+        [
+          "pf2"
+        ]
+      ]
+    },
+    {
+      "q": "shvl-804",
+      "expect": [
+        "pf",
+        "pf2"
+      ],
+      "why": "Katalognummer mit Bindestrich: genau diese vor „SHVL8045“",
+      "groups": [
+        [
+          "pf"
+        ],
+        [
+          "pf2"
+        ]
+      ]
+    },
+    {
+      "q": "lx57",
+      "expect": [],
+      "why": "Wörter mit Ziffern nie tolerant"
+    },
+    {
+      "q": "beatels",
+      "expect": [
+        "beat"
+      ],
+      "why": "Tippfehler, kein genauer Treffer: tolerant",
+      "mode": "fuzzy"
+    },
+    {
+      "q": "abey road",
+      "expect": [
+        "beat"
+      ],
+      "why": "Tippfehler im Titel",
+      "mode": "fuzzy"
+    },
+    {
+      "q": "beatels abbey",
+      "expect": [
+        "beat"
+      ],
+      "why": "ein Wort tolerant, eins genau",
+      "mode": "fuzzy"
+    },
+    {
+      "q": "erstpresung",
+      "expect": [],
+      "why": "tolerant nur in Künstler, Titel und Label, nicht in Notizen"
+    },
+    {
+      "q": "artist:beatels",
+      "expect": [],
+      "why": "Präfix ohne Tippfehler-Toleranz"
+    },
+    {
+      "q": "artist:mueller",
+      "expect": [
+        "muel"
+      ],
+      "why": "Präfix normalisiert"
+    },
+    {
+      "q": "artist: ac/dc",
+      "expect": [
+        "acdc"
+      ],
+      "why": "Präfix mit Satzzeichen"
+    },
+    {
+      "q": "?!",
+      "expect": [
+        "a55",
+        "a155",
+        "a56",
+        "beat",
+        "aerz",
+        "pf",
+        "acdc",
+        "rem",
+        "aha",
+        "thethe",
+        "muel",
+        "royk",
+        "tool",
+        "aage",
+        "lona",
+        "dorde",
+        "sigur",
+        "simon",
+        "pf2"
+      ],
+      "why": "nur Satzzeichen: wie leere Suche"
+    },
+    {
+      "q": "&&&",
+      "expect": [
+        "a55",
+        "a155",
+        "a56",
+        "beat",
+        "aerz",
+        "pf",
+        "acdc",
+        "rem",
+        "aha",
+        "thethe",
+        "muel",
+        "royk",
+        "tool",
+        "aage",
+        "lona",
+        "dorde",
+        "sigur",
+        "simon",
+        "pf2"
+      ],
+      "why": "nur Satzzeichen: wie leere Suche"
+    },
+    {
+      "q": "band 55",
+      "expect": [
+        "a55",
+        "a56",
+        "a155"
+      ],
+      "why": "ganze Wörter vor Teilstring",
+      "mode": "exact",
+      "groups": [
+        [
+          "a55",
+          "a56"
+        ],
+        [
+          "a155"
+        ]
+      ]
+    },
+    {
+      "q": "band band band band band band band band band band band band zzzzqq",
+      "expect": [
+        "a55",
+        "a155",
+        "a56"
+      ],
+      "why": "höchstens 12 Teile, der Rest wird ignoriert"
+    },
+    {
+      "q": "band                                                                                                                                                                                                        zzzzqq",
+      "expect": [
+        "a55",
+        "a155",
+        "a56"
+      ],
+      "why": "höchstens 200 Zeichen, der Rest wird ignoriert"
+    },
+    {
+      "q": "und",
+      "expect": [
+        "simon",
+        "aha",
+        "a55",
+        "a155",
+        "a56",
+        "aage"
+      ],
+      "why": "„und“ = „and“ = „&“",
+      "groups": [
+        [
+          "simon",
+          "aha"
+        ],
+        [
+          "a55",
+          "a155",
+          "a56",
+          "aage"
+        ]
+      ]
     }
   ],
-  "rules": "Teile mit ';' trennen. Beginnt ein Teil mit Präfix und folgt ein Leerzeichen ('artist: The Beatles'), gilt der ganze Teil für das Feld. Sonst wird der Teil in Wörter zerlegt; jedes Wort muss irgendwo vorkommen (Teilstring, Groß-/Kleinschreibung egal); ein Wort mit Präfix ohne Leerzeichen ('year:1977') gilt nur für dieses Feld.",
+  "rules": "Siehe frontend/src/search.ts und backend/search.go. Teile mit ';' trennen; Präfix mit Leerzeichen danach gilt für den ganzen Teil. Stufen: 1 ganzes Wort, 2 Wortanfang, 3 Teilstring, 4 tolerant (nur ohne genauen Treffer in der ganzen Sammlung, nur Künstler, Titel, Label, nie für Wörter mit Ziffern). 'expect' ist die Treffermenge, 'mode' (Standard exact) die Art, 'groups' die Reihenfolge der Stufen.",
   "custom_fields": [
     {
       "id": "11111111-1111-4111-8111-111111111111",

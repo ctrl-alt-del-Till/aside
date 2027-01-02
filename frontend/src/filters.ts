@@ -1,5 +1,6 @@
 import { type CollectionItem, type CustomField } from './types'
-import { editionText, effectiveCountry } from './versions'
+import { effectiveCountry } from './versions'
+import { matchesExact, setSearchCustomFields } from './search'
 import { monthsBeforeISO, todayISO } from './customDates'
 
 // Filter auf ein eigenes Feld. name ist der Feldname beim Anlegen des Filters:
@@ -33,6 +34,7 @@ let filterFieldsLoaded = false
 export function setFilterCustomFields(fields: CustomField[]) {
   filterFields = fields
   filterFieldsLoaded = true
+  setSearchCustomFields(fields)
 }
 
 export interface VaultFilter {
@@ -96,131 +98,10 @@ export function itemEffectiveYear(it: CollectionItem): number | undefined {
   return it.original_year && it.original_year > 1940 ? it.original_year : it.release_year
 }
 
-const SEARCH_PREFIXES: Array<[string, string]> = [
-  ['artist:', 'artist'],
-  ['label:', 'label'],
-  ['title:', 'title'],
-  ['catno:', 'cat'],
-  ['cat:', 'cat'],
-  ['year:', 'year'],
-  ['country:', 'country'],
-]
-
-function matchPrefix(p: string): { field: string; value: string } | null {
-  const lower = p.toLowerCase()
-  for (const [prefix, field] of SEARCH_PREFIXES) {
-    if (lower.startsWith(prefix)) return { field, value: p.slice(prefix.length).trim() }
-  }
-  return null
-}
-
-// Zerlegt die Suche wie parseCompoundQuery im Server (backend/collection.go):
-// Teile mit „;“; ein Teil mit Präfix gilt als Ganzes; freier Text wird in
-// Wörter zerlegt, jedes Wort muss vorkommen, Reihenfolge und Feld egal.
-// Gemeinsame Testfälle: testdata/search_cases.json.
-export function parseSearchQuery(rawQ: string): Array<{ field: string; value: string }> {
-  const out: Array<{ field: string; value: string }> = []
-  for (const raw of rawQ.split(';')) {
-    const p = raw.trim()
-    if (!p) continue
-    // Präfix mit Leerzeichen danach: ganzer Teil („artist: The Beatles“)
-    const pre = matchPrefix(p)
-    if (pre && /^[^:]*:\s/.test(p)) {
-      if (pre.value) out.push(pre)
-      continue
-    }
-    for (const word of p.split(/\s+/).filter(Boolean)) {
-      const wp = matchPrefix(word)
-      if (wp) {
-        if (wp.value) out.push(wp)
-        continue
-      }
-      out.push({ field: '', value: word })
-    }
-  }
-  return out
-}
-
-// Text und Optionsnamen aktiver eigener Felder (wie customSearchSQL im Server).
-function customSearchTexts(it: CollectionItem): string[] {
-  const vals = it.custom_values
-  if (!vals) return []
-  const out: string[] = []
-  for (const f of filterFields) {
-    const v = vals[f.id]
-    if (f.type === 'text' && typeof v === 'string') out.push(v)
-    else if (f.type === 'select' && typeof v === 'string') {
-      const o = f.options.find((x) => x.id === v)
-      if (o) out.push(o.label)
-    }
-  }
-  return out
-}
-
-function searchHaystack(it: CollectionItem): string {
-  const d = it.discogs_details
-  return [
-    it.artist,
-    it.title,
-    it.label,
-    it.catalog_number,
-    it.matrix_runout,
-    it.barcode,
-    it.format_details,
-    it.signed_by,
-    it.shelf_location,
-    it.notes,
-    ...(it.folders || []),
-    ...(it.genres || []),
-    ...(it.styles || []),
-    ...(it.tracklist || []).map((t) => t.title),
-    it.search_extra,
-    it.country,
-    effectiveCountry(it),
-    editionText(it),
-    ...(d?.tracklist || []).map((t) => t.title),
-    ...(d?.formats || []).flatMap((f) => [f.name, ...(f.descriptions || [])]),
-    ...(d?.labels || []).flatMap((l) => [l.name, l.catno]),
-    ...(d?.identifiers || []).flatMap((i) => [i.value, i.value.replace(/[^0-9]/g, '')]),
-    ...customSearchTexts(it),
-  ]
-    .filter(Boolean)
-    .join('\n')
-    .toLowerCase()
-}
-
+// Freie Suche und Präfixe: search.ts. Hier nur genaue Treffer (nie tolerant),
+// damit Smart-Playlists, Filter und Mehrfachbearbeitung nichts Ähnliches erfassen.
 export function matchesTextQuery(it: CollectionItem, rawQ: string): boolean {
-  const terms = parseSearchQuery(rawQ)
-  if (terms.length === 0) return true
-  let hay: string | null = null
-  for (const { field, value } of terms) {
-    const v = value.toLowerCase()
-    switch (field) {
-      case 'artist':
-        if (!(it.artist || '').toLowerCase().includes(v)) return false
-        break
-      case 'label':
-        if (!(it.label || '').toLowerCase().includes(v)) return false
-        break
-      case 'title':
-        if (!(it.title || '').toLowerCase().includes(v)) return false
-        break
-      case 'cat':
-        if (!(it.catalog_number || '').toLowerCase().includes(v)) return false
-        break
-      case 'year': {
-        if (String(it.release_year || '') !== v) return false
-        break
-      }
-      case 'country':
-        if (!effectiveCountry(it).toLowerCase().includes(v)) return false
-        break
-      default:
-        if (hay === null) hay = searchHaystack(it)
-        if (!hay.includes(v)) return false
-    }
-  }
-  return true
+  return matchesExact(it, rawQ)
 }
 
 export function matchesVinylFormat(it: CollectionItem, fmt: string): boolean {
