@@ -1362,6 +1362,21 @@ a {
   overflow-wrap: anywhere;
 }
 
+.search-load-failed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.search-load-failed .pill {
+  padding: 3px 10px;
+  font-size: 0.78rem;
+}
+
 .pill:disabled {
   opacity: 0.5;
   cursor: not-allowed;

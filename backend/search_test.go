@@ -238,4 +238,14 @@ func TestSearchCacheSeesChanges(t *testing.T) {
 	if got, _ := f.get(t, "q=geschenk"); strings.Join(got, ",") != "Eins" {
 		t.Errorf("neuer Optionsname: %v", got)
 	}
+	// Originaljahr gehört zur Prüfsumme
+	if got, _ := f.get(t, "q=eins+1973"); len(got) != 0 {
+		t.Fatalf("vor dem Originaljahr: %v", got)
+	}
+	if _, err := db.Exec(ctx, `UPDATE collection_items SET original_year = 1973 WHERE user_id = $1 AND title = 'Eins'`, f.uid); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.get(t, "q=eins+1973"); strings.Join(got, ",") != "Eins" {
+		t.Errorf("neues Originaljahr: %v", got)
+	}
 }

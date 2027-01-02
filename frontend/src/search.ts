@@ -6,7 +6,9 @@ import type { CollectionItem, CustomField } from './types'
 // Normalisierung: Kleinschreibung, Akzente entfernt, Satzzeichen trennen Wörter.
 // Umlaute in zwei Formen („ü“ als „ue“ und als „u“), beide gelten als genau.
 // „&“, „+“, „und“ und „and“ sind dasselbe Wort. Was ohne Leerzeichen
-// zusammensteht („AC/DC“, „R.E.M.“, „a-ha“), gibt es zusätzlich zusammengeschrieben.
+// zusammensteht („AC/DC“, „R.E.M.“, „a-ha“), gibt es zusätzlich zusammengeschrieben,
+// auch für die Präfixe artist:, title: und label: (nie über Wortgrenzen).
+// Erscheinungs- und Originaljahr zählen in der freien Suche nur als ganzes Wort.
 //
 // Stufen je Suchwort: 1 ganzes Wort, 2 Wortanfang, 3 Teilstring, 4 tolerant.
 // Ein Exemplar bekommt die schlechteste Stufe seiner Wörter. Tolerant (ein
@@ -54,20 +56,24 @@ function chunks(s: string): string[] {
 interface FieldForms {
   joined: string[] // je Form: Wörter mit Leerzeichen
   compact: string[] // je Form: Wörter ohne Leerzeichen
+  glued: string[] // je Form: was ohne Leerzeichen zusammensteht, zusammengeschrieben („ac/dc live“ → „acdc live“)
 }
 
 function fieldForms(s: string): FieldForms {
   const joined: string[] = []
   const compact: string[] = []
+  const glued: string[] = []
   for (const table of [FORM_A, FORM_B]) {
-    const words = chunks(s).flatMap((c) => chunkWords(c, table))
+    const parts = chunks(s).map((c) => chunkWords(c, table)).filter((w) => w.length > 0)
+    const words = parts.flat()
     const j = words.join(' ')
     if (!joined.includes(j)) {
       joined.push(j)
       compact.push(words.join(''))
+      glued.push(parts.map((w) => w.join('')).join(' '))
     }
   }
-  return { joined, compact }
+  return { joined, compact, glued }
 }
 
 export interface SearchIndex {
@@ -81,6 +87,7 @@ export interface SearchIndex {
   cat: FieldForms
   countries: FieldForms[]
   year: number | undefined
+  years: string[] // Erscheinungs- und Originaljahr, nur als ganzes Wort
 }
 
 function addField(s: string, tokens: Set<string>, compacts: Set<string>) {
@@ -173,6 +180,7 @@ export function buildSearchIndex(it: CollectionItem, fields: CustomField[]): Sea
     cat: fieldForms(it.catalog_number || ''),
     countries: [it.country, d?.country].filter((x): x is string => Boolean(x)).map(fieldForms),
     year: it.release_year,
+    years: [it.release_year, it.original_year].filter((y): y is number => typeof y === 'number' && y > 0).map(String),
   }
 }
 
@@ -206,6 +214,7 @@ interface PrefixTerm {
   value: string
   joined: string[]
   compact: string[]
+  glued: string[]
   digit: boolean
 }
 
@@ -253,7 +262,14 @@ export function parseSearch(rawQ: string): ParsedSearch {
     }
     const ff = fieldForms(term.value)
     if (term.field !== 'year' && ff.joined.every((j) => j === '')) continue
-    prefixes.push({ field: term.field, value: term.value, joined: ff.joined, compact: ff.compact, digit: DIGIT.test(ff.compact[0] || '') })
+    prefixes.push({
+      field: term.field,
+      value: term.value,
+      joined: ff.joined,
+      compact: ff.compact,
+      glued: ff.glued,
+      digit: DIGIT.test(ff.compact[0] || ''),
+    })
   }
   // „the“/„die“ nur ignorieren, wenn noch ein anderes Wort bleibt („The The“).
   const isArticle = (w: SearchWord) => w.forms[0] === 'the' || w.forms[0] === 'die'
@@ -263,10 +279,12 @@ export function parseSearch(rawQ: string): ParsedSearch {
 
 // ---- Vergleich ----
 
-function fieldMatches(f: FieldForms, p: PrefixTerm): boolean {
+// glued: zusammengeschriebene Form vergleichen (nur artist, title, label).
+function fieldMatches(f: FieldForms, p: PrefixTerm, glued = false): boolean {
   for (let i = 0; i < f.joined.length; i++) {
     for (let k = 0; k < p.joined.length; k++) {
       if (f.joined[i].includes(p.joined[k])) return true
+      if (glued && f.glued[i].includes(p.glued[k])) return true
       if (p.digit && f.compact[i].includes(p.compact[k])) return true
     }
   }
@@ -276,11 +294,11 @@ function fieldMatches(f: FieldForms, p: PrefixTerm): boolean {
 function prefixOk(idx: SearchIndex, p: PrefixTerm): boolean {
   switch (p.field) {
     case 'artist':
-      return fieldMatches(idx.artist, p)
+      return fieldMatches(idx.artist, p, true)
     case 'title':
-      return fieldMatches(idx.title, p)
+      return fieldMatches(idx.title, p, true)
     case 'label':
-      return fieldMatches(idx.label, p)
+      return fieldMatches(idx.label, p, true)
     case 'cat':
       return fieldMatches(idx.cat, p)
     case 'country':
@@ -299,6 +317,7 @@ function wordStage(idx: SearchIndex, w: SearchWord): number {
   for (const f of w.forms) {
     if (idx.tokens.has(f)) return 1
     if (w.digit && idx.compacts.includes(f)) return 1
+    if (idx.years.includes(f)) return 1
   }
   for (const f of w.forms) {
     for (const t of idx.tokenList) {

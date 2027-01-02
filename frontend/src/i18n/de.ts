@@ -1609,6 +1609,8 @@ export const de = {
   // Suche (Phase 5a)
   'search.fuzzyHint': "Keine genauen Treffer, ähnliche Ergebnisse. Mehrfach bearbeiten und automatische Playlist sind dafür gesperrt.",
   'search.fuzzyLocked': "Gesperrt: Die Liste zeigt ähnliche, keine genauen Treffer.",
+  'search.staleLocked': "Gesperrt: Die Liste passt noch nicht zur aktuellen Suche.",
+  'search.loadFailed': "Suche nicht aktualisiert, Server nicht erreichbar",
   // @@ENDE
 }
 

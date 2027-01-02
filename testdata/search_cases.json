@@ -112,12 +112,14 @@
       "shelf_location": "",
       "genres": [],
       "tracklist": [],
-      "custom_values": {}
+      "custom_values": {},
+      "release_year": 1979,
+      "original_year": 1973
     },
     {
       "id": "acdc",
       "artist": "AC/DC",
-      "title": "Back in Black",
+      "title": "Back in Black Live",
       "label": "Albert",
       "catalog_number": "",
       "country": "",
@@ -937,6 +939,110 @@
           "aage"
         ]
       ]
+    },
+    {
+      "q": "artist:acdc",
+      "expect": [
+        "acdc"
+      ],
+      "why": "Präfix: zusammengeschrieben wie in der freien Suche (AC/DC)"
+    },
+    {
+      "q": "artist:rem",
+      "expect": [
+        "rem"
+      ],
+      "why": "Präfix: zusammengeschrieben (R.E.M.)"
+    },
+    {
+      "q": "artist:aha",
+      "expect": [
+        "aha"
+      ],
+      "why": "Präfix: zusammengeschrieben (a-ha)"
+    },
+    {
+      "q": "artist: acdc",
+      "expect": [
+        "acdc"
+      ],
+      "why": "Präfix mit Leerzeichen, zusammengeschrieben"
+    },
+    {
+      "q": "artist:cdc",
+      "expect": [
+        "acdc"
+      ],
+      "why": "Präfix: Teilstring der zusammengeschriebenen Form"
+    },
+    {
+      "q": "title:backin",
+      "expect": [],
+      "why": "Präfix: nie über Wortgrenzen zusammenschreiben"
+    },
+    {
+      "q": "title: blacklive",
+      "expect": [],
+      "why": "Präfix: nie über Wortgrenzen zusammenschreiben (Teil mit Leerzeichen)"
+    },
+    {
+      "q": "label:wallof",
+      "expect": [],
+      "why": "Präfix: nie über Wortgrenzen zusammenschreiben (Label)"
+    },
+    {
+      "q": "artist:acdx",
+      "expect": [],
+      "why": "Präfix zusammengeschrieben ohne Tippfehler-Toleranz"
+    },
+    {
+      "q": "title:automaticforthe",
+      "expect": [],
+      "why": "Präfix Titel: keine Treffer über Wortgrenzen"
+    },
+    {
+      "q": "pink floyd 1973",
+      "expect": [
+        "pf"
+      ],
+      "why": "Originaljahr als ganzes Wort"
+    },
+    {
+      "q": "pink floyd 1979",
+      "expect": [
+        "pf"
+      ],
+      "why": "Erscheinungsjahr als ganzes Wort"
+    },
+    {
+      "q": "floyd 197",
+      "expect": [],
+      "why": "Jahr nur als ganzes Wort, kein Teiltreffer"
+    },
+    {
+      "q": "floyd 973",
+      "expect": [],
+      "why": "Jahr: kein Teilstring"
+    },
+    {
+      "q": "year:1973",
+      "expect": [],
+      "why": "year: wie bisher nur das Erscheinungsjahr"
+    },
+    {
+      "q": "year:1979",
+      "expect": [
+        "a56",
+        "pf"
+      ],
+      "why": "year: Erscheinungsjahr"
+    },
+    {
+      "q": "1977",
+      "expect": [
+        "a55"
+      ],
+      "why": "Jahr allein in der freien Suche"
     }
   ],
   "rules": "Siehe frontend/src/search.ts und backend/search.go. Teile mit ';' trennen; Präfix mit Leerzeichen danach gilt für den ganzen Teil. Stufen: 1 ganzes Wort, 2 Wortanfang, 3 Teilstring, 4 tolerant (nur ohne genauen Treffer in der ganzen Sammlung, nur Künstler, Titel, Label, nie für Wörter mit Ziffern). 'expect' ist die Treffermenge, 'mode' (Standard exact) die Art, 'groups' die Reihenfolge der Stufen.",

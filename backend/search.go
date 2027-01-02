@@ -17,7 +17,9 @@ import (
 // Normalisierung: Kleinschreibung, Akzente entfernt, Satzzeichen trennen Wörter.
 // Umlaute in zwei Formen („ü“ als „ue“ und als „u“), beide gelten als genau.
 // „&“, „+“, „und“ und „and“ sind dasselbe Wort. Was ohne Leerzeichen
-// zusammensteht („AC/DC“, „R.E.M.“, „a-ha“), gibt es zusätzlich zusammengeschrieben.
+// zusammensteht („AC/DC“, „R.E.M.“, „a-ha“), gibt es zusätzlich zusammengeschrieben,
+// auch für die Präfixe artist:, title: und label: (nie über Wortgrenzen).
+// Erscheinungs- und Originaljahr zählen in der freien Suche nur als ganzes Wort.
 //
 // Stufen je Suchwort: 1 ganzes Wort, 2 Wortanfang, 3 Teilstring, 4 tolerant.
 // Ein Exemplar bekommt die schlechteste Stufe seiner Wörter. Tolerant (ein
@@ -104,21 +106,27 @@ func chunkWords(chunk string, table map[rune]string) []string {
 }
 
 type fieldForms struct {
-	joined  []string
-	compact []string
+	joined  []string // je Form: Wörter mit Leerzeichen
+	compact []string // je Form: Wörter ohne Leerzeichen
+	glued   []string // je Form: was ohne Leerzeichen zusammensteht, zusammengeschrieben („ac/dc live“ → „acdc live“)
 }
 
 func makeFieldForms(s string) fieldForms {
 	var f fieldForms
 	for _, table := range searchForms {
-		var words []string
+		var words, glued []string
 		for _, c := range searchChunks(s) {
-			words = append(words, chunkWords(c, table)...)
+			cw := chunkWords(c, table)
+			if len(cw) > 0 {
+				words = append(words, cw...)
+				glued = append(glued, strings.Join(cw, ""))
+			}
 		}
 		j := strings.Join(words, " ")
 		if !containsStr(f.joined, j) {
 			f.joined = append(f.joined, j)
 			f.compact = append(f.compact, strings.Join(words, ""))
+			f.glued = append(f.glued, strings.Join(glued, " "))
 		}
 	}
 	return f
@@ -144,6 +152,7 @@ type searchIndex struct {
 	cat         fieldForms
 	countries   []fieldForms
 	year        *int
+	years       []string // Erscheinungs- und Originaljahr, nur als ganzes Wort
 }
 
 type strSet struct {
@@ -268,6 +277,11 @@ func buildSearchIndex(it *CollectionItem, defs []*customField) *searchIndex {
 		artist: makeFieldForms(it.Artist), title: makeFieldForms(it.Title), label: makeFieldForms(it.Label),
 		cat: makeFieldForms(it.CatalogNumber), year: it.ReleaseYear,
 	}
+	for _, y := range []*int{it.ReleaseYear, it.OriginalYear} {
+		if y != nil && *y > 0 {
+			idx.years = append(idx.years, strconv.Itoa(*y))
+		}
+	}
 	if it.Country != "" {
 		idx.countries = append(idx.countries, makeFieldForms(it.Country))
 	}
@@ -288,6 +302,7 @@ type prefixTerm struct {
 	field, value string
 	joined       []string
 	compact      []string
+	glued        []string
 	digit        bool
 }
 
@@ -372,7 +387,7 @@ func parseSearch(rawQ string) parsedSearch {
 		if len(ff.compact) > 0 {
 			c0 = ff.compact[0]
 		}
-		out.prefixes = append(out.prefixes, prefixTerm{field: term.Field, value: term.Value, joined: ff.joined, compact: ff.compact, digit: hasASCIIDigit(c0)})
+		out.prefixes = append(out.prefixes, prefixTerm{field: term.Field, value: term.Value, joined: ff.joined, compact: ff.compact, glued: ff.glued, digit: hasASCIIDigit(c0)})
 	}
 	// „the“/„die“ nur ignorieren, wenn noch ein anderes Wort bleibt („The The“).
 	isArticle := func(w searchWord) bool { return w.forms[0] == "the" || w.forms[0] == "die" }
@@ -393,10 +408,14 @@ func parseSearch(rawQ string) parsedSearch {
 
 // ---- Vergleich ----
 
-func (f fieldForms) matches(p prefixTerm) bool {
+// matches; glued: zusammengeschriebene Form vergleichen (nur artist, title, label).
+func (f fieldForms) matches(p prefixTerm, glued bool) bool {
 	for i := range f.joined {
 		for k := range p.joined {
 			if strings.Contains(f.joined[i], p.joined[k]) {
+				return true
+			}
+			if glued && strings.Contains(f.glued[i], p.glued[k]) {
 				return true
 			}
 			if p.digit && strings.Contains(f.compact[i], p.compact[k]) {
@@ -422,16 +441,16 @@ func onlyDigits(s string) bool {
 func (idx *searchIndex) prefixOK(p prefixTerm) bool {
 	switch p.field {
 	case "artist":
-		return idx.artist.matches(p)
+		return idx.artist.matches(p, true)
 	case "title":
-		return idx.title.matches(p)
+		return idx.title.matches(p, true)
 	case "label":
-		return idx.label.matches(p)
+		return idx.label.matches(p, true)
 	case "cat":
-		return idx.cat.matches(p)
+		return idx.cat.matches(p, false)
 	case "country":
 		for _, c := range idx.countries {
-			if c.matches(p) {
+			if c.matches(p, false) {
 				return true
 			}
 		}
@@ -452,6 +471,9 @@ func (idx *searchIndex) wordStage(w searchWord) int {
 			return 1
 		}
 		if w.digit && containsStr(idx.compacts, f) {
+			return 1
+		}
+		if containsStr(idx.years, f) {
 			return 1
 		}
 	}

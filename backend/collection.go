@@ -437,7 +437,7 @@ func (a *App) rankSearch(ctx context.Context, uid string, ps parsedSearch) (stri
 			COALESCE(ci.catalog_number,''), COALESCE(ci.matrix_runout,''), COALESCE(ci.barcode,''), COALESCE(ci.format_details,''),
 			COALESCE(ci.signed_by,''), COALESCE(ci.shelf_location,''), COALESCE(ci.notes,''), COALESCE(ci.folders::text,''),
 			COALESCE(ci.genres::text,''), COALESCE(ci.styles::text,''), COALESCE(ci.tracklist::text,''), COALESCE(ci.country,''),
-			COALESCE(ci.release_year::text,''), COALESCE(ci.custom_values::text,''), COALESCE(ci.discogs_release_id::text,''),
+			COALESCE(ci.release_year::text,''), COALESCE(ci.original_year::text,''), COALESCE(ci.custom_values::text,''), COALESCE(ci.discogs_release_id::text,''),
 			COALESCE(dr.fetched_at::text,'')))
 		FROM collection_items ci
 		LEFT JOIN discogs_releases dr ON dr.release_id = ci.discogs_release_id AND dr.fetched_at >= $2

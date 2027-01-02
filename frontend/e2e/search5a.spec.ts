@@ -76,3 +76,82 @@ test('Cover-Wand am Handy neben der Ansichtswahl', async ({ page }) => {
   await expectNoHorizontalScroll(page)
   await shot(page, 'cover-wand')
 })
+
+// Nur die Listenabfragen mit Suche abfangen (nicht die ganze Sammlung ohne Filter).
+function isSearchList(url: URL): boolean {
+  return url.pathname === '/api/collection' && url.searchParams.has('q')
+}
+
+test('Suche: abgebrochene Anfrage lässt Sperre und Hinweis stehen, Erneut versuchen', async ({ page }) => {
+  const input = page.locator('.search-box input')
+  await input.fill('albun 7')
+  await expect(page.getByTestId('search-fuzzy-hint')).toBeVisible()
+  await expect(page.getByTestId('bulk-edit')).toBeDisabled()
+
+  await page.route(isSearchList, (route) => route.abort())
+  await input.fill('albun 7x')
+  await expect(page.getByTestId('search-load-failed')).toBeVisible()
+  await expect(page.getByTestId('search-load-failed')).toContainText(tx('search.loadFailed'))
+  // Die alte Liste mit ähnlichen Treffern bleibt stehen: Hinweis und Sperre auch
+  await expect(page.getByTestId('search-fuzzy-hint')).toBeVisible()
+  await expect(page.getByTestId('bulk-edit')).toBeDisabled()
+  await expect(page.getByTestId('save-smart')).toBeDisabled()
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'suche-nicht-aktualisiert')
+
+  // Auch genaue Treffer sind gesperrt, solange die Liste nicht zur Suche gehört
+  await page.unroute(isSearchList)
+  await input.fill('album 7')
+  await expect(page.getByTestId('bulk-edit')).toBeEnabled()
+  await page.route(isSearchList, (route) => route.abort())
+  await input.fill('album 8')
+  await expect(page.getByTestId('search-load-failed')).toBeVisible()
+  await expect(page.getByTestId('search-fuzzy-hint')).toHaveCount(0)
+  await expect(page.getByTestId('bulk-edit')).toBeDisabled()
+  await expect(page.getByTestId('bulk-edit')).toHaveAttribute('title', tx('search.staleLocked'))
+  await expect(page.getByTestId('save-smart')).toBeDisabled()
+
+  // Danach erfolgreich: Hinweis und Sperre weg
+  await page.unroute(isSearchList)
+  await page.getByTestId('search-retry').click()
+  await expect(page.getByTestId('search-load-failed')).toHaveCount(0)
+  await expect(page.locator('.record-title', { hasText: /^Album 8$/ }).first()).toBeVisible()
+  await expect(page.getByTestId('bulk-edit')).toBeEnabled()
+  await expect(page.getByTestId('save-smart')).toBeEnabled()
+})
+
+test('Suche: verzögerte Anfrage sperrt ohne Flackern, danach frei', async ({ page }) => {
+  const input = page.locator('.search-box input')
+  await input.fill('albun 7')
+  await expect(page.getByTestId('search-fuzzy-hint')).toBeVisible()
+
+  let release: () => void = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  await page.route(isSearchList, async (route) => {
+    await held
+    await route.continue()
+  })
+  await input.fill('album 7')
+  // Während des Ladens: alte (ähnliche) Liste samt Hinweis, gesperrt, kein Fehlerhinweis
+  await page.waitForTimeout(600)
+  await expect(page.getByTestId('search-fuzzy-hint')).toBeVisible()
+  await expect(page.getByTestId('search-load-failed')).toHaveCount(0)
+  await expect(page.getByTestId('bulk-edit')).toBeDisabled()
+  await expect(page.getByTestId('save-smart')).toBeDisabled()
+
+  release()
+  await expect(page.getByTestId('search-fuzzy-hint')).toHaveCount(0)
+  await expect(page.getByTestId('bulk-edit')).toBeEnabled()
+  await expect(page.getByTestId('save-smart')).toBeEnabled()
+  await page.unroute(isSearchList)
+})
+
+test('Suche: abgemeldet (401) zeigt keinen Hinweis „nicht aktualisiert“', async ({ page }) => {
+  await page.route(isSearchList, (route) =>
+    route.fulfill({ status: 401, contentType: 'application/json', body: '{"code":"unauthorized"}' })
+  )
+  await page.locator('.search-box input').fill('album 9')
+  await page.waitForTimeout(800)
+  await expect(page.getByTestId('search-load-failed')).toHaveCount(0)
+  await page.unroute(isSearchList)
+})

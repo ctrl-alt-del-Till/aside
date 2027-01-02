@@ -723,6 +723,7 @@ func TestSearchSharedCases(t *testing.T) {
 			Genres                                   []string        `json:"genres"`
 			Tracklist                                []string        `json:"tracklist"`
 			ReleaseYear                              *int            `json:"release_year"`
+			OriginalYear                             *int            `json:"original_year"`
 			CustomValues                             json.RawMessage `json:"custom_values"`
 		}
 		CustomFields []struct {
@@ -761,9 +762,9 @@ func TestSearchSharedCases(t *testing.T) {
 		gj, _ := json.Marshal(it.Genres)
 		var id string
 		if err := pool.QueryRow(ctx, `
-			INSERT INTO collection_items (user_id, artist, title, label, catalog_number, country, notes, shelf_location, genres, tracklist, release_year, custom_values)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb) RETURNING id::text`,
-			uid, it.Artist, it.Title, it.Label, it.CatalogNumber, it.Country, it.Notes, it.ShelfLocation, string(gj), string(tj), it.ReleaseYear, string(it.CustomValues)).Scan(&id); err != nil {
+			INSERT INTO collection_items (user_id, artist, title, label, catalog_number, country, notes, shelf_location, genres, tracklist, release_year, original_year, custom_values)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13::jsonb) RETURNING id::text`,
+			uid, it.Artist, it.Title, it.Label, it.CatalogNumber, it.Country, it.Notes, it.ShelfLocation, string(gj), string(tj), it.ReleaseYear, it.OriginalYear, string(it.CustomValues)).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		idMap[id] = it.ID
