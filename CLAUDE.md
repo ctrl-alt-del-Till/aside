@@ -63,7 +63,7 @@ Vor dem Merge, nachdem die Tests grün sind.
 - `shelf_location` (Standort) gibt es schon, mit Filter und Mehrfachbearbeitung.
 - Der CSV-Export (`handleExportCollection`) enthält weder Standort noch Ordner. Der JSON-Export enthält beides.
 - `frontend/public/sw.js` lässt `/api/` immer am Cache vorbei. Offline gibt es daher keine Daten.
-- Die Suche (`frontend/src/filters.ts`) findet nur zusammenhängende Teilstrings.
+- Die Suche (`frontend/src/filters.ts`) findet nur zusammenhängende Teilstrings. (Erledigt in 5a: `search.ts`/`search.go`.)
 
 ## Discogs-API
 - Doku: https://www.discogs.com/developers
@@ -466,6 +466,52 @@ Umgesetzt 4b (01.01.2027):
 - Nach dem Speichern direkt weiterscannen. Zuletzt genutzten Standort vorschlagen.
 - Sammlung in IndexedDB ablegen, damit Ansicht und Suche offline funktionieren. Offline zunächst nur lesen.
 - Suche: ein Feld für alles, Wortreihenfolge egal, tolerant bei Tippfehlern und Umlauten.
+
+### Umsetzung (entschieden 02.01.2027)
+In kleinen Pull Requests, in dieser Reihenfolge: 5a Suche und Cover-Wand am Handy, 5b Scanner-Technik,
+5c Scan-Ablauf, 5d Offline. WebKit-Browsertests (Engine von Safari) für Suche, Offline und Breite.
+
+Suche (5a):
+- Gleiche Regeln in `frontend/src/search.ts` und `backend/search.go`, gemeinsame Fälle in
+  `testdata/search_cases.json` (Treffer, Art, Reihenfolge der Stufen).
+- Normalisierung: Kleinschreibung, Akzente entfernt, Satzzeichen trennen Wörter. Umlaute in zwei Formen
+  („Mueller“ und „Muller“ finden „Müller“), beide gelten als genau; ebenso ø, æ, å, ł, đ. „&“, „+“,
+  „und“ und „and“ sind dasselbe Wort. Was ohne Leerzeichen zusammensteht, gibt es zusätzlich
+  zusammengeschrieben („acdc“ = AC/DC, „rem“ = R.E.M.), nie über Wort- oder Feldgrenzen. „the“/„die“
+  nur ignorieren, wenn noch ein anderes Wort bleibt. Nur Satzzeichen wirkt wie eine leere Suche.
+- Stufen je Wort: 1 ganzes Wort, 2 Wortanfang, 3 Teilstring, 4 tolerant; je Exemplar zählt die
+  schlechteste. Sortiert nach Stufe, dann nach der gewählten Sortierung.
+- Tolerant (ein Vertipper ab 4 Zeichen, zwei ab 8) nur, wenn die ganze Sammlung (ohne die übrigen
+  Filter) keinen genauen Treffer hat, nur in Künstler, Titel und Label, mit Hinweis „Keine genauen
+  Treffer, ähnliche Ergebnisse“. Dann sind „Mehrfach bearbeiten“ und „Als automatische Playlist
+  speichern“ gesperrt. Smart-Playlists, Filter und Mehrfachbearbeitung suchen nie tolerant.
+- Wörter mit Ziffern nur genau, aber innerhalb eines Felds ohne Leerzeichen, Punkte und Bindestriche
+  („SHVL804“ = „SHVL 804“). Präfixe (`artist:` usw.) normalisiert, ohne Toleranz.
+- Server: erst über die ganze Sammlung bewerten, dann Filter, Sortierung, Limit und Offset. Höchstens
+  200 Zeichen und 12 Teile. Suchindex je Exemplar im Speicher, erkannt über eine Prüfsumme der
+  durchsuchten Spalten. Antwort mit `search_mode`.
+
+Für später:
+- 5b: UPC-E zu UPC-A erweitern, Prüfziffer kontrollieren. Große iPhone-Fotos vor der Auswertung
+  verkleinern, Ausrichtung beachten. Endet `getUserMedia` erst nach dem Schließen, den Stream sofort
+  stoppen. Die CSP-Lockerung (`'wasm-unsafe-eval'`) nur, wenn ein Test zeigt, dass sie nötig ist.
+- 5c: Keine Texterkennung, Katalognummer nur eintippen. Den zuletzt gespeicherten Code nach dem
+  Wiederöffnen nicht erneut auslösen, erst bei anderem Code oder „nochmal scannen“. Fehler und
+  Tempolimit nicht zwischenspeichern, Größe des Zwischenspeichers begrenzen, „vorhanden“ immer frisch
+  berechnen. Doppeltes Tippen auf Speichern legt nur ein Exemplar an. MusicBrainz bleibt Reserve, nur
+  bei „kein Treffer“ (nicht bei Tempolimit oder Störung), Treffer als „nicht mit Discogs verknüpft“
+  gekennzeichnet. Nach dem Speichern öffnet sich die Kamera wieder, sonst großer Knopf „Nächste
+  Platte“.
+- 5d: Vollständige Exemplare samt Notizen und eigenen Feldern speichern; die Sechs-Stunden-Regel für
+  Release-Details gilt weiter. Startseite: erst Netz, nach 3 Sekunden ohne Antwort der gespeicherte
+  Stand; Startseite und `/assets/`-Dateien immer als passender Satz, auch nach einem Update. Stand nur
+  ersetzen, wenn alles vollständig geladen ist, in einer Transaktion; ältere Antworten überschreiben
+  keine neueren. `navigator.onLine` nur als Hinweis, maßgeblich ist, ob der Server antwortet;
+  Wiederholung alle 30 s nur, solange die App sichtbar ist. 401: Anmeldeseite, keine Offline-Daten.
+  Abmelden ohne Verbindung: lokale Daten sofort löschen und sagen, dass die Sitzung am Server erst
+  beim nächsten Kontakt endet, dann beenden. Prüfen, ob der Service Worker private Fotos speichert;
+  falls ja, nicht mehr speichern und vorhandene löschen. Cover von Discogs nicht selbst speichern,
+  offline Platzhalter zeigen.
 
 ## Phase 6: Optik und Aufräumen
 - Modern und ruhig, große Cover, dunkles und helles Design. Hauptfunktionen mit dem Daumen erreichbar.
