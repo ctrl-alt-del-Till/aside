@@ -1609,5 +1609,7 @@ export const en: Record<MessageKey, string> = {
   // Suche (Phase 5a)
   'search.fuzzyHint': "No exact matches, showing similar results. Bulk edit and smart playlists are not available for them.",
   'search.fuzzyLocked': "Not available: the list shows similar results, not exact matches.",
+  'search.staleLocked': "Not available: the list does not match the current search yet.",
+  'search.loadFailed': "Search not updated, server unreachable",
   // @@ENDE
 }

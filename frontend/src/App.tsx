@@ -25,7 +25,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
-import { api, type CustomUndoChange } from './api'
+import { api, ApiError, type CustomUndoChange } from './api'
 import { formatBadge, formatMoney, variantLabel, type CollectionItem, type Playlist, type PortfolioStats, type User, type WantlistItem } from './types'
 import { applyVaultFilter, countDrawerFilters, EMPTY_FILTER, extractFilterFacets, missingCustomRules, type CustomFilterRule, type VaultFilter } from './filters'
 import { useCustomFields } from './customFields'
@@ -95,6 +95,11 @@ function loadPrefs(): {
   }
 }
 
+// Schlüssel der serverseitigen Abfrage der Liste (Suche und Filter, ohne Sortierung)
+function listKey(q: string, media: string, vinylFormat: string, genre: string, signed: boolean): string {
+  return JSON.stringify([q, media, vinylFormat, genre, signed])
+}
+
 function AuthenticatedApp() {
   // Sprachwechsel rendert die ganze App neu (ohne Neuladen)
   useI18n()
@@ -104,8 +109,11 @@ function AuthenticatedApp() {
 
   const [activeTab, setActiveTab] = useState<ViewTab>('collection')
   const [items, setItems] = useState<CollectionItem[]>([])
-  // Art der Treffer zur Suche, für die die Liste geladen wurde
-  const [searchResult, setSearchResult] = useState<{ q: string; mode: 'exact' | 'fuzzy' }>({ q: '', mode: 'exact' })
+  // Zu welcher Abfrage (Suche und serverseitige Filter) die angezeigte Liste
+  // gehört und welche Art Treffer sie zeigt
+  const [listResult, setListResult] = useState<{ key: string | null; mode: 'exact' | 'fuzzy' }>({ key: null, mode: 'exact' })
+  // Letztes Laden der Liste fehlgeschlagen (Server nicht erreichbar)
+  const [listLoadFailed, setListLoadFailed] = useState(false)
   const listRequestSeq = useRef(0)
   const [allItems, setAllItems] = useState<CollectionItem[]>([])
   const [wantlistItems, setWantlistItems] = useState<WantlistItem[]>([])
@@ -478,9 +486,12 @@ function AuthenticatedApp() {
     }, 3200)
   }, [])
 
+  const listQueryKey = listKey(searchQ, mediaFilter, vinylFormat, genreFilter, signedOnly)
+
   const loadCollection = useCallback(async () => {
     setLoadingList(true)
     const seq = ++listRequestSeq.current
+    const key = listKey(searchQ, mediaFilter, vinylFormat, genreFilter, signedOnly)
     try {
       const res = await api.listCollection({
         view: 'list',
@@ -498,20 +509,29 @@ function AuthenticatedApp() {
       if (seq !== listRequestSeq.current) return
       const list = res.items || []
       setItems(list)
-      setSearchResult({ q: searchQ, mode: res.search_mode === 'fuzzy' ? 'fuzzy' : 'exact' })
+      setListResult({ key, mode: searchQ.trim() && res.search_mode === 'fuzzy' ? 'fuzzy' : 'exact' })
+      setListLoadFailed(false)
       if (!searchQ && mediaFilter === 'all' && vinylFormat === 'all' && genreFilter === 'all' && !signedOnly) {
         setAllItems(list)
       }
-    } catch {
-      // ignore if logged out
+    } catch (err) {
+      // Abgemeldet (401 oder Abmelden während des Ladens): kein Hinweis
+      if (seq === listRequestSeq.current && !(err instanceof ApiError && err.status === 401)) {
+        setListLoadFailed(true)
+      }
     } finally {
       if (seq === listRequestSeq.current) setLoadingList(false)
     }
   }, [searchQ, mediaFilter, vinylFormat, genreFilter, sortBy, signedOnly])
 
-  // Die Liste zeigt ähnliche statt genauer Treffer: Mehrfachbearbeitung und
-  // automatische Playlist gesperrt (die nutzen nur genaue Treffer).
-  const fuzzyActive = Boolean(searchQ.trim()) && searchResult.mode === 'fuzzy' && searchResult.q === searchQ
+  // Hinweis und Sperre richten sich nach der angezeigten Liste: Zeigt sie
+  // ähnliche statt genauer Treffer, sind Mehrfachbearbeitung und automatische
+  // Playlist gesperrt (die nutzen nur genaue Treffer). Gehört sie nicht zur
+  // aktuellen Abfrage (lädt noch oder Laden fehlgeschlagen), ebenso.
+  const fuzzyShown = listResult.mode === 'fuzzy'
+  const listStale = listResult.key !== listQueryKey
+  const listLocked = fuzzyShown || listStale
+  const listLockedTitle = fuzzyShown ? t('search.fuzzyLocked') : t('search.staleLocked')
 
   useEffect(() => {
     if (!user) return
@@ -887,9 +907,17 @@ function AuthenticatedApp() {
                   </button>
                 )}
               </div>
-              {fuzzyActive && (
+              {fuzzyShown && (
                 <div className="search-fuzzy-hint" role="status" data-testid="search-fuzzy-hint">
                   {t('search.fuzzyHint')}
+                </div>
+              )}
+              {listLoadFailed && listStale && (
+                <div className="search-fuzzy-hint search-load-failed" role="alert" data-testid="search-load-failed">
+                  <span>{t('search.loadFailed')}</span>
+                  <button type="button" className="pill" onClick={() => loadCollection()} data-testid="search-retry">
+                    {t('common.retry')}
+                  </button>
                 </div>
               )}
 
@@ -1235,8 +1263,8 @@ function AuthenticatedApp() {
                           gap: 4,
                         }}
                         onClick={() => setBulkEditOpen(true)}
-                        disabled={fuzzyActive}
-                        title={fuzzyActive ? t('search.fuzzyLocked') : t('filters.bulkTitle')}
+                        disabled={listLocked}
+                        title={listLocked ? listLockedTitle : t('filters.bulkTitle')}
                         data-testid="bulk-edit"
                       >
                         <Layers size={11} /> {t('filters.bulk', { n: visibleItems.length })}
@@ -1256,8 +1284,8 @@ function AuthenticatedApp() {
                           gap: 4,
                         }}
                         onClick={() => setPlaylistModal({ open: true, editing: null, initialMode: 'smart' })}
-                        disabled={fuzzyActive}
-                        title={fuzzyActive ? t('search.fuzzyLocked') : t('filters.saveSmartTitle')}
+                        disabled={listLocked}
+                        title={listLocked ? listLockedTitle : t('filters.saveSmartTitle')}
                         data-testid="save-smart"
                       >
                         <Sparkles size={11} /> {t('filters.saveSmart')}
@@ -1963,6 +1991,10 @@ function AuthenticatedApp() {
             user={user}
             onUserUpdated={(u) => setUser(u)}
             onLoggedOut={() => {
+              // Laufende Anfragen zählen nicht mehr, kein Hinweis
+              listRequestSeq.current++
+              setListLoadFailed(false)
+              setLoadingList(false)
               setUser(null)
               setItems([])
               setStats(null)
@@ -2106,10 +2138,10 @@ function AuthenticatedApp() {
 
       {coverWallOpen && (
         <CoverWallModal
-          items={activePlaylistId || fuzzyActive ? visibleItems : (allItems.length > 0 ? allItems : items)}
+          items={activePlaylistId || fuzzyShown ? visibleItems : (allItems.length > 0 ? allItems : items)}
           ownerName={user.username}
           customFolders={user.custom_folders || []}
-          initialFilter={activePlaylistId || fuzzyActive ? undefined : currentFilter}
+          initialFilter={activePlaylistId || fuzzyShown ? undefined : currentFilter}
           onClose={() => setCoverWallOpen(false)}
         />
       )}
@@ -2139,7 +2171,7 @@ function AuthenticatedApp() {
           currentFilter={currentFilter}
           editingPlaylist={playlistModal.editing}
           initialMode={playlistModal.initialMode}
-          fuzzySearch={fuzzyActive}
+          fuzzySearch={listLocked}
           onSaved={(saved) => {
             setPlaylists((prev) => {
               const exists = prev.some((p) => p.id === saved.id)
