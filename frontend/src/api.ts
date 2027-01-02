@@ -187,7 +187,8 @@ export const api = {
     if (params.folder && params.folder !== 'all') sp.set('folder', params.folder)
     if (params.sort) sp.set('sort', params.sort)
     if (params.signed) sp.set('signed', 'true')
-    return request<{ items: CollectionItem[]; count: number }>(`/api/collection?${sp.toString()}`)
+    // search_mode „fuzzy“: keine genauen Treffer, die Liste zeigt ähnliche
+    return request<{ items: CollectionItem[]; count: number; search_mode?: 'exact' | 'fuzzy' }>(`/api/collection?${sp.toString()}`)
   },
   getItem(id: string) {
     return request<CollectionItem>(`/api/collection/${encodeURIComponent(id)}`)

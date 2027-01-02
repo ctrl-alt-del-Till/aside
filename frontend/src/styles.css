@@ -1342,3 +1342,27 @@ a {
 .filter-chip > svg {
   flex-shrink: 0;
 }
+
+/* Nur ohne Seitenleiste (unter 900 px), z. B. Cover-Wand neben der Ansichtswahl */
+@media (min-width: 900px) {
+  .no-sidebar-only {
+    display: none !important;
+  }
+}
+
+/* Suche ohne genaue Treffer (Phase 5a) */
+.search-fuzzy-hint {
+  font-size: 0.8rem;
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 8px;
+  padding: 6px 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

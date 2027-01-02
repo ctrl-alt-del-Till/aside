@@ -1606,6 +1606,9 @@ export const de = {
   'bulk.undone_one': "{n} Wert zurückgeholt.",
   'bulk.undone_other': "{n} Werte zurückgeholt.",
   'bulk.undoPartial': "{n} Werte zurückgeholt. {skipped} wurden inzwischen geändert und bleiben.",
+  // Suche (Phase 5a)
+  'search.fuzzyHint': "Keine genauen Treffer, ähnliche Ergebnisse. Mehrfach bearbeiten und automatische Playlist sind dafür gesperrt.",
+  'search.fuzzyLocked': "Gesperrt: Die Liste zeigt ähnliche, keine genauen Treffer.",
   // @@ENDE
 }
 

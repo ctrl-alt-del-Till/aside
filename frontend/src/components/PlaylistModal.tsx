@@ -10,6 +10,9 @@ interface Props {
   currentFilter: VaultFilter
   editingPlaylist?: Playlist | null
   initialMode?: 'manual' | 'smart'
+  // Die Liste zeigt ähnliche statt genauer Treffer: der aktuelle Filter lässt
+  // sich dann nicht als automatische Playlist speichern.
+  fuzzySearch?: boolean
   onSaved: (playlist: Playlist) => void
   onDeleted?: (id: string) => void
   onClose: () => void
@@ -21,6 +24,7 @@ export function PlaylistModal({
   currentFilter,
   editingPlaylist,
   initialMode = 'manual',
+  fuzzySearch = false,
   onSaved,
   onDeleted,
   onClose,
@@ -31,7 +35,9 @@ export function PlaylistModal({
     currentFilter.q || currentFilter.media !== 'all' || countDrawerFilters(currentFilter) > 0
   )
 
-  const [kind, setKind] = useState<'manual' | 'smart'>(editingPlaylist?.kind || initialMode)
+  const [kind, setKind] = useState<'manual' | 'smart'>(
+    editingPlaylist?.kind || (fuzzySearch && initialMode === 'smart' ? 'manual' : initialMode),
+  )
   const [name, setName] = useState(editingPlaylist?.name || '')
   const [description, setDescription] = useState(editingPlaylist?.description || '')
   const [selectedIds, setSelectedIds] = useState<string[]>(editingPlaylist?.item_ids || [])
@@ -80,6 +86,10 @@ export function PlaylistModal({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) return
+    if (fuzzySearch && kind === 'smart' && (!isEditing || replaceSmartFilter)) {
+      notify(t('search.fuzzyLocked'))
+      return
+    }
     setSaving(true)
     try {
       let saved: Playlist
@@ -176,17 +186,21 @@ export function PlaylistModal({
                   alignItems: 'flex-start',
                   gap: 2,
                   textAlign: 'left',
-                  opacity: hasCurrentFilter ? 1 : 0.55,
+                  opacity: hasCurrentFilter && !fuzzySearch ? 1 : 0.55,
                 }}
+                disabled={fuzzySearch}
+                title={fuzzySearch ? t('search.fuzzyLocked') : undefined}
                 onClick={() => setKind('smart')}
               >
                 <span style={{ fontWeight: 700, fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <Sparkles size={14} /> {t('pl.smart')}
                 </span>
                 <span style={{ fontSize: '0.73rem', opacity: 0.78 }}>
-                  {hasCurrentFilter
-                    ? tp('pl.smartSaves', smartMatchCount)
-                    : t('pl.smartAuto')}
+                  {fuzzySearch
+                    ? t('search.fuzzyLocked')
+                    : hasCurrentFilter
+                      ? tp('pl.smartSaves', smartMatchCount)
+                      : t('pl.smartAuto')}
                 </span>
               </button>
             </div>
@@ -252,7 +266,7 @@ export function PlaylistModal({
                   >
                     <ListMusic size={14} /> {t('pl.convert', { n: smartMatchCount })}
                   </button>
-                  {hasCurrentFilter && !replaceSmartFilter && (
+                  {hasCurrentFilter && !replaceSmartFilter && !fuzzySearch && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -271,7 +285,7 @@ export function PlaylistModal({
                   {t('pl.albums', { n: selectedIds.length })}
                 </label>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {hasCurrentFilter && currentViewMatches.length > 0 && (
+                  {hasCurrentFilter && !fuzzySearch && currentViewMatches.length > 0 && (
                     <button
                       type="button"
                       className="pill"

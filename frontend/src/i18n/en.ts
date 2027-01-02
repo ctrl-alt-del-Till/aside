@@ -1606,5 +1606,8 @@ export const en: Record<MessageKey, string> = {
   'bulk.undone_one': "{n} value restored.",
   'bulk.undone_other': "{n} values restored.",
   'bulk.undoPartial': "{n} values restored. {skipped} were changed in the meantime and stay.",
+  // Suche (Phase 5a)
+  'search.fuzzyHint': "No exact matches, showing similar results. Bulk edit and smart playlists are not available for them.",
+  'search.fuzzyLocked': "Not available: the list shows similar results, not exact matches.",
   // @@ENDE
 }

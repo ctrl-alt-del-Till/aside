@@ -5,6 +5,7 @@ import {
   Disc3,
   Download,
   Heart,
+  Images,
   Layers,
   LayoutGrid,
   Library,
@@ -103,6 +104,9 @@ function AuthenticatedApp() {
 
   const [activeTab, setActiveTab] = useState<ViewTab>('collection')
   const [items, setItems] = useState<CollectionItem[]>([])
+  // Art der Treffer zur Suche, für die die Liste geladen wurde
+  const [searchResult, setSearchResult] = useState<{ q: string; mode: 'exact' | 'fuzzy' }>({ q: '', mode: 'exact' })
+  const listRequestSeq = useRef(0)
   const [allItems, setAllItems] = useState<CollectionItem[]>([])
   const [wantlistItems, setWantlistItems] = useState<WantlistItem[]>([])
   const [playlists, setPlaylists] = useState<Playlist[]>([])
@@ -476,6 +480,7 @@ function AuthenticatedApp() {
 
   const loadCollection = useCallback(async () => {
     setLoadingList(true)
+    const seq = ++listRequestSeq.current
     try {
       const res = await api.listCollection({
         view: 'list',
@@ -489,17 +494,24 @@ function AuthenticatedApp() {
         sort: sortBy,
         signed: signedOnly || undefined,
       })
+      // Ältere Antworten überschreiben keine neueren
+      if (seq !== listRequestSeq.current) return
       const list = res.items || []
       setItems(list)
+      setSearchResult({ q: searchQ, mode: res.search_mode === 'fuzzy' ? 'fuzzy' : 'exact' })
       if (!searchQ && mediaFilter === 'all' && vinylFormat === 'all' && genreFilter === 'all' && !signedOnly) {
         setAllItems(list)
       }
     } catch {
       // ignore if logged out
     } finally {
-      setLoadingList(false)
+      if (seq === listRequestSeq.current) setLoadingList(false)
     }
   }, [searchQ, mediaFilter, vinylFormat, genreFilter, sortBy, signedOnly])
+
+  // Die Liste zeigt ähnliche statt genauer Treffer: Mehrfachbearbeitung und
+  // automatische Playlist gesperrt (die nutzen nur genaue Treffer).
+  const fuzzyActive = Boolean(searchQ.trim()) && searchResult.mode === 'fuzzy' && searchResult.q === searchQ
 
   useEffect(() => {
     if (!user) return
@@ -862,7 +874,24 @@ function AuthenticatedApp() {
                 >
                   {viewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
                 </button>
+                {(allItems.length > 0 || items.length > 0) && (
+                  <button
+                    className="btn btn-secondary no-sidebar-only"
+                    style={{ padding: '10px 12px' }}
+                    onClick={() => setCoverWallOpen(true)}
+                    title={t('nav.coverWall')}
+                    aria-label={t('nav.coverWall')}
+                    data-testid="cover-wall-button"
+                  >
+                    <Images size={18} />
+                  </button>
+                )}
               </div>
+              {fuzzyActive && (
+                <div className="search-fuzzy-hint" role="status" data-testid="search-fuzzy-hint">
+                  {t('search.fuzzyHint')}
+                </div>
+              )}
 
               {/* Album Playlists Bar */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1206,7 +1235,9 @@ function AuthenticatedApp() {
                           gap: 4,
                         }}
                         onClick={() => setBulkEditOpen(true)}
-                        title={t('filters.bulkTitle')}
+                        disabled={fuzzyActive}
+                        title={fuzzyActive ? t('search.fuzzyLocked') : t('filters.bulkTitle')}
+                        data-testid="bulk-edit"
                       >
                         <Layers size={11} /> {t('filters.bulk', { n: visibleItems.length })}
                       </button>
@@ -1225,7 +1256,9 @@ function AuthenticatedApp() {
                           gap: 4,
                         }}
                         onClick={() => setPlaylistModal({ open: true, editing: null, initialMode: 'smart' })}
-                        title={t('filters.saveSmartTitle')}
+                        disabled={fuzzyActive}
+                        title={fuzzyActive ? t('search.fuzzyLocked') : t('filters.saveSmartTitle')}
+                        data-testid="save-smart"
                       >
                         <Sparkles size={11} /> {t('filters.saveSmart')}
                       </button>
@@ -2073,10 +2106,10 @@ function AuthenticatedApp() {
 
       {coverWallOpen && (
         <CoverWallModal
-          items={activePlaylistId ? visibleItems : (allItems.length > 0 ? allItems : items)}
+          items={activePlaylistId || fuzzyActive ? visibleItems : (allItems.length > 0 ? allItems : items)}
           ownerName={user.username}
           customFolders={user.custom_folders || []}
-          initialFilter={activePlaylistId ? undefined : currentFilter}
+          initialFilter={activePlaylistId || fuzzyActive ? undefined : currentFilter}
           onClose={() => setCoverWallOpen(false)}
         />
       )}
@@ -2106,6 +2139,7 @@ function AuthenticatedApp() {
           currentFilter={currentFilter}
           editingPlaylist={playlistModal.editing}
           initialMode={playlistModal.initialMode}
+          fuzzySearch={fuzzyActive}
           onSaved={(saved) => {
             setPlaylists((prev) => {
               const exists = prev.some((p) => p.id === saved.id)
